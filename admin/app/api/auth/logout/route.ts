@@ -5,6 +5,29 @@ import {
 
 
 // ============================================================
+// BACKEND URL
+// ============================================================
+
+const getBackendUrl = (): string => {
+
+  const backendUrl =
+    process.env.BACKEND_API_URL ??
+    process.env.BACKEND_URL;
+
+  if (!backendUrl) {
+    throw new Error(
+      "BACKEND_API_URL is not configured"
+    );
+  }
+
+  return backendUrl.replace(
+    /\/+$/,
+    ""
+  );
+};
+
+
+// ============================================================
 // ADMIN LOGOUT
 //
 // Current tab sends:
@@ -19,7 +42,6 @@ import {
 // Tab 1 -> Owner logout
 // Tab 2 -> Manager remains logged in
 // ============================================================
-
 
 export async function POST(
   request: NextRequest
@@ -56,8 +78,7 @@ export async function POST(
     // ========================================================
 
     const backendUrl =
-      process.env.BACKEND_URL ??
-      "http://localhost:5000";
+      getBackendUrl();
 
 
     // ========================================================
@@ -149,7 +170,7 @@ export async function POST(
           "Unable to logout",
       },
       {
-        status: 500,
+        status: 502,
       }
     );
 

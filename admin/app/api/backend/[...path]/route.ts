@@ -9,10 +9,20 @@ import {
 // ============================================================
 
 const getBackendUrl = (): string => {
-  return (
+
+  const backendUrl =
     process.env.BACKEND_API_URL ??
-    process.env.NEXT_PUBLIC_API_URL ??
-    "http://127.0.0.1:5000"
+    process.env.NEXT_PUBLIC_API_URL;
+
+  if (!backendUrl) {
+    throw new Error(
+      "BACKEND_API_URL is not configured"
+    );
+  }
+
+  return backendUrl.replace(
+    /\/+$/,
+    ""
   );
 };
 
@@ -124,12 +134,6 @@ const handler = async (
 
     // ========================================================
     // FORWARD CURRENT-TAB ADMIN SESSION
-    //
-    // Frontend:
-    // X-Admin-Session
-    //
-    // Backend:
-    // X-Admin-Session
     // ========================================================
 
     if (sessionId) {
@@ -144,9 +148,6 @@ const handler = async (
 
     // ========================================================
     // FORWARD AUTHORIZATION IF PRESENT
-    //
-    // Keeps compatibility with any existing route that may
-    // still send an Authorization header.
     // ========================================================
 
     const authorization =

@@ -5,11 +5,34 @@ import {
 
 
 // ============================================================
+// BACKEND URL
+// ============================================================
+
+const getBackendUrl = (): string => {
+
+  const backendUrl =
+    process.env.BACKEND_API_URL ??
+    process.env.BACKEND_URL;
+
+  if (!backendUrl) {
+    throw new Error(
+      "BACKEND_API_URL is not configured"
+    );
+  }
+
+  return backendUrl.replace(
+    /\/+$/,
+    ""
+  );
+};
+
+
+// ============================================================
 // ADMIN LOGIN
 //
 // Backend creates AdminSession and returns sessionId.
 //
-// Current tab will store sessionId in sessionStorage.
+// Current tab stores sessionId in sessionStorage.
 // ============================================================
 
 export async function POST(
@@ -54,9 +77,12 @@ export async function POST(
     }
 
 
+    // ========================================================
+    // BACKEND
+    // ========================================================
+
     const backendUrl =
-      process.env.BACKEND_URL ??
-      "http://localhost:5000";
+      getBackendUrl();
 
 
     const response =
@@ -84,7 +110,9 @@ export async function POST(
       await response.json();
 
 
-
+    // ========================================================
+    // BACKEND LOGIN FAILED
+    // ========================================================
 
     if (
       !response.ok
@@ -176,7 +204,7 @@ export async function POST(
           "Unable to login",
       },
       {
-        status: 500,
+        status: 502,
       }
     );
 
