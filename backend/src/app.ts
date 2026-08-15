@@ -102,5 +102,58 @@ app.use(
   adminRoutes
 );
 
+app.get(
+  "/health",
+  (_req, res) => {
+    res.status(200).json({
+      success: true,
+      service: "pizza-with-yaar-backend",
+      status: "healthy",
+      timestamp: new Date().toISOString(),
+    });
+  }
+);
+
+app.get(
+  "/ready",
+  async (_req, res) => {
+
+    try {
+
+      const mongoose =
+        await import("mongoose");
+
+      if (
+        mongoose.default.connection.readyState !== 1
+      ) {
+
+        res.status(503).json({
+          success: false,
+          status: "not_ready",
+          database: "disconnected",
+        });
+
+        return;
+      }
+
+      res.status(200).json({
+        success: true,
+        status: "ready",
+        database: "connected",
+        timestamp:
+          new Date().toISOString(),
+      });
+
+    } catch (error) {
+
+      res.status(503).json({
+        success: false,
+        status: "not_ready",
+      });
+
+    }
+  }
+);
+
 
 export default app;
