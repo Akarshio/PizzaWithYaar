@@ -1,0 +1,106 @@
+import express from "express";
+import cors from "cors";
+import helmet from "helmet";
+
+import menuRoutes from "./modules/menu/menu.routes.js";
+import addonRoutes from "./modules/menu/addon.routes.js";
+import orderRoutes from "./modules/orders/order.routes.js";
+import offerRoutes from "./modules/offers/offer.routes.js";
+import paymentRoutes from "./modules/payments/payment.routes.js";
+import printRoutes from "./modules/printing/print.routes.js";
+import agentRoutes from "./agent/agent.routes.js";
+import adminRoutes from "./modules/admin/admin.routes.js";
+import cookieParser from "cookie-parser";
+
+
+
+
+const app =
+  express();
+  
+
+
+app.use(
+  helmet()
+);
+
+app.use(
+  cors()
+);
+
+app.use(
+  express.json()
+);
+
+app.use(cookieParser());
+
+
+// ============================================================
+// HEALTH
+// ============================================================
+
+app.get(
+  "/api/health",
+  (_req, res) => {
+
+    res.status(200).json({
+      success: true,
+
+      message:
+        "Pizza With Yaar backend is running",
+    });
+  }
+);
+
+
+// ============================================================
+// CUSTOMER / COUNTER / AGENT
+// ============================================================
+
+app.use(
+  "/api/menu",
+  menuRoutes
+);
+
+app.use(
+  "/api/addons",
+  addonRoutes
+);
+
+app.use(
+  "/api/orders",
+  orderRoutes
+);
+
+app.use(
+  "/api/offers",
+  offerRoutes
+);
+
+app.use(
+  "/api/payments",
+  paymentRoutes
+);
+
+app.use(
+  "/api/printing",
+  printRoutes
+);
+
+app.use(
+  "/api/agent",
+  agentRoutes
+);
+
+
+// ============================================================
+// ADMIN
+// ============================================================
+
+app.use(
+  "/api/admin",
+  adminRoutes
+);
+
+
+export default app;

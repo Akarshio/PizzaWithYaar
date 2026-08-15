@@ -1,0 +1,1084 @@
+"use client";
+
+import {
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+
+import {
+  getOrders,
+  updateOrderStatus,
+  type Order,
+  type OrderStatus,
+} from "@/lib/api";
+
+type FilterType =
+  | "all"
+  | "pending"
+  | "paid"
+  | "completed"
+  | "cancelled";
+
+const formatDate = (
+  value: string
+): string => {
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return "—";
+  }
+
+  return date.toLocaleString("en-IN", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+};
+
+const paymentClass = (
+  status: Order["paymentStatus"]
+): string => {
+  if (status === "paid") {
+    return "bg-emerald-100 text-emerald-700";
+  }
+
+  if (status === "failed") {
+    return "bg-red-100 text-red-700";
+  }
+
+  return "bg-amber-100 text-amber-700";
+};
+
+const orderClass = (
+  status: Order["orderStatus"]
+): string => {
+  if (status === "confirmed") {
+    return "bg-blue-100 text-blue-700";
+  }
+
+  if (status === "completed") {
+    return "bg-emerald-100 text-emerald-700";
+  }
+
+  if (status === "cancelled") {
+    return "bg-red-100 text-red-700";
+  }
+
+  return "bg-amber-100 text-amber-700";
+};
+
+const getFilterMatch = (
+  order: Order,
+  filter: FilterType
+): boolean => {
+  switch (filter) {
+    case "pending":
+      return (
+        order.paymentStatus === "pending" ||
+        order.orderStatus === "pending"
+      );
+
+    case "paid":
+      return (
+        order.paymentStatus === "paid"
+      );
+
+    case "completed":
+      return (
+        order.orderStatus === "completed"
+      );
+
+    case "cancelled":
+      return (
+        order.orderStatus === "cancelled"
+      );
+
+    case "all":
+    default:
+      return true;
+  }
+};
+
+export default function OrdersTable() {
+  const [
+    orders,
+    setOrders,
+  ] = useState<Order[]>([]);
+
+  const [
+    loading,
+    setLoading,
+  ] = useState(true);
+
+  const [
+    error,
+    setError,
+  ] = useState<string | null>(null);
+
+  const [
+    search,
+    setSearch,
+  ] = useState("");
+
+  const [
+    filter,
+    setFilter,
+  ] = useState<FilterType>("all");
+
+  const [
+    selectedOrder,
+    setSelectedOrder,
+  ] = useState<Order | null>(null);
+
+  const [
+    statusSaving,
+    setStatusSaving,
+  ] = useState(false);
+
+  const [
+    statusError,
+    setStatusError,
+  ] = useState<string | null>(null);
+
+
+  // ==========================================================
+  // LOAD ORDERS
+  // ==========================================================
+
+  const loadOrders =
+    async (): Promise<void> => {
+      try {
+        setLoading(true);
+        setError(null);
+
+        const data =
+          await getOrders();
+
+        setOrders(data);
+
+      } catch (error) {
+
+        console.error(
+          "Orders load error:",
+          error
+        );
+
+        setError(
+          error instanceof Error
+            ? error.message
+            : "Failed to load orders"
+        );
+
+      } finally {
+        setLoading(false);
+      }
+    };
+
+
+  useEffect(() => {
+    void loadOrders();
+  }, []);
+
+
+  // ==========================================================
+  // UPDATE ORDER STATUS
+  // ==========================================================
+
+  const handleStatusChange =
+    async (
+      status: OrderStatus
+    ): Promise<void> => {
+
+      if (!selectedOrder) {
+        return;
+      }
+
+      try {
+        setStatusSaving(true);
+        setStatusError(null);
+
+        const updatedOrder =
+          await updateOrderStatus(
+            selectedOrder.orderId,
+            status
+          );
+
+        setSelectedOrder(
+          updatedOrder
+        );
+
+        setOrders(
+          (currentOrders) =>
+            currentOrders.map(
+              (order) =>
+                order._id ===
+                updatedOrder._id
+                  ? updatedOrder
+                  : order
+            )
+        );
+
+      } catch (error) {
+
+        console.error(
+          "Order status update failed:",
+          error
+        );
+
+        setStatusError(
+          error instanceof Error
+            ? error.message
+            : "Failed to update order status"
+        );
+
+      } finally {
+        setStatusSaving(false);
+      }
+    };
+
+
+  // ==========================================================
+  // FILTER
+  // ==========================================================
+
+  const filteredOrders =
+    useMemo(() => {
+
+      const normalizedSearch =
+        search
+          .trim()
+          .toLowerCase();
+
+      return orders.filter(
+        (order) => {
+
+          const matchesFilter =
+            getFilterMatch(
+              order,
+              filter
+            );
+
+          if (!matchesFilter) {
+            return false;
+          }
+
+          if (
+            !normalizedSearch
+          ) {
+            return true;
+          }
+
+          return order.orderId
+            .toLowerCase()
+            .includes(
+              normalizedSearch
+            );
+        }
+      );
+
+    }, [
+      orders,
+      search,
+      filter,
+    ]);
+
+
+  // ==========================================================
+  // LOADING
+  // ==========================================================
+
+  if (loading) {
+    return (
+      <div className="rounded-2xl border border-zinc-200 bg-white p-8 text-center text-zinc-500">
+        Loading orders...
+      </div>
+    );
+  }
+
+
+  // ==========================================================
+  // ERROR
+  // ==========================================================
+
+  if (error) {
+    return (
+      <div className="rounded-2xl border border-red-200 bg-red-50 p-6">
+
+        <p className="font-semibold text-red-700">
+          Failed to load orders
+        </p>
+
+        <p className="mt-1 text-sm text-red-600">
+          {error}
+        </p>
+
+        <button
+          type="button"
+          onClick={() => {
+            void loadOrders();
+          }}
+          className="mt-4 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700"
+        >
+          Retry
+        </button>
+
+      </div>
+    );
+  }
+
+
+  return (
+    <>
+      {/* =====================================================
+          SEARCH + FILTERS
+      ====================================================== */}
+
+      <div className="space-y-5">
+
+        <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
+
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+
+            <div className="flex-1">
+
+              <label
+                htmlFor="order-search"
+                className="mb-2 block text-sm font-medium text-zinc-700"
+              >
+                Search order
+              </label>
+
+              <input
+                id="order-search"
+                type="text"
+                value={search}
+                onChange={(event) => {
+                  setSearch(
+                    event.target.value
+                  );
+                }}
+                placeholder="Search by Order ID..."
+                className="w-full rounded-xl border border-zinc-300 bg-white px-4 py-3 text-sm text-zinc-900 outline-none transition focus:border-pink-500 focus:ring-2 focus:ring-pink-100"
+              />
+
+            </div>
+
+
+            <div className="flex flex-wrap gap-2 lg:pt-7">
+
+              {(
+                [
+                  ["all", "All"],
+                  ["pending", "Pending"],
+                  ["paid", "Paid"],
+                  ["completed", "Completed"],
+                  ["cancelled", "Cancelled"],
+                ] as [
+                  FilterType,
+                  string
+                ][]
+              ).map(
+                ([value, label]) => (
+
+                  <button
+                    key={value}
+                    type="button"
+                    onClick={() => {
+                      setFilter(value);
+                    }}
+                    className={[
+                      "rounded-xl px-4 py-2.5 text-sm font-semibold transition",
+                      filter === value
+                        ? "bg-pink-600 text-white"
+                        : "border border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50",
+                    ].join(" ")}
+                  >
+                    {label}
+                  </button>
+
+                )
+              )}
+
+
+              <button
+                type="button"
+                onClick={() => {
+                  void loadOrders();
+                }}
+                className="rounded-xl border border-zinc-300 bg-white px-4 py-2.5 text-sm font-semibold text-zinc-700 hover:bg-zinc-50"
+              >
+                Refresh
+              </button>
+
+            </div>
+
+          </div>
+
+
+          <div className="mt-4 flex items-center justify-between text-sm text-zinc-500">
+
+            <span>
+              Showing{" "}
+              <span className="font-semibold text-zinc-800">
+                {filteredOrders.length}
+              </span>{" "}
+              of{" "}
+              <span className="font-semibold text-zinc-800">
+                {orders.length}
+              </span>{" "}
+              orders
+            </span>
+
+
+            {(search ||
+              filter !== "all") && (
+
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch("");
+                  setFilter("all");
+                }}
+                className="font-semibold text-pink-600 hover:text-pink-700"
+              >
+                Clear filters
+              </button>
+
+            )}
+
+          </div>
+
+        </div>
+
+
+        {/* =====================================================
+            ORDERS TABLE
+        ====================================================== */}
+
+        <div className="overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm">
+
+          <div className="flex items-center justify-between border-b border-zinc-200 px-6 py-5">
+
+            <div>
+
+              <h2 className="text-lg font-bold text-zinc-900">
+                Orders
+              </h2>
+
+              <p className="mt-1 text-sm text-zinc-500">
+                Click an order to view full details.
+              </p>
+
+            </div>
+
+          </div>
+
+
+          {filteredOrders.length === 0 ? (
+
+            <div className="p-10 text-center">
+
+              <p className="font-semibold text-zinc-800">
+                No matching orders
+              </p>
+
+              <p className="mt-1 text-sm text-zinc-500">
+                Try another search or filter.
+              </p>
+
+            </div>
+
+          ) : (
+
+            <div className="overflow-x-auto">
+
+              <table className="w-full min-w-[1050px] text-left">
+
+                <thead className="bg-zinc-50">
+
+                  <tr>
+
+                    <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                      Order
+                    </th>
+
+                    <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                      Items
+                    </th>
+
+                    <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                      Total
+                    </th>
+
+                    <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                      Payment
+                    </th>
+
+                    <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                      Status
+                    </th>
+
+                    <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                      Created
+                    </th>
+
+                  </tr>
+
+                </thead>
+
+
+                <tbody className="divide-y divide-zinc-100">
+
+                  {filteredOrders.map(
+                    (order) => (
+
+                      <tr
+                        key={order._id}
+                        onClick={() => {
+                          setStatusError(null);
+                          setSelectedOrder(
+                            order
+                          );
+                        }}
+                        className="cursor-pointer transition hover:bg-zinc-50"
+                      >
+
+                        <td className="px-6 py-5">
+
+                          <p className="font-semibold text-zinc-900">
+                            {order.orderId}
+                          </p>
+
+                        </td>
+
+
+                        <td className="px-6 py-5">
+
+                          <div className="max-w-sm space-y-1">
+
+                            {order.items.map(
+                              (
+                                item,
+                                index
+                              ) => (
+
+                                <p
+                                  key={`${order._id}-${index}`}
+                                  className="text-sm text-zinc-700"
+                                >
+                                  {item.quantity}×{" "}
+                                  {item.name}{" "}
+                                  <span className="text-zinc-400">
+                                    (
+                                    {
+                                      item.variant
+                                    }
+                                    )
+                                  </span>
+                                </p>
+
+                              )
+                            )}
+
+                          </div>
+
+                        </td>
+
+
+                        <td className="px-6 py-5">
+
+                          <p className="font-bold text-zinc-900">
+                            ₹
+                            {order.total.toLocaleString(
+                              "en-IN"
+                            )}
+                          </p>
+
+                          {order.discount >
+                            0 && (
+
+                            <p className="text-xs text-emerald-600">
+                              ₹
+                              {
+                                order.discount
+                              }{" "}
+                              discount
+                            </p>
+
+                          )}
+
+                        </td>
+
+
+                        <td className="px-6 py-5">
+
+                          <div className="space-y-2">
+
+                            <p className="text-sm font-medium uppercase text-zinc-700">
+
+                              {order.paymentMethod ===
+                              "upi"
+                                ? "Online"
+                                : order.paymentMethod}
+
+                            </p>
+
+                            <span
+                              className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${paymentClass(
+                                order.paymentStatus
+                              )}`}
+                            >
+                              {
+                                order.paymentStatus
+                              }
+                            </span>
+
+                          </div>
+
+                        </td>
+
+
+                        <td className="px-6 py-5">
+
+                          <span
+                            className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold capitalize ${orderClass(
+                              order.orderStatus
+                            )}`}
+                          >
+                            {
+                              order.orderStatus
+                            }
+                          </span>
+
+                        </td>
+
+
+                        <td className="whitespace-nowrap px-6 py-5 text-sm text-zinc-500">
+                          {formatDate(
+                            order.createdAt
+                          )}
+                        </td>
+
+                      </tr>
+
+                    )
+                  )}
+
+                </tbody>
+
+              </table>
+
+            </div>
+
+          )}
+
+        </div>
+
+      </div>
+
+
+      {/* =====================================================
+          ORDER DETAILS DRAWER
+      ====================================================== */}
+
+      {selectedOrder && (
+
+        <div className="fixed inset-0 z-50">
+
+          {/* BACKDROP */}
+
+          <button
+            type="button"
+            aria-label="Close order details"
+            onClick={() => {
+              setSelectedOrder(
+                null
+              );
+              setStatusError(
+                null
+              );
+            }}
+            className="absolute inset-0 cursor-default bg-black/40"
+          />
+
+
+          {/* DRAWER */}
+
+          <aside className="absolute right-0 top-0 h-full w-full max-w-xl overflow-y-auto bg-white shadow-2xl">
+
+            <div className="sticky top-0 z-10 flex items-center justify-between border-b border-zinc-200 bg-white px-6 py-5">
+
+              <div>
+
+                <p className="text-xs font-semibold uppercase tracking-wide text-pink-600">
+                  Order Details
+                </p>
+
+                <h3 className="mt-1 text-xl font-bold text-zinc-900">
+                  {selectedOrder.orderId}
+                </h3>
+
+              </div>
+
+
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedOrder(
+                    null
+                  );
+                  setStatusError(
+                    null
+                  );
+                }}
+                className="rounded-xl border border-zinc-300 px-3 py-2 text-sm font-semibold text-zinc-700 hover:bg-zinc-50"
+              >
+                Close
+              </button>
+
+            </div>
+
+
+            <div className="space-y-6 p-6">
+
+              {/* =================================================
+                  PAYMENT + ORDER STATUS
+              ================================================== */}
+
+              <div className="grid grid-cols-2 gap-4">
+
+                <div className="rounded-2xl border border-zinc-200 p-4">
+
+                  <p className="text-xs font-medium uppercase text-zinc-500">
+                    Payment
+                  </p>
+
+                  <p className="mt-2 text-sm font-bold uppercase text-zinc-900">
+
+                    {selectedOrder.paymentMethod ===
+                    "upi"
+                      ? "Online"
+                      : selectedOrder.paymentMethod}
+
+                  </p>
+
+                  <span
+                    className={`mt-2 inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${paymentClass(
+                      selectedOrder.paymentStatus
+                    )}`}
+                  >
+                    {
+                      selectedOrder.paymentStatus
+                    }
+                  </span>
+
+                </div>
+
+
+                {/* ORDER STATUS */}
+
+                <div className="rounded-2xl border border-zinc-200 p-4">
+
+                  <p className="text-xs font-medium uppercase text-zinc-500">
+                    Order Status
+                  </p>
+
+
+                  <select
+                    value={
+                      selectedOrder.orderStatus
+                    }
+                    disabled={
+                      statusSaving
+                    }
+                    onChange={(event) => {
+
+                      void handleStatusChange(
+                        event.target.value as OrderStatus
+                      );
+
+                    }}
+                    className="mt-3 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2.5 text-sm font-semibold capitalize text-zinc-900 outline-none focus:border-pink-500 focus:ring-2 focus:ring-pink-100"
+                  >
+
+                    <option value="pending">
+                      Pending
+                    </option>
+
+                    <option value="confirmed">
+                      Confirmed
+                    </option>
+
+                    <option value="completed">
+                      Completed
+                    </option>
+
+                    <option value="cancelled">
+                      Cancelled
+                    </option>
+
+                  </select>
+
+
+                  {statusSaving && (
+                    <p className="mt-2 text-xs text-zinc-500">
+                      Saving status...
+                    </p>
+                  )}
+
+
+                  {statusError && (
+                    <p className="mt-2 text-xs text-red-600">
+                      {statusError}
+                    </p>
+                  )}
+
+                </div>
+
+              </div>
+
+
+              {/* =================================================
+                  ITEMS
+              ================================================== */}
+
+              <section>
+
+                <h4 className="text-sm font-bold uppercase tracking-wide text-zinc-500">
+                  Items
+                </h4>
+
+
+                <div className="mt-3 overflow-hidden rounded-2xl border border-zinc-200">
+
+                  {selectedOrder.items.map(
+                    (
+                      item,
+                      index
+                    ) => (
+
+                      <div
+                        key={`${selectedOrder._id}-detail-${index}`}
+                        className="border-b border-zinc-100 p-4 last:border-b-0"
+                      >
+
+                        <div className="flex items-start justify-between gap-4">
+
+                          <div>
+
+                            <p className="font-semibold text-zinc-900">
+                              {item.quantity}×{" "}
+                              {item.name}
+                            </p>
+
+                            <p className="mt-1 text-sm text-zinc-500">
+                              Variant:{" "}
+                              {item.variant}
+                            </p>
+
+
+                            {item.addons.length >
+                              0 && (
+
+                              <div className="mt-2 space-y-1">
+
+                                {item.addons.map(
+                                  (addon) => (
+
+                                    <p
+                                      key={
+                                        addon.addonId
+                                      }
+                                      className="text-sm text-zinc-600"
+                                    >
+                                      +{" "}
+                                      {
+                                        addon.name
+                                      }{" "}
+                                      ×{" "}
+                                      {
+                                        addon.quantity
+                                      }
+                                    </p>
+
+                                  )
+                                )}
+
+                              </div>
+
+                            )}
+
+                          </div>
+
+
+                          <p className="whitespace-nowrap font-semibold text-zinc-900">
+                            ₹
+                            {item.itemTotal.toLocaleString(
+                              "en-IN"
+                            )}
+                          </p>
+
+                        </div>
+
+                      </div>
+
+                    )
+                  )}
+
+                </div>
+
+              </section>
+
+
+              {/* =================================================
+                  BILL SUMMARY
+              ================================================== */}
+
+              <section>
+
+                <h4 className="text-sm font-bold uppercase tracking-wide text-zinc-500">
+                  Bill Summary
+                </h4>
+
+
+                <div className="mt-3 space-y-3 rounded-2xl border border-zinc-200 p-5">
+
+                  <div className="flex justify-between text-sm">
+
+                    <span className="text-zinc-500">
+                      Subtotal
+                    </span>
+
+                    <span className="font-medium text-zinc-900">
+                      ₹
+                      {selectedOrder.subtotal.toLocaleString(
+                        "en-IN"
+                      )}
+                    </span>
+
+                  </div>
+
+
+                  {selectedOrder.offer && (
+
+                    <div className="flex justify-between text-sm">
+
+                      <span className="text-zinc-500">
+                        Offer
+                      </span>
+
+                      <span className="font-medium text-emerald-600">
+                        {
+                          selectedOrder
+                            .offer
+                            .name
+                        }
+                      </span>
+
+                    </div>
+
+                  )}
+
+
+                  {selectedOrder.discount >
+                    0 && (
+
+                    <div className="flex justify-between text-sm">
+
+                      <span className="text-zinc-500">
+                        Discount
+                      </span>
+
+                      <span className="font-medium text-emerald-600">
+                        -₹
+                        {selectedOrder.discount.toLocaleString(
+                          "en-IN"
+                        )}
+                      </span>
+
+                    </div>
+
+                  )}
+
+
+                  <div className="border-t border-zinc-200 pt-3">
+
+                    <div className="flex justify-between">
+
+                      <span className="font-bold text-zinc-900">
+                        Total
+                      </span>
+
+                      <span className="text-xl font-bold text-zinc-900">
+                        ₹
+                        {selectedOrder.total.toLocaleString(
+                          "en-IN"
+                        )}
+                      </span>
+
+                    </div>
+
+                  </div>
+
+                </div>
+
+              </section>
+
+
+              {/* =================================================
+                  TIMING
+              ================================================== */}
+
+              <section>
+
+                <h4 className="text-sm font-bold uppercase tracking-wide text-zinc-500">
+                  Timing
+                </h4>
+
+
+                <div className="mt-3 rounded-2xl border border-zinc-200 p-5">
+
+                  <div className="flex justify-between text-sm">
+
+                    <span className="text-zinc-500">
+                      Created
+                    </span>
+
+                    <span className="font-medium text-zinc-900">
+                      {formatDate(
+                        selectedOrder.createdAt
+                      )}
+                    </span>
+
+                  </div>
+
+
+                  <div className="mt-3 flex justify-between text-sm">
+
+                    <span className="text-zinc-500">
+                      Updated
+                    </span>
+
+                    <span className="font-medium text-zinc-900">
+                      {formatDate(
+                        selectedOrder.updatedAt
+                      )}
+                    </span>
+
+                  </div>
+
+                </div>
+
+              </section>
+
+            </div>
+
+          </aside>
+
+        </div>
+
+      )}
+
+    </>
+  );
+}

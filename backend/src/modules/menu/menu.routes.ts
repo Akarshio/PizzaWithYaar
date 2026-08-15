@@ -1,0 +1,97 @@
+import {
+  Router,
+} from "express";
+
+import {
+  getMenu,
+  getPrice,
+  getAdminMenu,
+  createMenuItemController,
+  updateMenuItemController,
+  toggleMenuItemController,
+} from "./menu.controller.js";
+
+import {
+  requireAdminAuth,
+  requireAdminRole,
+} from "../admin/adminAuth.middleware.js";
+
+
+const router =
+  Router();
+
+
+// ============================================================
+// CUSTOMER / AGENT
+// ============================================================
+
+// Public customer/agent menu
+// Only active items are returned by getMenu.
+router.get(
+  "/",
+  getMenu
+);
+
+
+// Public price lookup
+router.get(
+  "/price",
+  getPrice
+);
+
+
+// ============================================================
+// ADMIN
+// ============================================================
+
+// Owner + Manager
+// Can view all menu items, including inactive items.
+router.get(
+  "/admin",
+  requireAdminAuth,
+  requireAdminRole(
+    "owner",
+    "manager"
+  ),
+  getAdminMenu
+);
+
+
+// Owner only
+// Create new menu item.
+router.post(
+  "/",
+  requireAdminAuth,
+  requireAdminRole(
+    "owner"
+  ),
+  createMenuItemController
+);
+
+
+// Owner + Manager
+// Activate / deactivate menu item.
+router.patch(
+  "/:id/active",
+  requireAdminAuth,
+  requireAdminRole(
+    "owner",
+    "manager"
+  ),
+  toggleMenuItemController
+);
+
+
+// Owner only
+// Edit menu item.
+router.patch(
+  "/:id",
+  requireAdminAuth,
+  requireAdminRole(
+    "owner"
+  ),
+  updateMenuItemController
+);
+
+
+export default router;
