@@ -407,6 +407,89 @@ export const createCurrentPaymentTool =
         method
       );
 
+    // ========================================================
+    // CASH PAYMENT
+    //
+    // Cash is considered paid immediately at the counter.
+    // No manager PIN is required for cash.
+    // markPaymentAsPaid() also:
+    // - marks payment as paid
+    // - marks order as confirmed
+    // - generates the receipt
+    // - completes the current agent session
+    // ========================================================
+
+    if (method === "cash") {
+
+      const paidResult =
+        await markPaymentAsPaid(
+          result.payment._id.toString()
+        );
+
+      const paidPayment =
+        "payment" in paidResult
+          ? paidResult.payment
+          : paidResult;
+
+      const receipt =
+        "receipt" in paidResult
+          ? paidResult.receipt
+          : null;
+
+      const activeSession =
+        await getOrCreateActiveSession();
+
+      return {
+        success: true,
+
+        orderId:
+          session.orderId,
+
+        payment: {
+          id:
+            paidPayment._id.toString(),
+
+          amount:
+            paidPayment.amount,
+
+          method:
+            paidPayment.method,
+
+          status:
+            paidPayment.status,
+
+          paidAt:
+            paidPayment.paidAt
+              ? paidPayment.paidAt.toISOString()
+              : null,
+        },
+
+        status:
+          paidPayment.status,
+
+        receipt:
+          receipt ?? null,
+
+        receiptReady:
+          true,
+
+        alreadyPaid: false,
+
+        newSessionId:
+          activeSession.sessionId,
+
+        billReminder:
+          "Cash payment confirm ho gaya hai. Sir, bill zaroor le lijiye.",
+      };
+    }
+
+    // ========================================================
+    // UPI / ONLINE PAYMENT
+    //
+    // Keep existing pending + QR flow.
+    // Manager PIN confirmation remains required later.
+    // ========================================================
+
     return {
       success: true,
 
@@ -427,14 +510,16 @@ export const createCurrentPaymentTool =
           result.payment.status,
       },
 
+      status:
+        result.payment.status,
+
       qr:
         result.qr ?? null,
 
       billReminder:
-        "Sir, payment karne ke baad bill zaroor le lijiye.",
+        "Payment karne ke baad bill zaroor lijiye.",
     };
   };
-
 
 // ============================================================
 // GET CURRENT PAYMENT STATUS
