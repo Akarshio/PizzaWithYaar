@@ -22,6 +22,8 @@ import {
 
 import {
   getSession,
+  getSessionById,
+  getOrCreateActiveSession,
   addConversationMessage,
 } from "./agentSession.service.js";
 
@@ -935,11 +937,51 @@ export const generateAgentResponse = async (
 
 
   // ==========================================================
+  // RESOLVE ACTIVE SESSION
+  //
+  // A completed order creates a new active session. If the mobile
+  // client sends the previous completed session ID, recover the
+  // newest active session instead of returning HTTP 500.
+  // ==========================================================
+
+  let effectiveSessionId =
+    sessionId;
+
+  const requestedSession =
+    await getSessionById(
+      sessionId
+    );
+
+  if (
+    requestedSession.status !==
+    "active"
+  ) {
+    const activeSession =
+      await getOrCreateActiveSession();
+
+    effectiveSessionId =
+      activeSession.sessionId;
+
+    console.warn(
+      "[PWY-AGENT] Recovered stale session",
+      {
+        requestedSessionId:
+          sessionId,
+        requestedStatus:
+          requestedSession.status,
+        activeSessionId:
+          effectiveSessionId,
+      }
+    );
+  }
+
+
+  // ==========================================================
   // SAVE USER MESSAGE
   // ==========================================================
 
   await addConversationMessage(
-    sessionId,
+    effectiveSessionId,
     "user",
     message
   );
@@ -951,7 +993,7 @@ export const generateAgentResponse = async (
 
   const session =
     await getSession(
-      sessionId
+      effectiveSessionId
     );
 
 
@@ -1146,15 +1188,17 @@ ${message}
         "Sorry sir, main samajh nahi paaya.";
 
       await addConversationMessage(
-        sessionId,
+        effectiveSessionId,
         "assistant",
         finalResponse
       );
 
       return {
         text: finalResponse,
-
-        newSessionId: null,
+        newSessionId:
+          effectiveSessionId !== sessionId
+            ? effectiveSessionId
+            : null,
       };
     }
 
@@ -1213,7 +1257,7 @@ ${message}
           await executeTool(
             functionName,
             functionArgs,
-            sessionId
+            effectiveSessionId
           );
 
 
@@ -1258,7 +1302,7 @@ ${message}
 
 
           await addConversationMessage(
-            sessionId,
+            effectiveSessionId,
             "assistant",
             finalPaymentResponse
           );
@@ -1270,7 +1314,9 @@ ${message}
 
             newSessionId:
               paymentResult.newSessionId ??
-              null,
+              (effectiveSessionId !== sessionId
+                ? effectiveSessionId
+                : null),
           };
         }
 

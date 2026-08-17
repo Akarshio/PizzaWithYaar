@@ -396,9 +396,14 @@ export const createCurrentPaymentTool =
       );
 
     if (!session.orderId) {
-      throw new Error(
-        "Order must be created before payment"
-      );
+      return {
+        success: false,
+        code: "ORDER_NOT_CREATED",
+        error:
+          "Order must be created before payment.",
+        instruction:
+          "First call createCurrentOrder after the customer's explicit order confirmation. Only then call createCurrentPayment.",
+      };
     }
 
     const result =
@@ -479,7 +484,7 @@ export const createCurrentPaymentTool =
           activeSession.sessionId,
 
         billReminder:
-          "Cash payment confirm ho gaya hai. Sir, bill zaroor le lijiye.",
+          "Cash payment confirm ho gaya hai. Sir, bill zaroor  lijiye.",
       };
     }
 
