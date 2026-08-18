@@ -1267,8 +1267,8 @@ ${message}
 
           const finalPaymentResponse =
             paymentResult.alreadyPaid
-              ? "Payment pehle hi confirm ho chuka hai. Sir, bill zaroor le lijiye."
-              : "Payment confirm ho gaya hai. Sir, bill zaroor le lijiye.";
+              ? "Payment pehle hi confirm ho chuka hai. Sir, bill zaroor  lijiye."
+              : "Payment confirm ho gaya hai. Sir, bill zaroor  lijiye.";
 
 
           await addConversationMessage(
