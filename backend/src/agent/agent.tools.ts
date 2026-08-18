@@ -4,6 +4,11 @@ import {
 } from "../modules/menu/menu.service.js";
 
 import {
+  getAllAddOns,
+  getAddOnPrice,
+} from "../modules/menu/addon.service.js";
+
+import {
   getSession,
   getSessionById,
   updateSessionCart,
@@ -58,28 +63,55 @@ const verifyManagerPin = (
 // GET ITEM PRICE
 // ============================================================
 
+const normalize = (value: string) => value.trim().toLowerCase();
+
 export const getItemPriceTool = async (
   itemName: string,
   variant: string
 ) => {
 
-  const price =
-    await getItemPrice(
-      itemName,
-      variant
+  const menu = await getAllMenuItems();
+  const normalizedItem = normalize(itemName);
+
+  const menuItem = menu.find(
+    (item) => normalize(item.name) === normalizedItem
+  );
+
+  if (!menuItem) {
+    throw new Error(
+      `Menu item "${itemName}" not found. Use the exact menu name returned by getMenu.`
     );
+  }
+
+  if (menuItem.variants.length === 0) {
+    throw new Error(
+      `"${menuItem.name}" has no size/price configured.`
+    );
+  }
+
+  const selected = menuItem.variants.find(
+    (itemVariant) =>
+      normalize(itemVariant.name) === normalize(variant)
+  );
+
+  if (!selected) {
+    const available = menuItem.variants
+      .map((itemVariant) => itemVariant.name)
+      .join(", ");
+
+    throw new Error(
+      `Size "${variant}" is not available for "${menuItem.name}". Available sizes: ${available}.`
+    );
+  }
 
   return {
     success: true,
-
-    itemName,
-
-    variant,
-
-    price,
+    itemName: menuItem.name,
+    size: selected.name,
+    variant: selected.name,
+    price: selected.price,
   };
 };
-
 
 // ============================================================
 // GET MENU
@@ -87,27 +119,33 @@ export const getItemPriceTool = async (
 
 export const getMenuTool = async () => {
 
-  const menu =
-    await getAllMenuItems();
+  const [menu, addons] = await Promise.all([
+    getAllMenuItems(),
+    getAllAddOns(),
+  ]);
 
   return {
     success: true,
 
-    menu: menu.map(
-      (item) => ({
-        id: item._id,
-        name: item.name,
-        category: item.category,
-        description:
-          item.description ??
-          null,
-        variants:
-          item.variants,
-      })
-    ),
+    menu: menu.map((item) => ({
+      id: item._id,
+      name: item.name,
+      category: item.category,
+      description: item.description ?? null,
+      hasSizeOptions: item.variants.length > 0,
+      sizes: item.variants.map((variant) => ({
+        name: variant.name,
+        price: variant.price,
+      })),
+      variants: item.variants,
+    })),
+
+    availableAddOns: addons.map((addon) => ({
+      name: addon.name,
+      prices: addon.prices,
+    })),
   };
 };
-
 
 // ============================================================
 // GET ACTIVE OFFERS
@@ -396,14 +434,9 @@ export const createCurrentPaymentTool =
       );
 
     if (!session.orderId) {
-      return {
-        success: false,
-        code: "ORDER_NOT_CREATED",
-        error:
-          "Order must be created before payment.",
-        instruction:
-          "First call createCurrentOrder after the customer's explicit order confirmation. Only then call createCurrentPayment.",
-      };
+      throw new Error(
+        "Order must be created before payment"
+      );
     }
 
     const result =
@@ -741,6 +774,68 @@ export const confirmCurrentPaymentTool =
 
 
 // ============================================================
+// MENU / ADD-ON VALIDATION
+// ============================================================
+
+const resolveMenuItem = async (itemName: string) => {
+  const menu = await getAllMenuItems();
+  const item = menu.find(
+    (candidate) => normalize(candidate.name) === normalize(itemName)
+  );
+
+  if (!item) {
+    throw new Error(
+      `Menu item "${itemName}" not found. Use the exact menu name returned by getMenu.`
+    );
+  }
+
+  return item;
+};
+
+const resolveSize = (item: Awaited<ReturnType<typeof resolveMenuItem>>, size: string) => {
+  if (item.variants.length === 0) {
+    throw new Error(
+      `"${item.name}" has no size/price configured. Do not invent a size or price.`
+    );
+  }
+
+  const selected = item.variants.find(
+    (itemVariant) => normalize(itemVariant.name) === normalize(size)
+  );
+
+  if (!selected) {
+    const available = item.variants.map((itemVariant) => itemVariant.name).join(", ");
+    throw new Error(
+      `Size "${size}" is not available for "${item.name}". Available sizes: ${available}.`
+    );
+  }
+
+  return selected;
+};
+
+const validateAddOns = async (
+  itemName: string,
+  size: string,
+  addons: { name: string; quantity?: number }[]
+) => {
+  for (const addon of addons) {
+    const quantity = addon.quantity ?? 1;
+    if (!addon?.name?.trim() || !Number.isInteger(quantity) || quantity < 1) {
+      throw new Error(`Invalid add-on "${addon?.name ?? ""}".`);
+    }
+
+    try {
+      await getAddOnPrice(addon.name.trim(), size);
+    } catch {
+      throw new Error(
+        `Add-on "${addon.name}" is not available for ${itemName} size "${size}".`
+      );
+    }
+  }
+};
+
+
+// ============================================================
 // ADD TO CART
 // ============================================================
 
@@ -763,7 +858,7 @@ export const addToCartTool = async (
 
   if (!itemName || !variant) {
     throw new Error(
-      "Item name and variant are required"
+      "Item name and size are required"
     );
   }
 
@@ -777,6 +872,10 @@ export const addToCartTool = async (
       "Quantity must be at least 1"
     );
   }
+
+  const menuItem = await resolveMenuItem(itemName);
+  const selectedSize = resolveSize(menuItem, variant);
+  await validateAddOns(menuItem.name, selectedSize.name, addons);
 
  const session =
   await getSession(sessionId);
@@ -864,10 +963,10 @@ if (session.orderId) {
 
     session.items.push({
       itemName:
-        itemName.trim(),
+        menuItem.name,
 
       variant:
-        variant.trim(),
+        selectedSize.name,
 
       quantity,
 
@@ -924,7 +1023,7 @@ export const addAddonToCartTool =
       !addonName
     ) {
       throw new Error(
-        "Item name, variant and addon name are required"
+        "Item name, size and add-on name are required"
       );
     }
 
@@ -938,6 +1037,12 @@ export const addAddonToCartTool =
         "Addon quantity must be at least 1"
       );
     }
+
+    const menuItem = await resolveMenuItem(itemName);
+    const selectedSize = resolveSize(menuItem, variant);
+    await validateAddOns(menuItem.name, selectedSize.name, [
+      { name: addonName, quantity: addonQuantity },
+    ]);
 
     const session =
   await getSession(sessionId);
@@ -975,7 +1080,7 @@ export const addAddonToCartTool =
 
     if (!item) {
       throw new Error(
-        `${itemName} (${variant}) is not in the cart`
+        `${itemName} (size ${variant}) is not in the cart`
       );
     }
 
@@ -1065,7 +1170,7 @@ if (session.orderId) {
 
     if (!item) {
       throw new Error(
-        `${itemName} (${variant}) is not in the cart`
+        `${itemName} (size ${variant}) is not in the cart`
       );
     }
 
@@ -1170,7 +1275,7 @@ if (session.orderId) {
       itemIndex === -1
     ) {
       throw new Error(
-        `${itemName} (${variant}) is not in the cart`
+        `${itemName} (size ${variant}) is not in the cart`
       );
     }
 

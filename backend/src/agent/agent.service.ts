@@ -22,8 +22,6 @@ import {
 
 import {
   getSession,
-  getSessionById,
-  getOrCreateActiveSession,
   addConversationMessage,
 } from "./agentSession.service.js";
 
@@ -35,6 +33,7 @@ import {
 export interface AgentResponseResult {
   text: string;
   newSessionId?: string | null;
+  receipt?: string | null;
 }
 
 
@@ -53,17 +52,22 @@ LANGUAGE:
 
 BUSINESS RULES:
 - You are a restaurant ordering assistant.
-- Never invent menu items or prices.
-- Never guess a price.
-- ALWAYS use getItemPrice before giving a price.
-- If the requested item or variant is unavailable, tell the customer politely.
+- Never invent menu items, sizes, prices, add-ons, offers, payment status, or order status.
+- NEVER guess a price. Use the backend menu data.
+- Customer-facing terminology is "size". Never say "variant" to the customer.
+- Internally the backend field is named variant; it represents the customer's selected size.
 - Do not directly access MongoDB.
-- Do not invent offers, discounts, payment status, or order status.
 
 MENU RULES:
 - When the customer asks what items are available, use getMenu.
+- Before adding an unfamiliar item, use getMenu and match the customer's speech to the exact canonical menu name.
 - Use the exact menu item name returned by getMenu when using another menu tool.
-- Never invent a menu item name.
+- NEVER invent a menu item name.
+- Each menu item reports its exact available sizes. Do not assume every item has regular/medium/big.
+- If an item has multiple sizes and the customer did not specify one, ask for the size.
+- If an item has exactly one size, use that size without asking again.
+- If an item has no size/price configured, do not invent a size or price and do not add it to the order.
+- If the customer asks for an unavailable size, tell them the available sizes from getMenu.
 
 OFFER RULES:
 - When the customer asks about today's offers, current offers, discounts, deals, promotions, or available offers, ALWAYS use getActiveOffers.
@@ -93,6 +97,8 @@ ADD-ON RULES:
 - "extra cheese add karo" → use addAddonToCart.
 - Do not use addToCart for an add-on-only request.
 - Adding an add-on must not increase the base item's quantity.
+- Only use add-ons returned by getMenu/availableAddOns and only when that add-on has a price for the selected size.
+- If an add-on is unavailable for the selected size, politely say it is not available for that size instead of trying another size.
 - "extra cheese hata do" → use removeAddonFromCart.
 
 QUANTITY RULES:
@@ -164,7 +170,7 @@ const getItemPriceDeclaration = {
   name: "getItemPrice",
 
   description:
-    "Get the exact backend price of a menu item for a requested variant.",
+    "Get the exact backend price for a menu item and one of its available sizes. Customer-facing term is size; backend calls it variant.",
 
   parameters: {
     type: Type.OBJECT,
@@ -172,24 +178,21 @@ const getItemPriceDeclaration = {
     properties: {
       itemName: {
         type: Type.STRING,
-        description:
-          "Exact menu item name",
+        description: "Exact canonical menu item name returned by getMenu",
       },
 
-      variant: {
+      size: {
         type: Type.STRING,
-        description:
-          "Requested variant such as regular, medium, big, small, half or full",
+        description: "Exact available size for that menu item, such as regular, medium, big, small, half or full",
       },
     },
 
     required: [
       "itemName",
-      "variant",
+      "size",
     ],
   },
 };
-
 
 // ============================================================
 // GET MENU
@@ -199,7 +202,7 @@ const getMenuDeclaration = {
   name: "getMenu",
 
   description:
-    "Get the current Pizza With Yaar menu.",
+    "Get the current Pizza With Yaar menu, including each item's exact available sizes and available add-ons. Use this to resolve menu names and sizes before adding food.",
 
   parameters: {
     type: Type.OBJECT,
@@ -235,7 +238,7 @@ const addToCartDeclaration = {
   name: "addToCart",
 
   description:
-    "Add a menu item with variant, quantity and optional add-ons to the current session cart.",
+    "Add a menu item using its exact canonical name, exact customer-requested size, quantity and optional add-ons.",
 
   parameters: {
     type: Type.OBJECT,
@@ -247,10 +250,10 @@ const addToCartDeclaration = {
           "Exact menu item name",
       },
 
-      variant: {
+      size: {
         type: Type.STRING,
         description:
-          "Item variant",
+          "Customer-facing size. Use only a size returned by getMenu.",
       },
 
       quantity: {
@@ -286,7 +289,7 @@ const addToCartDeclaration = {
 
     required: [
       "itemName",
-      "variant",
+      "size",
       "quantity",
     ],
   },
@@ -313,10 +316,10 @@ const addAddonToCartDeclaration = {
           "Existing cart item name",
       },
 
-      variant: {
+      size: {
         type: Type.STRING,
         description:
-          "Existing cart item variant",
+          "Existing cart item size",
       },
 
       addonName: {
@@ -334,7 +337,7 @@ const addAddonToCartDeclaration = {
 
     required: [
       "itemName",
-      "variant",
+      "size",
       "addonName",
     ],
   },
@@ -361,10 +364,10 @@ const removeAddonFromCartDeclaration = {
           "Existing cart item name",
       },
 
-      variant: {
+      size: {
         type: Type.STRING,
         description:
-          "Existing cart item variant",
+          "Existing cart item size",
       },
 
       addonName: {
@@ -376,7 +379,7 @@ const removeAddonFromCartDeclaration = {
 
     required: [
       "itemName",
-      "variant",
+      "size",
       "addonName",
     ],
   },
@@ -403,10 +406,10 @@ const updateCartQuantityDeclaration = {
           "Menu item name",
       },
 
-      variant: {
+      size: {
         type: Type.STRING,
         description:
-          "Item variant",
+          "Item size",
       },
 
       quantity: {
@@ -418,7 +421,7 @@ const updateCartQuantityDeclaration = {
 
     required: [
       "itemName",
-      "variant",
+      "size",
       "quantity",
     ],
   },
@@ -433,7 +436,7 @@ const calculateOrderDeclaration = {
   name: "calculateCurrentCart",
 
   description:
-    "Calculate the exact backend total of the current cart including offers and discounts.",
+    "Calculate the exact backend total of the current cart including the selected sizes, add-ons, offers and discounts.",
 
   parameters: {
     type: Type.OBJECT,
@@ -580,6 +583,7 @@ const executeTool = async (
         args.itemName;
 
       const variant =
+        args.size ??
         args.variant;
 
       if (
@@ -626,6 +630,7 @@ const executeTool = async (
         args.itemName;
 
       const variant =
+        args.size ??
         args.variant;
 
       const quantity =
@@ -684,6 +689,7 @@ const executeTool = async (
         args.itemName;
 
       const variant =
+        args.size ??
         args.variant;
 
       const addonName =
@@ -734,6 +740,7 @@ const executeTool = async (
         args.itemName;
 
       const variant =
+        args.size ??
         args.variant;
 
       const addonName =
@@ -768,6 +775,7 @@ const executeTool = async (
         args.itemName;
 
       const variant =
+        args.size ??
         args.variant;
 
       const quantity =
@@ -937,51 +945,11 @@ export const generateAgentResponse = async (
 
 
   // ==========================================================
-  // RESOLVE ACTIVE SESSION
-  //
-  // A completed order creates a new active session. If the mobile
-  // client sends the previous completed session ID, recover the
-  // newest active session instead of returning HTTP 500.
-  // ==========================================================
-
-  let effectiveSessionId =
-    sessionId;
-
-  const requestedSession =
-    await getSessionById(
-      sessionId
-    );
-
-  if (
-    requestedSession.status !==
-    "active"
-  ) {
-    const activeSession =
-      await getOrCreateActiveSession();
-
-    effectiveSessionId =
-      activeSession.sessionId;
-
-    console.warn(
-      "[PWY-AGENT] Recovered stale session",
-      {
-        requestedSessionId:
-          sessionId,
-        requestedStatus:
-          requestedSession.status,
-        activeSessionId:
-          effectiveSessionId,
-      }
-    );
-  }
-
-
-  // ==========================================================
   // SAVE USER MESSAGE
   // ==========================================================
 
   await addConversationMessage(
-    effectiveSessionId,
+    sessionId,
     "user",
     message
   );
@@ -993,7 +961,7 @@ export const generateAgentResponse = async (
 
   const session =
     await getSession(
-      effectiveSessionId
+      sessionId
     );
 
 
@@ -1188,17 +1156,15 @@ ${message}
         "Sorry sir, main samajh nahi paaya.";
 
       await addConversationMessage(
-        effectiveSessionId,
+        sessionId,
         "assistant",
         finalResponse
       );
 
       return {
         text: finalResponse,
-        newSessionId:
-          effectiveSessionId !== sessionId
-            ? effectiveSessionId
-            : null,
+
+        newSessionId: null,
       };
     }
 
@@ -1257,7 +1223,7 @@ ${message}
           await executeTool(
             functionName,
             functionArgs,
-            effectiveSessionId
+            sessionId
           );
 
 
@@ -1276,14 +1242,17 @@ ${message}
         // session. Return the final response immediately.
         // ------------------------------------------------------
 
-        if (
-          functionName ===
-            "confirmCurrentPayment" &&
+        const paymentCompletion =
           result &&
           typeof result === "object" &&
           "success" in result &&
-          result.success === true
-        ) {
+          result.success === true &&
+          (functionName === "confirmCurrentPayment" ||
+            (functionName === "createCurrentPayment" &&
+              "receiptReady" in result &&
+              result.receiptReady === true));
+
+        if (paymentCompletion) {
 
           const paymentResult =
             result as {
@@ -1291,6 +1260,7 @@ ${message}
               newSessionId?: string | null;
               alreadyPaid?: boolean;
               receiptReady?: boolean;
+              receipt?: string | null;
               method?: string;
             };
 
@@ -1302,7 +1272,7 @@ ${message}
 
 
           await addConversationMessage(
-            effectiveSessionId,
+            sessionId,
             "assistant",
             finalPaymentResponse
           );
@@ -1314,9 +1284,11 @@ ${message}
 
             newSessionId:
               paymentResult.newSessionId ??
-              (effectiveSessionId !== sessionId
-                ? effectiveSessionId
-                : null),
+              null,
+
+            receipt:
+              paymentResult.receipt ??
+              null,
           };
         }
 

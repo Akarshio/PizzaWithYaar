@@ -76,6 +76,10 @@ export const testAgentController =
         newSessionId:
           result.newSessionId ??
           null,
+
+        receipt:
+          result.receipt ??
+          null,
       });
 
     } catch (error) {
