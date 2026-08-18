@@ -1,5 +1,4 @@
 import {
-  getItemPrice,
   getAllMenuItems,
 } from "../modules/menu/menu.service.js";
 
