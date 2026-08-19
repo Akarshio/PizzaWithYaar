@@ -20,6 +20,12 @@ import {
   requireAdminRole,
 } from "./adminAuth.middleware.js";
 
+import {
+  changeCounterPasswordController,
+} from "../counter/counterAuth.controller.js";
+
+
+
 
 const router =
   Router();
@@ -122,6 +128,13 @@ router.get(
     "owner"
   ),
   getAuditLogsController
+);
+
+router.patch(
+  "/counters/:id/password",
+  requireAdminAuth,
+  requireAdminRole("owner"),
+  changeCounterPasswordController
 );
 
 

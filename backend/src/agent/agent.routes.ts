@@ -6,7 +6,23 @@ import {
   getCurrentPaymentController,
 } from "./agent.controller.js";
 
+import {
+  requireCounterAuth,
+} from "../modules/counter/counterAuth.middleware.js";
+
 const router = Router();
+
+
+// ============================================================
+// COUNTER AUTHENTICATION
+//
+// Every AI-agent endpoint requires an authenticated
+// counter-user session.
+// ============================================================
+
+router.use(
+  requireCounterAuth
+);
 
 
 // ============================================================
@@ -21,10 +37,13 @@ router.post(
 
 // ============================================================
 // TEST AGENT
-// Development only
+// Development / staging only
 // ============================================================
 
-if (process.env.NODE_ENV !== "production") {
+if (
+  process.env.NODE_ENV !==
+  "production"
+) {
   router.post(
     "/test",
     testAgentController

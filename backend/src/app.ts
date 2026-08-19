@@ -10,30 +10,15 @@ import paymentRoutes from "./modules/payments/payment.routes.js";
 import printRoutes from "./modules/printing/print.routes.js";
 import agentRoutes from "./agent/agent.routes.js";
 import adminRoutes from "./modules/admin/admin.routes.js";
+import counterRoutes from "./modules/counter/counter.routes.js";
 import cookieParser from "cookie-parser";
 
+const app = express();
 
-
-
-const app =
-  express();
-  
-
-
-app.use(
-  helmet()
-);
-
-app.use(
-  cors()
-);
-
-app.use(
-  express.json()
-);
-
+app.use(helmet());
+app.use(cors());
+app.use(express.json());
 app.use(cookieParser());
-
 
 // ============================================================
 // HEALTH
@@ -42,16 +27,13 @@ app.use(cookieParser());
 app.get(
   "/api/health",
   (_req, res) => {
-
     res.status(200).json({
       success: true,
-
       message:
         "Pizza With Yaar backend is running",
     });
   }
 );
-
 
 // ============================================================
 // CUSTOMER / COUNTER / AGENT
@@ -88,10 +70,14 @@ app.use(
 );
 
 app.use(
+  "/api/counter",
+  counterRoutes
+);
+
+app.use(
   "/api/agent",
   agentRoutes
 );
-
 
 // ============================================================
 // ADMIN
@@ -107,9 +93,11 @@ app.get(
   (_req, res) => {
     res.status(200).json({
       success: true,
-      service: "pizza-with-yaar-backend",
+      service:
+        "pizza-with-yaar-backend",
       status: "healthy",
-      timestamp: new Date().toISOString(),
+      timestamp:
+        new Date().toISOString(),
     });
   }
 );
@@ -117,20 +105,19 @@ app.get(
 app.get(
   "/ready",
   async (_req, res) => {
-
     try {
-
       const mongoose =
         await import("mongoose");
 
       if (
-        mongoose.default.connection.readyState !== 1
+        mongoose.default.connection
+          .readyState !== 1
       ) {
-
         res.status(503).json({
           success: false,
           status: "not_ready",
-          database: "disconnected",
+          database:
+            "disconnected",
         });
 
         return;
@@ -143,17 +130,13 @@ app.get(
         timestamp:
           new Date().toISOString(),
       });
-
     } catch (error) {
-
       res.status(503).json({
         success: false,
         status: "not_ready",
       });
-
     }
   }
 );
-
 
 export default app;
