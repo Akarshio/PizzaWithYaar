@@ -1244,3 +1244,167 @@ export const getAuditLogs =
   };
 
  
+// ============================================================
+// COUNTER STAFF
+// OWNER ONLY
+// ============================================================
+
+export interface CounterUser {
+  id: string;
+  userId: string;
+  name: string;
+  active: boolean;
+}
+
+export const getCounterUsers =
+  async (): Promise<CounterUser[]> => {
+    const response =
+      await fetch(
+        `${API_BASE_URL}/api/admin/counters`,
+        {
+          method: "GET",
+          headers:
+            getAdminSessionHeaders(),
+          cache: "no-store",
+        }
+      );
+
+    const result =
+      await response.json();
+
+    if (!response.ok) {
+      throw new Error(
+        result?.message ??
+          "Failed to fetch counter users"
+      );
+    }
+
+    if (
+      !result?.success ||
+      !Array.isArray(result.data)
+    ) {
+      throw new Error(
+        "Invalid counter users response"
+      );
+    }
+
+    return result.data;
+  };
+
+export const changeCounterPassword =
+  async (
+    id: string,
+    newPassword: string
+  ): Promise<CounterUser> => {
+    const response =
+      await fetch(
+        `${API_BASE_URL}/api/admin/counters/${encodeURIComponent(id)}/password`,
+        {
+          method: "PATCH",
+          headers: {
+            ...getAdminSessionHeaders(),
+            "Content-Type":
+              "application/json",
+          },
+          body: JSON.stringify({
+            newPassword,
+          }),
+          cache: "no-store",
+        }
+      );
+
+    const result =
+      await response.json();
+
+    if (!response.ok) {
+      throw new Error(
+        result?.message ??
+          "Failed to change counter password"
+      );
+    }
+
+    if (
+      !result?.success ||
+      !result?.data
+    ) {
+      throw new Error(
+        "Invalid counter password response"
+      );
+    }
+
+    return result.data;
+  };
+
+export const updateCounterStatus =
+  async (
+    id: string,
+    active: boolean
+  ): Promise<CounterUser> => {
+    const response =
+      await fetch(
+        `${API_BASE_URL}/api/admin/counters/${encodeURIComponent(id)}/status`,
+        {
+          method: "PATCH",
+          headers: {
+            ...getAdminSessionHeaders(),
+            "Content-Type":
+              "application/json",
+          },
+          body: JSON.stringify({
+            active,
+          }),
+          cache: "no-store",
+        }
+      );
+
+    const result =
+      await response.json();
+
+    if (!response.ok) {
+      throw new Error(
+        result?.message ??
+          "Failed to update counter status"
+      );
+    }
+
+    if (
+      !result?.success ||
+      !result?.data
+    ) {
+      throw new Error(
+        "Invalid counter status response"
+      );
+    }
+
+    return result.data;
+  };
+
+export const logoutAllCounterSessions =
+  async (
+    id: string
+  ): Promise<number> => {
+    const response =
+      await fetch(
+        `${API_BASE_URL}/api/admin/counters/${encodeURIComponent(id)}/logout-all`,
+        {
+          method: "POST",
+          headers:
+            getAdminSessionHeaders(),
+          cache: "no-store",
+        }
+      );
+
+    const result =
+      await response.json();
+
+    if (!response.ok) {
+      throw new Error(
+        result?.message ??
+          "Failed to logout counter sessions"
+      );
+    }
+
+    return Number(
+      result?.deletedCount ?? 0
+    );
+  };

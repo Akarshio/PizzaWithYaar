@@ -10,9 +10,13 @@ import type {
 import {
   changeCounterPassword,
   createCounterSession,
+  deleteAllCounterSessions,
   deleteCounterSession,
   findCounterUserByUserId,
+  getAllCounterUsers,
   getCounterPublicUser,
+  getCounterUserById,
+  setCounterUserStatus,
   verifyCounterPassword,
 } from "./counterAuth.service.js";
 
@@ -180,6 +184,127 @@ export const changeCounterPasswordController =
           error instanceof Error
             ? error.message
             : "Failed to change counter password",
+      });
+    }
+  };
+
+
+export const getCounterUsersController =
+  async (
+    _req: Request,
+    res: Response
+  ): Promise<void> => {
+    try {
+      const users =
+        await getAllCounterUsers();
+
+      res.status(200).json({
+        success: true,
+        count: users.length,
+        data: users.map((user) =>
+          getCounterPublicUser(user)
+        ),
+      });
+    } catch (error) {
+      console.error(
+        "Get counter users error:",
+        error
+      );
+
+      res.status(500).json({
+        success: false,
+        message:
+          "Failed to fetch counter users",
+      });
+    }
+  };
+
+export const updateCounterStatusController =
+  async (
+    req: Request<{ id: string }>,
+    res: Response
+  ): Promise<void> => {
+    try {
+      const { active } =
+        req.body ?? {};
+
+      if (
+        typeof active !== "boolean"
+      ) {
+        res.status(400).json({
+          success: false,
+          message:
+            "active must be boolean",
+        });
+        return;
+      }
+
+      const user =
+        await setCounterUserStatus(
+          req.params.id,
+          active
+        );
+
+      res.status(200).json({
+        success: true,
+        data: user,
+        message: active
+          ? "Counter user activated"
+          : "Counter user deactivated and all sessions logged out",
+      });
+    } catch (error) {
+      res.status(400).json({
+        success: false,
+        message:
+          error instanceof Error
+            ? error.message
+            : "Failed to update counter status",
+      });
+    }
+  };
+
+export const logoutAllCounterSessionsController =
+  async (
+    req: Request<{ id: string }>,
+    res: Response
+  ): Promise<void> => {
+    try {
+      const user =
+        await getCounterUserById(
+          req.params.id
+        );
+
+      if (!user) {
+        res.status(404).json({
+          success: false,
+          message:
+            "Counter user not found",
+        });
+        return;
+      }
+
+      const result =
+        await deleteAllCounterSessions(
+          user._id.toString()
+        );
+
+      res.status(200).json({
+        success: true,
+        message:
+          "All counter sessions logged out",
+        deletedCount:
+          result.deletedCount ?? 0,
+      });
+    } catch (error) {
+      console.error(
+        "Logout all counter sessions error:",
+        error
+      );
+
+      res.status(500).json({
+        success: false,
+        message:
+          "Failed to logout counter sessions",
       });
     }
   };

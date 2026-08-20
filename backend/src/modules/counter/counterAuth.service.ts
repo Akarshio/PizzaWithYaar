@@ -159,6 +159,53 @@ export const changeCounterPassword =
     };
   };
 
+export const getAllCounterUsers =
+  async () =>
+    CounterUser.find({})
+      .select("-passwordHash")
+      .sort({
+        createdAt: -1,
+      });
+
+export const setCounterUserStatus =
+  async (
+    counterUserId: string,
+    active: boolean
+  ) => {
+    const counterUser =
+      await CounterUser.findByIdAndUpdate(
+        counterUserId,
+        {
+          $set: {
+            active,
+          },
+        },
+        {
+          new: true,
+          runValidators: true,
+        }
+      ).select("-passwordHash");
+
+    if (!counterUser) {
+      throw new Error(
+        "Counter user not found"
+      );
+    }
+
+    if (!active) {
+      await deleteAllCounterSessions(
+        counterUser._id.toString()
+      );
+    }
+
+    return {
+      id: counterUser._id.toString(),
+      userId: counterUser.userId,
+      name: counterUser.name,
+      active: counterUser.active,
+    };
+  };
+
 export const getCounterPublicUser =
   (counterUser: {
     _id: mongoose.Types.ObjectId;

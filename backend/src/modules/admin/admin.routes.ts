@@ -22,6 +22,9 @@ import {
 
 import {
   changeCounterPasswordController,
+  getCounterUsersController,
+  updateCounterStatusController,
+  logoutAllCounterSessionsController,
 } from "../counter/counterAuth.controller.js";
 
 
@@ -130,11 +133,37 @@ router.get(
   getAuditLogsController
 );
 
+// ============================================================
+// COUNTER STAFF
+// OWNER ONLY
+// ============================================================
+
+router.get(
+  "/counters",
+  requireAdminAuth,
+  requireAdminRole("owner"),
+  getCounterUsersController
+);
+
 router.patch(
   "/counters/:id/password",
   requireAdminAuth,
   requireAdminRole("owner"),
   changeCounterPasswordController
+);
+
+router.patch(
+  "/counters/:id/status",
+  requireAdminAuth,
+  requireAdminRole("owner"),
+  updateCounterStatusController
+);
+
+router.post(
+  "/counters/:id/logout-all",
+  requireAdminAuth,
+  requireAdminRole("owner"),
+  logoutAllCounterSessionsController
 );
 
 

@@ -90,6 +90,13 @@ const navigation = [
 
     ownerOnly: true,
   },
+
+  {
+    label: "Counter Staff",
+    href: "/admin/counter",
+
+    ownerOnly: true,
+  },
 ];
 
 
@@ -258,6 +265,7 @@ export default function Sidebar() {
   // Sales
   // Users
   // Audit Logs
+  // Counter Staff
   //
   // MANAGER:
   // Dashboard
