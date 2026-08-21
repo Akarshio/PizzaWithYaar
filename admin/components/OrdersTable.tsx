@@ -3,6 +3,7 @@
 import {
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 
@@ -19,6 +20,72 @@ type FilterType =
   | "paid"
   | "completed"
   | "cancelled";
+
+const ORDER_POLL_INTERVAL_MS = 3000;
+const ORDER_ALERT_DURATION_MS = 30_000;
+const ORDER_ALERT_REPEAT_INTERVAL_MS = 1000;
+
+const playTone = (
+  audioContext: AudioContext,
+  frequency: number,
+  startTime: number,
+  duration: number,
+  peakGain: number
+): void => {
+  const oscillator =
+    audioContext.createOscillator();
+  const gain =
+    audioContext.createGain();
+
+  oscillator.type = "square";
+  oscillator.frequency.setValueAtTime(
+    frequency,
+    startTime
+  );
+
+  gain.gain.setValueAtTime(
+    0.0001,
+    startTime
+  );
+  gain.gain.exponentialRampToValueAtTime(
+    peakGain,
+    startTime + 0.015
+  );
+  gain.gain.exponentialRampToValueAtTime(
+    0.0001,
+    startTime + duration
+  );
+
+  oscillator.connect(gain);
+  gain.connect(audioContext.destination);
+
+  oscillator.start(startTime);
+  oscillator.stop(startTime + duration);
+};
+
+const createAlertBeep = (
+  audioContext: AudioContext
+): void => {
+  const now =
+    audioContext.currentTime;
+
+  // Bold two-beep restaurant/POS style alert.
+  playTone(
+    audioContext,
+    1046.5,
+    now,
+    0.28,
+    0.42
+  );
+
+  playTone(
+    audioContext,
+    1318.5,
+    now + 0.12,
+    0.34,
+    0.50
+  );
+};
 
 const formatDate = (
   value: string
@@ -142,6 +209,185 @@ export default function OrdersTable() {
 
 
   // ==========================================================
+  // NEW PAID ORDER ALERT
+  //
+  // Rules:
+  // - Initial page load NEVER triggers an alert.
+  // - Only a newly visible PAID order triggers the alert.
+  // - Pending/UPI/QR orders never trigger the alert.
+  // - Alert repeats for up to 30 seconds.
+  // - Alert stops immediately when staff/manager changes the
+  //   alerted order away from "confirmed".
+  // - Uses the supplied custom audio file.
+  // - Adds vibration on every alert cycle when supported.
+  // ==========================================================
+
+  const knownOrderIdsRef =
+    useRef<Set<string>>(
+      new Set()
+    );
+
+  const alertOrderIdsRef =
+    useRef<Set<string>>(
+      new Set()
+    );
+
+  const alertAudioRef =
+    useRef<HTMLAudioElement | null>(
+      null
+    );
+
+  const alertIntervalRef =
+    useRef<ReturnType<typeof setInterval> | null>(
+      null
+    );
+
+  const alertStopTimeoutRef =
+    useRef<ReturnType<typeof setTimeout> | null>(
+      null
+    );
+
+  const [
+    newOrderAlertActive,
+    setNewOrderAlertActive,
+  ] = useState(false);
+
+  const stopNewOrderAlert = () => {
+    if (alertIntervalRef.current) {
+      clearInterval(
+        alertIntervalRef.current
+      );
+      alertIntervalRef.current = null;
+    }
+
+    if (alertStopTimeoutRef.current) {
+      clearTimeout(
+        alertStopTimeoutRef.current
+      );
+      alertStopTimeoutRef.current = null;
+    }
+
+    if (alertAudioRef.current) {
+      alertAudioRef.current.pause();
+      alertAudioRef.current.currentTime = 0;
+    }
+
+    alertOrderIdsRef.current.clear();
+    setNewOrderAlertActive(false);
+
+    // Best-effort vibration cancel.
+    try {
+      if (
+        typeof navigator !== "undefined" &&
+        "vibrate" in navigator
+      ) {
+        navigator.vibrate(0);
+      }
+    } catch {
+      // Ignore unsupported/blocked vibration.
+    }
+  };
+
+  const playPaidOrderAlert = async (): Promise<void> => {
+    try {
+      if (!alertAudioRef.current) {
+        alertAudioRef.current =
+          new Audio(
+            "/sounds/order-alert.mp3"
+          );
+
+        alertAudioRef.current.preload =
+          "auto";
+      }
+
+      const audio =
+        alertAudioRef.current;
+
+      audio.pause();
+      audio.currentTime = 0;
+      audio.volume = 1;
+
+      await audio.play();
+
+      try {
+        if (
+          typeof navigator !== "undefined" &&
+          "vibrate" in navigator
+        ) {
+          navigator.vibrate([
+            300,
+            150,
+            300,
+          ]);
+        }
+      } catch {
+        // Ignore unsupported/blocked vibration.
+      }
+    } catch (error) {
+      console.warn(
+        "Unable to play paid order alert:",
+        error
+      );
+
+      // Still attempt vibration if audio autoplay is blocked.
+      try {
+        if (
+          typeof navigator !== "undefined" &&
+          "vibrate" in navigator
+        ) {
+          navigator.vibrate([
+            300,
+            150,
+            300,
+          ]);
+        }
+      } catch {
+        // Ignore unsupported/blocked vibration.
+      }
+    }
+  };
+
+  const startNewOrderAlert = async (
+    orderIds: string[]
+  ) => {
+    if (orderIds.length === 0) {
+      return;
+    }
+
+    for (const orderId of orderIds) {
+      alertOrderIdsRef.current.add(
+        orderId
+      );
+    }
+
+    setNewOrderAlertActive(true);
+
+    await playPaidOrderAlert();
+
+    if (
+      !alertIntervalRef.current
+    ) {
+      alertIntervalRef.current =
+        setInterval(() => {
+          void playPaidOrderAlert();
+        }, 1000);
+    }
+
+    if (
+      alertStopTimeoutRef.current
+    ) {
+      clearTimeout(
+        alertStopTimeoutRef.current
+      );
+    }
+
+    alertStopTimeoutRef.current =
+      setTimeout(() => {
+        stopNewOrderAlert();
+      }, ORDER_ALERT_DURATION_MS);
+  };
+
+  // ==========================================================
   // LOAD ORDERS
   // ==========================================================
 
@@ -153,6 +399,12 @@ export default function OrdersTable() {
 
         const data =
           await getOrders();
+
+        if (knownOrderIdsRef.current.size === 0) {
+          knownOrderIdsRef.current = new Set(
+            data.map((order) => order._id)
+          );
+        }
 
         setOrders(data);
 
@@ -176,7 +428,127 @@ export default function OrdersTable() {
 
 
   useEffect(() => {
-    void loadOrders();
+    let disposed = false;
+
+    const pollOrders = async () => {
+      try {
+        const data = await getOrders();
+
+        if (disposed) {
+          return;
+        }
+
+        if (knownOrderIdsRef.current.size === 0) {
+          knownOrderIdsRef.current = new Set(
+            data.map((order) => order._id)
+          );
+        } else {
+          const newlyArrivedPaidOrders =
+            data.filter(
+              (order) =>
+                !knownOrderIdsRef.current.has(
+                  order._id
+                ) &&
+                order.paymentStatus === "paid"
+            );
+
+          for (const order of data) {
+            knownOrderIdsRef.current.add(
+              order._id
+            );
+          }
+
+          if (
+            newlyArrivedPaidOrders.length > 0
+          ) {
+            await startNewOrderAlert(
+              newlyArrivedPaidOrders.map(
+                (order) => order._id
+              )
+            );
+          }
+        }
+
+        setOrders(data);
+
+        // If another staff member confirmed/cancelled an order,
+        // stop the active alert without waiting for the 30s timer.
+        if (alertOrderIdsRef.current.size > 0) {
+          const activeAlertIds = data
+            .filter((order) =>
+              alertOrderIdsRef.current.has(
+                order._id
+              ) &&
+              order.orderStatus === "confirmed" &&
+              order.paymentStatus === "paid"
+            )
+            .map((order) => order._id);
+
+          alertOrderIdsRef.current =
+            new Set(activeAlertIds);
+
+         if (
+               activeAlertIds.length === 0
+            ) {
+               stopNewOrderAlert();
+              }
+        }
+      } catch (error) {
+        if (!disposed) {
+          console.error(
+            "Order polling error:",
+            error
+          );
+        }
+      }
+    };
+
+    void loadOrders().then(() => {
+      if (!disposed) {
+        void pollOrders();
+      }
+    });
+
+    const interval = setInterval(() => {
+      void pollOrders();
+    }, ORDER_POLL_INTERVAL_MS);
+
+    return () => {
+      disposed = true;
+      clearInterval(interval);
+      stopNewOrderAlert();
+    };
+  }, []);
+
+  useEffect(() => {
+    const unlockAudio = () => {
+      try {
+        if (!alertAudioRef.current) {
+          alertAudioRef.current =
+            new Audio(
+              "/sounds/order-alert.mp3"
+            );
+
+          alertAudioRef.current.preload =
+            "auto";
+        }
+      } catch {
+        // Ignore browser audio initialization errors.
+      }
+    };
+
+    window.addEventListener(
+      "pointerdown",
+      unlockAudio,
+      { once: true }
+    );
+
+    return () => {
+      window.removeEventListener(
+        "pointerdown",
+        unlockAudio
+      );
+    };
   }, []);
 
 
@@ -206,6 +578,26 @@ export default function OrdersTable() {
         setSelectedOrder(
           updatedOrder
         );
+
+        if (
+          (
+            updatedOrder.orderStatus !== "confirmed" ||
+            updatedOrder.paymentStatus !== "paid"
+          ) &&
+          alertOrderIdsRef.current.has(
+            updatedOrder._id
+          )
+        ) {
+          alertOrderIdsRef.current.delete(
+            updatedOrder._id
+          );
+
+          if (
+            alertOrderIdsRef.current.size === 0
+          ) {
+            stopNewOrderAlert();
+          }
+        }
 
         setOrders(
           (currentOrders) =>
@@ -329,6 +721,33 @@ export default function OrdersTable() {
 
   return (
     <>
+      {newOrderAlertActive && (
+        <div
+          className="mb-5 rounded-2xl border border-red-300 bg-red-50 px-5 py-4 shadow-sm"
+          role="alert"
+          aria-live="assertive"
+        >
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <p className="font-bold text-red-800">
+                🔔 New order received
+              </p>
+              <p className="mt-1 text-sm text-red-700">
+                Alert will stop when the new order is confirmed, or automatically after 30 seconds.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={stopNewOrderAlert}
+              className="rounded-xl border border-red-300 bg-white px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-100"
+            >
+              Stop Alert
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* =====================================================
           SEARCH + FILTERS
       ====================================================== */}

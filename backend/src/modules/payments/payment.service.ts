@@ -50,6 +50,14 @@ export const createPayment = async (
   }
 
   if (
+    order.orderStatus === "cancelled"
+  ) {
+    throw new Error(
+      "Cancelled orders cannot receive payment"
+    );
+  }
+
+  if (
     order.paymentStatus === "paid"
   ) {
     throw new Error(
@@ -195,6 +203,14 @@ export const markPaymentAsPaid =
     if (!order) {
       throw new Error(
         "Associated order not found"
+      );
+    }
+
+    if (
+      order.orderStatus === "cancelled"
+    ) {
+      throw new Error(
+        "Cancelled orders cannot be marked as paid"
       );
     }
 

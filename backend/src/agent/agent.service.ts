@@ -18,12 +18,19 @@ import {
   addAddonToCartTool,
   removeAddonFromCartTool,
   updateCartQuantityTool,
+  cancelCurrentOrderTool,
 } from "./agent.tools.js";
 
 import {
   getSession,
+  getSessionById,
+  createSession,
   addConversationMessage,
 } from "./agentSession.service.js";
+
+import {
+  Order,
+} from "../modules/orders/order.model.js";
 
 
 // ============================================================
@@ -124,6 +131,10 @@ ORDER CONFIRMATION:
 - Never intentionally create an order twice.
 - If the backend says an order already exists, do not create another order.
 - After an order has been created, do not modify its cart.
+- If the customer explicitly asks to cancel the current order, use cancelCurrentOrder.
+- Cancellation is allowed only when the current order paymentStatus is pending/unpaid.
+- Never cancel a paid order. The backend is the final authority for cancellation.
+- After a successful cancellation, the old session is cancelled and a fresh session is returned; do not reuse the old session.
 
 PAYMENT:
 - Never create a payment before an order has been created.
@@ -465,6 +476,23 @@ const createOrderDeclaration = {
 
 
 // ============================================================
+// CANCEL CURRENT ORDER
+// ============================================================
+
+const cancelCurrentOrderDeclaration = {
+  name: "cancelCurrentOrder",
+
+  description:
+    "Cancel the current order only when it is unpaid/pending. Never use for a paid order. Successful cancellation ends the current session and returns a fresh session for the next customer.",
+
+  parameters: {
+    type: Type.OBJECT,
+    properties: {},
+  },
+};
+
+
+// ============================================================
 // CREATE PAYMENT
 // ============================================================
 
@@ -554,6 +582,7 @@ const tools = [
       updateCartQuantityDeclaration,
       calculateOrderDeclaration,
       createOrderDeclaration,
+      cancelCurrentOrderDeclaration,
       createPaymentDeclaration,
       confirmCurrentPaymentDeclaration,
     ],
@@ -834,6 +863,17 @@ const executeTool = async (
 
 
     // ========================================================
+    // CANCEL CURRENT ORDER
+    // ========================================================
+
+    case "cancelCurrentOrder": {
+      return await cancelCurrentOrderTool(
+        sessionId
+      );
+    }
+
+
+    // ========================================================
     // CREATE CURRENT PAYMENT
     // ========================================================
 
@@ -945,11 +985,54 @@ export const generateAgentResponse = async (
 
 
   // ==========================================================
+  // RESOLVE SESSION
+  //
+  // A cancelled/completed session must never be reused for a
+  // new customer, even if the mobile client accidentally sends
+  // one last request with the old sessionId.
+  // ==========================================================
+
+  let activeSessionId = sessionId;
+  let sessionRedirected = false;
+
+  const suppliedSession =
+    await getSessionById(sessionId);
+
+  if (suppliedSession.status !== "active") {
+    const freshSession =
+      await createSession();
+
+    activeSessionId =
+      freshSession.sessionId;
+
+    sessionRedirected = true;
+  } else if (suppliedSession.orderId) {
+    const linkedOrder =
+      await Order.findOne({
+        orderId: suppliedSession.orderId,
+      }).select({
+        orderStatus: 1,
+        paymentStatus: 1,
+      });
+
+    if (linkedOrder?.orderStatus === "cancelled") {
+      const freshSession =
+        await createSession();
+
+      activeSessionId =
+        freshSession.sessionId;
+
+      sessionRedirected = true;
+    }
+  }
+
+
+  // ==========================================================
   // SAVE USER MESSAGE
   // ==========================================================
 
   await addConversationMessage(
-    sessionId,
+    activeSessionId,
     "user",
     message
   );
@@ -961,7 +1044,7 @@ export const generateAgentResponse = async (
 
   const session =
     await getSession(
-      sessionId
+      activeSessionId
     );
 
 
@@ -1156,7 +1239,7 @@ ${message}
         "Sorry sir, main samajh nahi paaya.";
 
       await addConversationMessage(
-        sessionId,
+        activeSessionId,
         "assistant",
         finalResponse
       );
@@ -1164,7 +1247,10 @@ ${message}
       return {
         text: finalResponse,
 
-        newSessionId: null,
+        newSessionId:
+          sessionRedirected
+            ? activeSessionId
+            : null,
       };
     }
 
@@ -1223,7 +1309,7 @@ ${message}
           await executeTool(
             functionName,
             functionArgs,
-            sessionId
+            activeSessionId
           );
 
 
@@ -1272,7 +1358,7 @@ ${message}
 
 
           await addConversationMessage(
-            sessionId,
+            activeSessionId,
             "assistant",
             finalPaymentResponse
           );
@@ -1288,6 +1374,39 @@ ${message}
 
             receipt:
               paymentResult.receipt ??
+              null,
+          };
+        }
+
+
+        const cancellationCompletion =
+          result &&
+          typeof result === "object" &&
+          "success" in result &&
+          result.success === true &&
+          functionName === "cancelCurrentOrder";
+
+        if (cancellationCompletion) {
+          const cancellationResult =
+            result as {
+              success: boolean;
+              orderId: string;
+              newSessionId?: string | null;
+            };
+
+          const finalCancellationResponse =
+            "Aapka order cancel ho gaya hai. Naya order le sakte hain.";
+
+          await addConversationMessage(
+            activeSessionId,
+            "assistant",
+            finalCancellationResponse
+          );
+
+          return {
+            text: finalCancellationResponse,
+            newSessionId:
+              cancellationResult.newSessionId ??
               null,
           };
         }

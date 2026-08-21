@@ -12,11 +12,14 @@ import {
   getSessionById,
   updateSessionCart,
   getOrCreateActiveSession,
+  cancelSession,
+  createSession,
 } from "./agentSession.service.js";
 
 import {
   calculateOrder,
   createOrder,
+  cancelUnpaidOrder,
 } from "../modules/orders/order.service.js";
 
 import {
@@ -209,6 +212,52 @@ export interface CalculateOrderToolItem {
     quantity?: number;
   }[];
 }
+
+
+// ============================================================
+// CANCEL CURRENT ORDER
+// ============================================================
+
+export const cancelCurrentOrderTool =
+  async (
+    sessionId: string
+  ) => {
+
+    if (!sessionId) {
+      throw new Error(
+        "Session ID is required"
+      );
+    }
+
+    const session =
+      await getSession(sessionId);
+
+    if (!session.orderId) {
+      throw new Error(
+        "No current order exists for this session"
+      );
+    }
+
+    const order =
+      await cancelUnpaidOrder(
+        session.orderId
+      );
+
+    await cancelSession(
+      sessionId
+    );
+
+    const newSession =
+      await createSession();
+
+    return {
+      success: true,
+      orderId: order.orderId,
+      paymentStatus: order.paymentStatus,
+      orderStatus: order.orderStatus,
+      newSessionId: newSession.sessionId,
+    };
+  };
 
 
 // ============================================================
