@@ -16,7 +16,8 @@ export const createCounterUser =
   async (
     userId: string,
     name: string,
-    password: string
+    password: string,
+    outletId: string
   ) => {
     const normalizedUserId =
       normalizeUserId(userId);
@@ -30,6 +31,10 @@ export const createCounterUser =
 
     if (!cleanName) {
       throw new Error("Counter user name is required");
+    }
+
+    if (!outletId || !outletId.trim()) {
+      throw new Error("Outlet ID is required");
     }
 
     if (!password || password.length < 6) {
@@ -56,6 +61,7 @@ export const createCounterUser =
       userId: normalizedUserId,
       name: cleanName,
       passwordHash,
+      outletId,
       active: true,
     });
   };
@@ -78,7 +84,10 @@ export const verifyCounterPassword =
     bcrypt.compare(password, passwordHash);
 
 export const createCounterSession =
-  async (counterUserId: string) => {
+  async (
+    counterUserId: string,
+    outletId: string
+  ) => {
     const sessionId =
       crypto.randomBytes(32).toString("hex");
 
@@ -90,6 +99,7 @@ export const createCounterSession =
     return CounterSession.create({
       sessionId,
       counterUserId,
+      outletId,
       expiresAt,
     });
   };
@@ -155,6 +165,7 @@ export const changeCounterPassword =
       id: counterUser._id.toString(),
       userId: counterUser.userId,
       name: counterUser.name,
+      outletId: counterUser.outletId.toString(),
       active: counterUser.active,
     };
   };
@@ -202,6 +213,7 @@ export const setCounterUserStatus =
       id: counterUser._id.toString(),
       userId: counterUser.userId,
       name: counterUser.name,
+      outletId: counterUser.outletId.toString(),
       active: counterUser.active,
     };
   };
@@ -211,10 +223,12 @@ export const getCounterPublicUser =
     _id: mongoose.Types.ObjectId;
     userId: string;
     name: string;
+    outletId: mongoose.Types.ObjectId;
     active: boolean;
   }) => ({
     id: counterUser._id.toString(),
     userId: counterUser.userId,
     name: counterUser.name,
+    outletId: counterUser.outletId.toString(),
     active: counterUser.active,
   });

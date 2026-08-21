@@ -253,12 +253,19 @@ export const markPaymentAsPaid =
           order.orderId,
       });
 
-    if (session) {
-      session.status =
-        "completed";
-
-      await session.save();
+    if (!session) {
+      throw new Error(
+        "Associated agent session not found"
+      );
     }
+
+    const outletId =
+      session.outletId.toString();
+
+    session.status =
+      "completed";
+
+    await session.save();
 
     // --------------------------------------------------------
     // Generate receipt
@@ -272,7 +279,9 @@ export const markPaymentAsPaid =
     // --------------------------------------------------------
 
     const nextSession =
-      await createSession();
+      await createSession(
+        outletId
+      );
 
     // --------------------------------------------------------
     // Audit log
@@ -416,3 +425,4 @@ export const getPaymentByOrder =
       createdAt: -1,
     });
   };
+  

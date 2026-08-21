@@ -19,6 +19,7 @@ export interface IAgentMessage {
 
 export interface IAgentSession extends Document {
   sessionId: string;
+  outletId: mongoose.Types.ObjectId;
 
   items: IAgentCartItem[];
 

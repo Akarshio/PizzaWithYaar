@@ -8,6 +8,7 @@ export interface ICounterUser
   userId: string;
   name: string;
   passwordHash: string;
+  outletId: mongoose.Types.ObjectId;
   active: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -34,6 +35,13 @@ const counterUserSchema =
       passwordHash: {
         type: String,
         required: true,
+      },
+
+      outletId: {
+        type: Schema.Types.ObjectId,
+        ref: "Outlet",
+        required: true,
+        index: true,
       },
 
       active: {

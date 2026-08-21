@@ -215,52 +215,6 @@ export interface CalculateOrderToolItem {
 
 
 // ============================================================
-// CANCEL CURRENT ORDER
-// ============================================================
-
-export const cancelCurrentOrderTool =
-  async (
-    sessionId: string
-  ) => {
-
-    if (!sessionId) {
-      throw new Error(
-        "Session ID is required"
-      );
-    }
-
-    const session =
-      await getSession(sessionId);
-
-    if (!session.orderId) {
-      throw new Error(
-        "No current order exists for this session"
-      );
-    }
-
-    const order =
-      await cancelUnpaidOrder(
-        session.orderId
-      );
-
-    await cancelSession(
-      sessionId
-    );
-
-    const newSession =
-      await createSession();
-
-    return {
-      success: true,
-      orderId: order.orderId,
-      paymentStatus: order.paymentStatus,
-      orderStatus: order.orderStatus,
-      newSessionId: newSession.sessionId,
-    };
-  };
-
-
-// ============================================================
 // CALCULATE CURRENT CART
 // ============================================================
 
@@ -452,6 +406,77 @@ export const createCurrentOrderTool =
 
 
 // ============================================================
+// CANCEL CURRENT ORDER
+// ============================================================
+
+export const cancelCurrentOrderTool =
+  async (
+    sessionId: string
+  ) => {
+
+    if (!sessionId) {
+      throw new Error(
+        "Session ID is required"
+      );
+    }
+
+    // Load the session in any state so we can
+    // inspect the linked order and preserve its outlet.
+    const session =
+      await getSessionById(
+        sessionId
+      );
+
+    if (!session.orderId) {
+      throw new Error(
+        "No current order exists for this session"
+      );
+    }
+
+    const outletId =
+      session.outletId.toString();
+
+    // The order service is the authority for the
+    // unpaid-only cancellation business rule.
+    const cancelledOrder =
+      await cancelUnpaidOrder(
+        session.orderId
+      );
+
+    // Cancel the old agent session.
+    await cancelSession(
+      sessionId
+    );
+
+    // Create a fresh session in the SAME outlet.
+    const newSession =
+      await createSession(
+        outletId
+      );
+
+    return {
+      success: true,
+      cancelled: true,
+      orderId:
+        cancelledOrder.orderId ??
+        session.orderId,
+      paymentStatus:
+        cancelledOrder.paymentStatus ??
+        "pending",
+      orderStatus:
+        cancelledOrder.orderStatus ??
+        "cancelled",
+      oldSessionId:
+        sessionId,
+      newSessionId:
+        newSession.sessionId,
+      message:
+        "Current unpaid order has been cancelled. A fresh session has been started.",
+    };
+  };
+
+
+// ============================================================
 // CREATE CURRENT PAYMENT
 // ============================================================
 
@@ -523,7 +548,7 @@ export const createCurrentPaymentTool =
           : null;
 
       const activeSession =
-        await getOrCreateActiveSession();
+        await getOrCreateActiveSession(session.outletId.toString());
 
       return {
         success: true,
@@ -723,7 +748,7 @@ export const confirmCurrentPaymentTool =
     ) {
 
       const activeSession =
-        await getOrCreateActiveSession();
+        await getOrCreateActiveSession(session.outletId.toString());
 
       return {
         success: true,

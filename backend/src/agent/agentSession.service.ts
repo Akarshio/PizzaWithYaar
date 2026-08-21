@@ -10,10 +10,13 @@ import {
 // CREATE SESSION
 // ============================================================
 
-export const createSession = async () => {
+export const createSession = async (
+  outletId: string
+) => {
   const session =
     await AgentSession.create({
       sessionId: randomUUID(),
+      outletId,
       items: [],
       messages: [],
       status: "active",
@@ -72,8 +75,11 @@ export const getSessionById = async (
 // GET ACTIVE SESSION
 // ============================================================
 
-export const getActiveSession = async () => {
+export const getActiveSession = async (
+  outletId: string
+) => {
   return await AgentSession.findOne({
+    outletId,
     status: "active",
   }).sort({
     createdAt: -1,
@@ -86,15 +92,15 @@ export const getActiveSession = async () => {
 // ============================================================
 
 export const getOrCreateActiveSession =
-  async () => {
+  async (outletId: string) => {
     const existingSession =
-      await getActiveSession();
+      await getActiveSession(outletId);
 
     if (existingSession) {
       return existingSession;
     }
 
-    return await createSession();
+    return await createSession(outletId);
   };
 
 

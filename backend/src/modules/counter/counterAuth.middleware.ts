@@ -16,6 +16,7 @@ export interface AuthenticatedCounterRequest
     id: string;
     userId: string;
     name: string;
+    outletId: string;
     active: boolean;
   };
   counterSessionId?: string;
@@ -78,6 +79,18 @@ export const requireCounterAuth =
           success: false,
           message:
             "Counter account inactive",
+        });
+        return;
+      }
+
+      if (
+        session.outletId.toString() !==
+        counterUser.outletId.toString()
+      ) {
+        res.status(403).json({
+          success: false,
+          message:
+            "Counter outlet mismatch",
         });
         return;
       }

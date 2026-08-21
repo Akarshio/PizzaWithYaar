@@ -954,7 +954,8 @@ const executeTool = async (
 
 export const generateAgentResponse = async (
   sessionId: string,
-  message: string
+  message: string,
+  outletId: string
 ): Promise<AgentResponseResult> => {
 
   const apiKey =
@@ -969,6 +970,12 @@ export const generateAgentResponse = async (
   if (!sessionId) {
     throw new Error(
       "Agent session ID is required"
+    );
+  }
+
+  if (!outletId || !outletId.trim()) {
+    throw new Error(
+      "Agent outlet ID is required"
     );
   }
 
@@ -998,9 +1005,18 @@ export const generateAgentResponse = async (
   const suppliedSession =
     await getSessionById(sessionId);
 
+  if (
+    suppliedSession.outletId.toString() !==
+    outletId
+  ) {
+    throw new Error(
+      "Session does not belong to the authenticated outlet"
+    );
+  }
+
   if (suppliedSession.status !== "active") {
     const freshSession =
-      await createSession();
+      await createSession(outletId);
 
     activeSessionId =
       freshSession.sessionId;
@@ -1017,7 +1033,7 @@ export const generateAgentResponse = async (
 
     if (linkedOrder?.orderStatus === "cancelled") {
       const freshSession =
-        await createSession();
+        await createSession(outletId);
 
       activeSessionId =
         freshSession.sessionId;

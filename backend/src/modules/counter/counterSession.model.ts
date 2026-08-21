@@ -7,6 +7,7 @@ export interface ICounterSession
   extends Document {
   sessionId: string;
   counterUserId: mongoose.Types.ObjectId;
+  outletId: mongoose.Types.ObjectId;
   expiresAt: Date;
   createdAt: Date;
   updatedAt: Date;
@@ -25,6 +26,13 @@ const counterSessionSchema =
       counterUserId: {
         type: Schema.Types.ObjectId,
         ref: "CounterUser",
+        required: true,
+        index: true,
+      },
+
+      outletId: {
+        type: Schema.Types.ObjectId,
+        ref: "Outlet",
         required: true,
         index: true,
       },

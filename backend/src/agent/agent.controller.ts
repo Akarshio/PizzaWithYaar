@@ -1,5 +1,9 @@
 import { Request, Response } from "express";
 
+import type {
+  AuthenticatedCounterRequest,
+} from "../modules/counter/counterAuth.middleware.js";
+
 import {
   generateAgentResponse,
 } from "./agent.service.js";
@@ -24,7 +28,7 @@ import {
 
 export const testAgentController =
   async (
-    req: Request,
+    req: AuthenticatedCounterRequest,
     res: Response
   ): Promise<void> => {
 
@@ -61,10 +65,22 @@ export const testAgentController =
         return;
       }
 
+      const outletId =
+        req.counter?.outletId;
+
+      if (!outletId) {
+        res.status(403).json({
+          success: false,
+          message: "Outlet not assigned to counter",
+        });
+        return;
+      }
+
       const result =
         await generateAgentResponse(
           sessionId,
-          message.trim()
+          message.trim(),
+          outletId
         );
 
       res.status(200).json({
@@ -107,7 +123,7 @@ export const testAgentController =
 
 export const getCurrentPaymentController =
   async (
-    req: Request<{
+    req: AuthenticatedCounterRequest & Request<{
       sessionId: string;
     }>,
     res: Response
@@ -136,6 +152,18 @@ export const getCurrentPaymentController =
         await getSessionById(
           sessionId
         );
+
+      if (
+        !req.counter?.outletId ||
+        session.outletId.toString() !==
+          req.counter.outletId
+      ) {
+        res.status(403).json({
+          success: false,
+          message: "Session does not belong to the authenticated outlet",
+        });
+        return;
+      }
 
       if (!session.orderId) {
         res.status(404).json({
@@ -231,14 +259,25 @@ export const getCurrentPaymentController =
 
 export const createAgentSessionController =
   async (
-    _req: Request,
+    req: AuthenticatedCounterRequest,
     res: Response
   ): Promise<void> => {
 
     try {
 
+      const outletId =
+        req.counter?.outletId;
+
+      if (!outletId) {
+        res.status(403).json({
+          success: false,
+          message: "Outlet not assigned to counter",
+        });
+        return;
+      }
+
       const session =
-        await createSession();
+        await createSession(outletId);
 
       res.status(201).json({
         success: true,

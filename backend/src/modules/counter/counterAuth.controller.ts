@@ -20,6 +20,10 @@ import {
   verifyCounterPassword,
 } from "./counterAuth.service.js";
 
+// ============================================================
+// COUNTER LOGIN
+// ============================================================
+
 export const counterLoginController =
   async (
     req: Request,
@@ -40,6 +44,7 @@ export const counterLoginController =
           message:
             "User ID and password are required",
         });
+
         return;
       }
 
@@ -55,6 +60,7 @@ export const counterLoginController =
           message:
             "Invalid user ID or password",
         });
+
         return;
       }
 
@@ -70,23 +76,44 @@ export const counterLoginController =
           message:
             "Invalid user ID or password",
         });
+
+        return;
+      }
+
+      // ========================================================
+      // OUTLET MUST COME FROM THE AUTHENTICATED COUNTER USER
+      // ========================================================
+
+      if (!counterUser.outletId) {
+        res.status(403).json({
+          success: false,
+          message:
+            "Counter user is not assigned to an outlet",
+        });
+
         return;
       }
 
       const session =
         await createCounterSession(
-          counterUser._id.toString()
+          counterUser._id.toString(),
+          counterUser.outletId.toString()
         );
 
       res.status(200).json({
         success: true,
+
         data: {
           sessionId:
             session.sessionId,
+
           expiresAt:
             session.expiresAt,
+
           user:
-            getCounterPublicUser(counterUser),
+            getCounterPublicUser(
+              counterUser
+            ),
         },
       });
     } catch (error) {
@@ -102,6 +129,10 @@ export const counterLoginController =
       });
     }
   };
+
+// ============================================================
+// COUNTER LOGOUT
+// ============================================================
 
 export const counterLogoutController =
   async (
@@ -132,6 +163,10 @@ export const counterLogoutController =
     }
   };
 
+// ============================================================
+// GET CURRENT COUNTER USER
+// ============================================================
+
 export const getCounterMeController =
   async (
     req: AuthenticatedCounterRequest,
@@ -139,11 +174,18 @@ export const getCounterMeController =
   ): Promise<void> => {
     res.status(200).json({
       success: true,
+
       data: {
-        user: req.counter,
+        user:
+          req.counter,
       },
     });
   };
+
+// ============================================================
+// CHANGE COUNTER PASSWORD
+// OWNER ONLY VIA ROUTE
+// ============================================================
 
 export const changeCounterPasswordController =
   async (
@@ -151,8 +193,9 @@ export const changeCounterPasswordController =
     res: Response
   ): Promise<void> => {
     try {
-      const { newPassword } =
-        req.body ?? {};
+      const {
+        newPassword,
+      } = req.body ?? {};
 
       if (
         typeof newPassword !== "string"
@@ -162,6 +205,7 @@ export const changeCounterPasswordController =
           message:
             "New password is required",
         });
+
         return;
       }
 
@@ -173,13 +217,17 @@ export const changeCounterPasswordController =
 
       res.status(200).json({
         success: true,
+
         message:
           "Counter password changed. All counter devices must login again.",
-        data: result,
+
+        data:
+          result,
       });
     } catch (error) {
       res.status(400).json({
         success: false,
+
         message:
           error instanceof Error
             ? error.message
@@ -188,6 +236,10 @@ export const changeCounterPasswordController =
     }
   };
 
+// ============================================================
+// GET ALL COUNTER USERS
+// OWNER ONLY VIA ROUTE
+// ============================================================
 
 export const getCounterUsersController =
   async (
@@ -200,10 +252,17 @@ export const getCounterUsersController =
 
       res.status(200).json({
         success: true,
-        count: users.length,
-        data: users.map((user) =>
-          getCounterPublicUser(user)
-        ),
+
+        count:
+          users.length,
+
+        data:
+          users.map(
+            (user) =>
+              getCounterPublicUser(
+                user
+              )
+          ),
       });
     } catch (error) {
       console.error(
@@ -219,14 +278,20 @@ export const getCounterUsersController =
     }
   };
 
+// ============================================================
+// UPDATE COUNTER STATUS
+// OWNER ONLY VIA ROUTE
+// ============================================================
+
 export const updateCounterStatusController =
   async (
     req: Request<{ id: string }>,
     res: Response
   ): Promise<void> => {
     try {
-      const { active } =
-        req.body ?? {};
+      const {
+        active,
+      } = req.body ?? {};
 
       if (
         typeof active !== "boolean"
@@ -236,6 +301,7 @@ export const updateCounterStatusController =
           message:
             "active must be boolean",
         });
+
         return;
       }
 
@@ -247,14 +313,19 @@ export const updateCounterStatusController =
 
       res.status(200).json({
         success: true,
-        data: user,
-        message: active
-          ? "Counter user activated"
-          : "Counter user deactivated and all sessions logged out",
+
+        data:
+          user,
+
+        message:
+          active
+            ? "Counter user activated"
+            : "Counter user deactivated and all sessions logged out",
       });
     } catch (error) {
       res.status(400).json({
         success: false,
+
         message:
           error instanceof Error
             ? error.message
@@ -262,6 +333,11 @@ export const updateCounterStatusController =
       });
     }
   };
+
+// ============================================================
+// LOGOUT ALL COUNTER SESSIONS
+// OWNER ONLY VIA ROUTE
+// ============================================================
 
 export const logoutAllCounterSessionsController =
   async (
@@ -280,6 +356,7 @@ export const logoutAllCounterSessionsController =
           message:
             "Counter user not found",
         });
+
         return;
       }
 
@@ -290,8 +367,10 @@ export const logoutAllCounterSessionsController =
 
       res.status(200).json({
         success: true,
+
         message:
           "All counter sessions logged out",
+
         deletedCount:
           result.deletedCount ?? 0,
       });
