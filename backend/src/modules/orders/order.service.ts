@@ -191,8 +191,19 @@ export const createOrder = async (
 };
 
 export const getAllOrders = async () => {
-  return await Order.find({})
-    .sort({ createdAt: -1 });
+  // Admin visibility:
+  // - PAID orders are visible.
+  // - CANCELLED orders are visible so the admin can see cancellations.
+  // - Unpaid/pending orders remain in the database for the payment
+  //   and cancellation flows, but are hidden from the Admin order list.
+  //
+  // No alert logic is implemented here.
+  return await Order.find({
+    $or: [
+      { paymentStatus: "paid" },
+      { orderStatus: "cancelled" },
+    ],
+  }).sort({ createdAt: -1 });
 };
 
 // ============================================================
@@ -230,4 +241,67 @@ export const updateOrderStatus = async (
   }
 
   return order;
+};
+
+// ============================================================
+// CANCEL CURRENT ORDER
+//
+// Only unpaid/pending orders can be cancelled. The payment status
+// is part of the update predicate so a paid order cannot be
+// cancelled even if payment confirmation races with cancellation.
+// ============================================================
+
+export const cancelUnpaidOrder = async (
+  orderId: string
+) => {
+  if (!orderId) {
+    throw new Error("Order ID is required");
+  }
+
+  const order =
+    await Order.findOneAndUpdate(
+      {
+        orderId,
+        paymentStatus: "pending",
+        orderStatus: "pending",
+      },
+      {
+        $set: {
+          orderStatus: "cancelled",
+        },
+      },
+      {
+        new: true,
+        runValidators: true,
+      }
+    );
+
+  if (order) {
+    return order;
+  }
+
+  const existingOrder =
+    await Order.findOne({ orderId });
+
+  if (!existingOrder) {
+    throw new Error(
+      `Order "${orderId}" not found`
+    );
+  }
+
+  if (existingOrder.paymentStatus === "paid") {
+    throw new Error(
+      "Paid orders cannot be cancelled"
+    );
+  }
+
+  if (existingOrder.orderStatus === "cancelled") {
+    throw new Error(
+      "Order is already cancelled"
+    );
+  }
+
+  throw new Error(
+    "Only pending unpaid orders can be cancelled"
+  );
 };
