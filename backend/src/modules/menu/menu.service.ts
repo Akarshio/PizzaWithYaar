@@ -1,15 +1,42 @@
+import mongoose from "mongoose";
+
 import { MenuItem } from "./menu.model.js";
+
+const toObjectId = (
+  outletId: string | mongoose.Types.ObjectId
+): mongoose.Types.ObjectId => {
+  if (outletId instanceof mongoose.Types.ObjectId) {
+    return outletId;
+  }
+
+  if (!mongoose.isValidObjectId(outletId)) {
+    throw new Error("Invalid outlet ID");
+  }
+
+  return new mongoose.Types.ObjectId(outletId);
+};
+
+const normalize = (value: string) =>
+  value.trim().toLowerCase();
+
+const outletFilter = (
+  outletId: string | mongoose.Types.ObjectId
+) => ({
+  outletId: toObjectId(outletId),
+});
 
 
 // ============================================================
 // CUSTOMER / AGENT MENU
 // IMPORTANT:
-// Keep active-only behavior.
-// Agent continues using this.
+// Always scoped to one outlet.
 // ============================================================
 
-export const getAllMenuItems = async () => {
+export const getAllMenuItems = async (
+  outletId: string | mongoose.Types.ObjectId
+) => {
   return await MenuItem.find({
+    ...outletFilter(outletId),
     active: true,
   }).sort({
     category: 1,
@@ -20,11 +47,18 @@ export const getAllMenuItems = async () => {
 
 // ============================================================
 // ADMIN MENU
-// Includes active + inactive items
+// If outletId is supplied, return that outlet.
+// If omitted, owner/master admin can see all outlets.
 // ============================================================
 
-export const getAllMenuItemsAdmin = async () => {
-  return await MenuItem.find({})
+export const getAllMenuItemsAdmin = async (
+  outletId?: string | mongoose.Types.ObjectId
+) => {
+  const filter = outletId
+    ? outletFilter(outletId)
+    : {};
+
+  return await MenuItem.find(filter)
     .sort({
       category: 1,
       name: 1,
@@ -34,16 +68,18 @@ export const getAllMenuItemsAdmin = async () => {
 
 // ============================================================
 // GET ITEM PRICE
-// Existing agent/customer behavior
+// Existing behavior, now outlet-scoped.
 // ============================================================
 
 export const getItemPrice = async (
+  outletId: string | mongoose.Types.ObjectId,
   itemName: string,
   size: string
 ): Promise<number> => {
 
   const item =
     await MenuItem.findOne({
+      ...outletFilter(outletId),
       name: {
         $regex: `^${itemName}$`,
         $options: "i",
@@ -60,8 +96,8 @@ export const getItemPrice = async (
   const variant =
     item.variants.find(
       (v) =>
-        v.name.toLowerCase() ===
-        size.toLowerCase()
+        normalize(v.name) ===
+        normalize(size)
     );
 
   if (!variant) {
@@ -93,6 +129,7 @@ export interface MenuAddOnInput {
 }
 
 export interface CreateMenuItemInput {
+  outletId: string | mongoose.Types.ObjectId;
   name: string;
   category: string;
   description?: string;
@@ -105,6 +142,9 @@ export interface CreateMenuItemInput {
 export const createMenuItem = async (
   input: CreateMenuItemInput
 ) => {
+
+  const outletId =
+    toObjectId(input.outletId);
 
   const name =
     input.name.trim();
@@ -124,9 +164,9 @@ export const createMenuItem = async (
     );
   }
 
-
   const existing =
     await MenuItem.findOne({
+      outletId,
       name: {
         $regex: `^${name}$`,
         $options: "i",
@@ -135,12 +175,12 @@ export const createMenuItem = async (
 
   if (existing) {
     throw new Error(
-      `Menu item "${name}" already exists`
+      `Menu item "${name}" already exists in this outlet`
     );
   }
 
-
   return await MenuItem.create({
+    outletId,
     name,
     category,
     description:
@@ -170,9 +210,13 @@ export interface UpdateMenuItemInput {
 
 
 export const updateMenuItem = async (
+  outletId: string | mongoose.Types.ObjectId,
   id: string,
   input: UpdateMenuItemInput
 ) => {
+
+  const outletObjectId =
+    toObjectId(outletId);
 
   const updateData: Partial<{
     name: string;
@@ -183,7 +227,6 @@ export const updateMenuItem = async (
     active: boolean;
   }> = {};
 
-
   if (
     typeof input.name ===
     "string"
@@ -191,7 +234,6 @@ export const updateMenuItem = async (
     updateData.name =
       input.name.trim();
   }
-
 
   if (
     typeof input.category ===
@@ -201,7 +243,6 @@ export const updateMenuItem = async (
       input.category.trim();
   }
 
-
   if (
     typeof input.description ===
     "string"
@@ -209,7 +250,6 @@ export const updateMenuItem = async (
     updateData.description =
       input.description.trim();
   }
-
 
   if (
     Array.isArray(
@@ -220,7 +260,6 @@ export const updateMenuItem = async (
       input.variants;
   }
 
-
   if (
     Array.isArray(
       input.addOns
@@ -230,7 +269,6 @@ export const updateMenuItem = async (
       input.addOns;
   }
 
-
   if (
     typeof input.active ===
     "boolean"
@@ -239,26 +277,51 @@ export const updateMenuItem = async (
       input.active;
   }
 
+  if (
+    typeof updateData.name ===
+    "string"
+  ) {
+    const duplicate =
+      await MenuItem.findOne({
+        outletId: outletObjectId,
+        _id: {
+          $ne: id,
+        },
+        name: {
+          $regex: `^${updateData.name}$`,
+          $options: "i",
+        },
+      });
 
-  return await MenuItem.findByIdAndUpdate(
-    id,
-    {
-      $set: updateData,
-    },
-    {
-      new: true,
-      runValidators: true,
-    }
-  ).then((item) => {
-
-    if (!item) {
+    if (duplicate) {
       throw new Error(
-        "Menu item not found"
+        `Menu item "${updateData.name}" already exists in this outlet`
       );
     }
+  }
 
-    return item;
-  });
+  const item =
+    await MenuItem.findOneAndUpdate(
+      {
+        _id: id,
+        outletId: outletObjectId,
+      },
+      {
+        $set: updateData,
+      },
+      {
+        new: true,
+        runValidators: true,
+      }
+    );
+
+  if (!item) {
+    throw new Error(
+      "Menu item not found in this outlet"
+    );
+  }
+
+  return item;
 };
 
 
@@ -268,13 +331,18 @@ export const updateMenuItem = async (
 
 export const toggleMenuItemActive =
   async (
+    outletId: string | mongoose.Types.ObjectId,
     id: string,
     active: boolean
   ) => {
 
     const item =
-      await MenuItem.findByIdAndUpdate(
-        id,
+      await MenuItem.findOneAndUpdate(
+        {
+          _id: id,
+          outletId:
+            toObjectId(outletId),
+        },
         {
           $set: {
             active,
@@ -288,7 +356,7 @@ export const toggleMenuItemActive =
 
     if (!item) {
       throw new Error(
-        "Menu item not found"
+        "Menu item not found in this outlet"
       );
     }
 

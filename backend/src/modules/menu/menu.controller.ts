@@ -10,8 +10,35 @@ import {
   createMenuItem,
   updateMenuItem,
   toggleMenuItemActive,
-
 } from "./menu.service.js";
+
+const readOutletId = (
+  value: unknown
+): string | null => {
+  if (
+    typeof value !== "string" ||
+    !value.trim()
+  ) {
+    return null;
+  }
+
+  return value.trim();
+};
+
+const requireOutletId = (
+  value: unknown
+): string => {
+  const outletId =
+    readOutletId(value);
+
+  if (!outletId) {
+    throw new Error(
+      "Outlet ID is required"
+    );
+  }
+
+  return outletId;
+};
 
 
 // ============================================================
@@ -19,28 +46,32 @@ import {
 // ============================================================
 
 export const getMenu = async (
-  _req: Request,
+  req: Request,
   res: Response
 ): Promise<void> => {
   try {
+    const outletId =
+      requireOutletId(
+        req.query.outletId
+      );
 
     const menu =
-      await getAllMenuItems();
+      await getAllMenuItems(
+        outletId
+      );
 
     res.status(200).json({
       success: true,
       count: menu.length,
       data: menu,
     });
-
   } catch (error) {
-
     console.error(
       "Get menu error:",
       error
     );
 
-    res.status(500).json({
+    res.status(400).json({
       success: false,
       message:
         error instanceof Error
@@ -57,29 +88,32 @@ export const getMenu = async (
 
 export const getAdminMenu =
   async (
-    _req: Request,
+    req: Request,
     res: Response
   ): Promise<void> => {
-
     try {
+      const outletId =
+        readOutletId(
+          req.query.outletId
+        );
 
       const menu =
-        await getAllMenuItemsAdmin();
+        await getAllMenuItemsAdmin(
+          outletId ?? undefined
+        );
 
       res.status(200).json({
         success: true,
         count: menu.length,
         data: menu,
       });
-
     } catch (error) {
-
       console.error(
         "Get admin menu error:",
         error
       );
 
-      res.status(500).json({
+      res.status(400).json({
         success: false,
         message:
           error instanceof Error
@@ -98,22 +132,17 @@ export const getPrice = async (
   req: Request,
   res: Response
 ): Promise<void> => {
-
   try {
-
     const {
       item,
       size,
+      outletId,
     } = req.query;
 
-
     if (
-      typeof item !==
-        "string" ||
-      typeof size !==
-        "string"
+      typeof item !== "string" ||
+      typeof size !== "string"
     ) {
-
       res.status(400).json({
         success: false,
         message:
@@ -123,13 +152,12 @@ export const getPrice = async (
       return;
     }
 
-
     const price =
       await getItemPrice(
+        requireOutletId(outletId),
         item,
         size
       );
-
 
     res.status(200).json({
       success: true,
@@ -137,9 +165,7 @@ export const getPrice = async (
       size,
       price,
     });
-
   } catch (error) {
-
     res.status(404).json({
       success: false,
       message:
@@ -160,10 +186,9 @@ export const createMenuItemController =
     req: Request,
     res: Response
   ): Promise<void> => {
-
     try {
-
       const {
+        outletId,
         name,
         category,
         description,
@@ -172,13 +197,10 @@ export const createMenuItemController =
         active,
       } = req.body;
 
-
       if (
-        typeof name !==
-          "string" ||
+        typeof name !== "string" ||
         !name.trim()
       ) {
-
         res.status(400).json({
           success: false,
           message:
@@ -188,13 +210,10 @@ export const createMenuItemController =
         return;
       }
 
-
       if (
-        typeof category !==
-          "string" ||
+        typeof category !== "string" ||
         !category.trim()
       ) {
-
         res.status(400).json({
           success: false,
           message:
@@ -204,14 +223,10 @@ export const createMenuItemController =
         return;
       }
 
-
       if (
         variants !== undefined &&
-        !Array.isArray(
-          variants
-        )
+        !Array.isArray(variants)
       ) {
-
         res.status(400).json({
           success: false,
           message:
@@ -221,14 +236,10 @@ export const createMenuItemController =
         return;
       }
 
-
       if (
         addOns !== undefined &&
-        !Array.isArray(
-          addOns
-        )
+        !Array.isArray(addOns)
       ) {
-
         res.status(400).json({
           success: false,
           message:
@@ -238,9 +249,12 @@ export const createMenuItemController =
         return;
       }
 
-
       const item =
         await createMenuItem({
+          outletId:
+            requireOutletId(
+              outletId
+            ),
           name,
           category,
           description,
@@ -249,14 +263,11 @@ export const createMenuItemController =
           active,
         });
 
-
       res.status(201).json({
         success: true,
         data: item,
       });
-
     } catch (error) {
-
       console.error(
         "Create menu item error:",
         error
@@ -284,28 +295,27 @@ export const updateMenuItemController =
     }>,
     res: Response
   ): Promise<void> => {
-
     try {
+      const { id } =
+        req.params;
 
-      const {
-        id,
-      } = req.params;
-
+      const outletId =
+        requireOutletId(
+          req.body?.outletId
+        );
 
       const item =
         await updateMenuItem(
+          outletId,
           id,
           req.body
         );
-
 
       res.status(200).json({
         success: true,
         data: item,
       });
-
     } catch (error) {
-
       console.error(
         "Update menu item error:",
         error
@@ -333,24 +343,17 @@ export const toggleMenuItemController =
     }>,
     res: Response
   ): Promise<void> => {
-
     try {
-
-      const {
-        id,
-      } = req.params;
-
+      const { id } =
+        req.params;
 
       const {
         active,
       } = req.body;
 
-
       if (
-        typeof active !==
-        "boolean"
+        typeof active !== "boolean"
       ) {
-
         res.status(400).json({
           success: false,
           message:
@@ -360,21 +363,23 @@ export const toggleMenuItemController =
         return;
       }
 
+      const outletId =
+        requireOutletId(
+          req.body?.outletId
+        );
 
       const item =
         await toggleMenuItemActive(
+          outletId,
           id,
           active
         );
-
 
       res.status(200).json({
         success: true,
         data: item,
       });
-
     } catch (error) {
-
       console.error(
         "Toggle menu item error:",
         error

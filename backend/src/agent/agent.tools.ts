@@ -68,11 +68,23 @@ const verifyManagerPin = (
 const normalize = (value: string) => value.trim().toLowerCase();
 
 export const getItemPriceTool = async (
+  sessionId: string,
   itemName: string,
   variant: string
 ) => {
 
-  const menu = await getAllMenuItems();
+  const session =
+    await getSessionById(
+      sessionId
+    );
+
+  const outletId =
+    session.outletId;
+
+  const menu =
+    await getAllMenuItems(
+      outletId
+    );
   const normalizedItem = normalize(itemName);
 
   const menuItem = menu.find(
@@ -119,12 +131,27 @@ export const getItemPriceTool = async (
 // GET MENU
 // ============================================================
 
-export const getMenuTool = async () => {
+export const getMenuTool = async (
+  sessionId: string
+) => {
 
-  const [menu, addons] = await Promise.all([
-    getAllMenuItems(),
-    getAllAddOns(),
-  ]);
+  const session =
+    await getSessionById(
+      sessionId
+    );
+
+  const outletId =
+    session.outletId;
+
+  const [menu, addons] =
+    await Promise.all([
+      getAllMenuItems(
+        outletId
+      ),
+      getAllAddOns(
+        outletId
+      ),
+    ]);
 
   return {
     success: true,
@@ -850,8 +877,14 @@ export const confirmCurrentPaymentTool =
 // MENU / ADD-ON VALIDATION
 // ============================================================
 
-const resolveMenuItem = async (itemName: string) => {
-  const menu = await getAllMenuItems();
+const resolveMenuItem = async (
+  outletId: string | import("mongoose").Types.ObjectId,
+  itemName: string
+) => {
+  const menu =
+    await getAllMenuItems(
+      outletId
+    );
   const item = menu.find(
     (candidate) => normalize(candidate.name) === normalize(itemName)
   );
@@ -887,6 +920,7 @@ const resolveSize = (item: Awaited<ReturnType<typeof resolveMenuItem>>, size: st
 };
 
 const validateAddOns = async (
+  outletId: string | import("mongoose").Types.ObjectId,
   itemName: string,
   size: string,
   addons: { name: string; quantity?: number }[]
@@ -898,7 +932,11 @@ const validateAddOns = async (
     }
 
     try {
-      await getAddOnPrice(addon.name.trim(), size);
+      await getAddOnPrice(
+        outletId,
+        addon.name.trim(),
+        size
+      );
     } catch {
       throw new Error(
         `Add-on "${addon.name}" is not available for ${itemName} size "${size}".`
@@ -946,12 +984,32 @@ export const addToCartTool = async (
     );
   }
 
-  const menuItem = await resolveMenuItem(itemName);
-  const selectedSize = resolveSize(menuItem, variant);
-  await validateAddOns(menuItem.name, selectedSize.name, addons);
+  const session =
+    await getSessionById(
+      sessionId
+    );
 
- const session =
-  await getSession(sessionId);
+  const outletId =
+    session.outletId;
+
+  const menuItem =
+    await resolveMenuItem(
+      outletId,
+      itemName
+    );
+
+  const selectedSize =
+    resolveSize(
+      menuItem,
+      variant
+    );
+
+  await validateAddOns(
+    outletId,
+    menuItem.name,
+    selectedSize.name,
+    addons
+  );
 
 if (session.orderId) {
   throw new Error(
@@ -1111,14 +1169,38 @@ export const addAddonToCartTool =
       );
     }
 
-    const menuItem = await resolveMenuItem(itemName);
-    const selectedSize = resolveSize(menuItem, variant);
-    await validateAddOns(menuItem.name, selectedSize.name, [
-      { name: addonName, quantity: addonQuantity },
-    ]);
-
     const session =
-  await getSession(sessionId);
+      await getSessionById(
+        sessionId
+      );
+
+    const outletId =
+      session.outletId;
+
+    const menuItem =
+      await resolveMenuItem(
+        outletId,
+        itemName
+      );
+
+    const selectedSize =
+      resolveSize(
+        menuItem,
+        variant
+      );
+
+    await validateAddOns(
+      outletId,
+      menuItem.name,
+      selectedSize.name,
+      [
+        {
+          name: addonName,
+          quantity:
+            addonQuantity,
+        },
+      ]
+    );
 
     if (session.orderId) {
   throw new Error(

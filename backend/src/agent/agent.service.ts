@@ -625,9 +625,10 @@ const executeTool = async (
       }
 
       return await getItemPriceTool(
-        itemName,
-        variant
-      );
+      sessionId,
+      itemName,
+      variant
+);
     }
 
 
@@ -636,8 +637,10 @@ const executeTool = async (
     // ========================================================
 
     case "getMenu": {
-      return await getMenuTool();
-    }
+    return await getMenuTool(
+    sessionId
+    );
+   }
 
 
     // ========================================================

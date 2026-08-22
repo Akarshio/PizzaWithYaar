@@ -1,6 +1,7 @@
 import mongoose, { Document, Schema } from "mongoose";
 
 export interface IAddOn extends Document {
+  outletId: mongoose.Types.ObjectId;
   name: string;
   prices: {
     regular?: number;
@@ -12,11 +13,17 @@ export interface IAddOn extends Document {
 
 const addOnSchema = new Schema<IAddOn>(
   {
+    outletId: {
+      type: Schema.Types.ObjectId,
+      ref: "Outlet",
+      required: true,
+      index: true,
+    },
+
     name: {
       type: String,
       required: true,
       trim: true,
-      unique: true,
     },
 
     prices: {
@@ -35,4 +42,9 @@ const addOnSchema = new Schema<IAddOn>(
   }
 );
 
-export const AddOn = mongoose.model<IAddOn>("AddOn", addOnSchema);
+
+export const AddOn =
+  mongoose.model<IAddOn>(
+    "AddOn",
+    addOnSchema
+  );

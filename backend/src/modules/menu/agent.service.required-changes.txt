@@ -1,0 +1,36 @@
+# agent.service.ts — required minimal changes
+
+Do NOT replace the whole agent.service.ts with a stale copy.
+
+In executeTool(), change only these two calls:
+
+1) getItemPrice:
+
+OLD:
+return await getItemPriceTool(
+  itemName,
+  variant
+);
+
+NEW:
+return await getItemPriceTool(
+  sessionId,
+  itemName,
+  variant
+);
+
+2) getMenu:
+
+OLD:
+case "getMenu": {
+  return await getMenuTool();
+}
+
+NEW:
+case "getMenu": {
+  return await getMenuTool(
+    sessionId
+  );
+}
+
+All other Phase-1 outlet/session logic in your current develop agent.service.ts stays untouched.

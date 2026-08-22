@@ -15,6 +15,7 @@ export interface IAddOn {
 }
 
 export interface IMenuItem extends Document {
+  outletId: mongoose.Types.ObjectId;
   name: string;
   category: string;
   description?: string;
@@ -62,6 +63,13 @@ const addOnSchema = new Schema<IAddOn>(
 
 const menuItemSchema = new Schema<IMenuItem>(
   {
+    outletId: {
+      type: Schema.Types.ObjectId,
+      ref: "Outlet",
+      required: true,
+      index: true,
+    },
+
     name: {
       type: String,
       required: true,
@@ -98,6 +106,7 @@ const menuItemSchema = new Schema<IMenuItem>(
     timestamps: true,
   }
 );
+
 
 export const MenuItem = mongoose.model<IMenuItem>(
   "MenuItem",
