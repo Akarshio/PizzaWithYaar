@@ -648,7 +648,7 @@ const executeTool = async (
     // ========================================================
 
     case "getActiveOffers": {
-      return await getActiveOffersTool();
+      return await getActiveOffersTool(sessionId);
     }
 
 

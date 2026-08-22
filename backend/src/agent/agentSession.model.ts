@@ -1,8 +1,18 @@
-import mongoose, { Document, Schema } from "mongoose";
+import mongoose, {
+  Document,
+  Schema,
+} from "mongoose";
+
+
+// ============================================================
+// AGENT CART ITEM
+// ============================================================
 
 export interface IAgentCartItem {
   itemName: string;
+
   variant: string;
+
   quantity: number;
 
   addons?: {
@@ -11,144 +21,241 @@ export interface IAgentCartItem {
   }[];
 }
 
+
+// ============================================================
+// AGENT MESSAGE
+// ============================================================
+
 export interface IAgentMessage {
-  role: "user" | "assistant";
+  role:
+    | "user"
+    | "assistant";
+
   text: string;
+
   createdAt: Date;
 }
 
-export interface IAgentSession extends Document {
-  sessionId: string;
-  outletId: mongoose.Types.ObjectId;
 
-  items: IAgentCartItem[];
+// ============================================================
+// AGENT SESSION
+// ============================================================
+
+export interface IAgentSession
+  extends Document {
+
+  sessionId: string;
+
+  outletId:
+    mongoose.Types.ObjectId;
+
+  items:
+    IAgentCartItem[];
 
   lastTotal?: number;
 
-  // Final order created from this session
   orderId?: string;
 
-  // Conversation history
-  messages: IAgentMessage[];
+  messages:
+    IAgentMessage[];
 
-  status: "active" | "completed" | "cancelled";
+  status:
+    | "active"
+    | "completed"
+    | "cancelled";
 
   createdAt: Date;
+
   updatedAt: Date;
 }
 
-const cartAddonSchema = new Schema(
-  {
-    name: {
-      type: String,
-      required: true,
-      trim: true,
-    },
 
-    quantity: {
-      type: Number,
-      default: 1,
-      min: 1,
-    },
-  },
-  {
-    _id: false,
-  }
-);
+// ============================================================
+// CART ADDON SCHEMA
+// ============================================================
 
-const cartItemSchema = new Schema(
-  {
-    itemName: {
-      type: String,
-      required: true,
-      trim: true,
-    },
+const cartAddonSchema =
+  new Schema(
+    {
+      name: {
+        type: String,
+        required: true,
+        trim: true,
+      },
 
-    variant: {
-      type: String,
-      required: true,
-      trim: true,
+      quantity: {
+        type: Number,
+        default: 1,
+        min: 1,
+      },
     },
+    {
+      _id: false,
+    }
+  );
 
-    quantity: {
-      type: Number,
-      required: true,
-      min: 1,
-    },
 
-    addons: {
-      type: [cartAddonSchema],
-      default: [],
-    },
-  },
-  {
-    _id: false,
-  }
-);
+// ============================================================
+// CART ITEM SCHEMA
+// ============================================================
 
-const agentMessageSchema = new Schema(
-  {
-    role: {
-      type: String,
-      enum: ["user", "assistant"],
-      required: true,
-    },
+const cartItemSchema =
+  new Schema(
+    {
+      itemName: {
+        type: String,
+        required: true,
+        trim: true,
+      },
 
-    text: {
-      type: String,
-      required: true,
-      trim: true,
-    },
+      variant: {
+        type: String,
+        required: true,
+        trim: true,
+      },
 
-    createdAt: {
-      type: Date,
-      default: Date.now,
-    },
-  },
-  {
-    _id: false,
-  }
-);
+      quantity: {
+        type: Number,
+        required: true,
+        min: 1,
+      },
 
-const agentSessionSchema = new Schema<IAgentSession>(
-  {
-    sessionId: {
-      type: String,
-      required: true,
-      unique: true,
-      index: true,
+      addons: {
+        type: [
+          cartAddonSchema,
+        ],
+        default: [],
+      },
     },
+    {
+      _id: false,
+    }
+  );
 
-    items: {
-      type: [cartItemSchema],
-      default: [],
-    },
 
-    lastTotal: {
-      type: Number,
-      min: 0,
-    },
+// ============================================================
+// AGENT MESSAGE SCHEMA
+// ============================================================
 
-    orderId: {
-      type: String,
-      index: true,
-    },
+const agentMessageSchema =
+  new Schema(
+    {
+      role: {
+        type: String,
+        enum: [
+          "user",
+          "assistant",
+        ],
+        required: true,
+      },
 
-    messages: {
-      type: [agentMessageSchema],
-      default: [],
-    },
+      text: {
+        type: String,
+        required: true,
+        trim: true,
+      },
 
-    status: {
-      type: String,
-      enum: ["active", "completed", "cancelled"],
-      default: "active",
+      createdAt: {
+        type: Date,
+        default: Date.now,
+      },
     },
-  },
-  {
-    timestamps: true,
-  }
-);
+    {
+      _id: false,
+    }
+  );
+
+
+// ============================================================
+// AGENT SESSION SCHEMA
+// ============================================================
+
+const agentSessionSchema =
+  new Schema<IAgentSession>(
+    {
+      sessionId: {
+        type: String,
+        required: true,
+        unique: true,
+        index: true,
+        trim: true,
+      },
+
+      // --------------------------------------------------------
+      // OUTLET
+      // --------------------------------------------------------
+
+      outletId: {
+        type: Schema.Types.ObjectId,
+        ref: "Outlet",
+        required: true,
+        index: true,
+      },
+
+      // --------------------------------------------------------
+      // CART
+      // --------------------------------------------------------
+
+      items: {
+        type: [
+          cartItemSchema,
+        ],
+        default: [],
+      },
+
+      // --------------------------------------------------------
+      // LAST TOTAL
+      // --------------------------------------------------------
+
+      lastTotal: {
+        type: Number,
+        min: 0,
+      },
+
+      // --------------------------------------------------------
+      // LINKED ORDER
+      // --------------------------------------------------------
+
+      orderId: {
+        type: String,
+        index: true,
+      },
+
+      // --------------------------------------------------------
+      // CONVERSATION
+      // --------------------------------------------------------
+
+      messages: {
+        type: [
+          agentMessageSchema,
+        ],
+        default: [],
+      },
+
+      // --------------------------------------------------------
+      // STATUS
+      // --------------------------------------------------------
+
+      status: {
+        type: String,
+        enum: [
+          "active",
+          "completed",
+          "cancelled",
+        ],
+        default: "active",
+        index: true,
+      },
+    },
+    {
+      timestamps: true,
+    }
+  );
+
+
+// ============================================================
+// MODEL
+// ============================================================
 
 export const AgentSession =
   mongoose.model<IAgentSession>(

@@ -1,70 +1,108 @@
-import { Router } from "express";
+import {
+  Router,
+} from "express";
 
 import {
   calculateOrderController,
   createOrderController,
   getAllOrdersController,
   updateOrderStatusController,
+  getAdminOrdersController,
+  updateAdminOrderStatusController,
 } from "./order.controller.js";
+
+import {
+  requireCounterAuth,
+} from "../counter/counterAuth.middleware.js";
 
 import {
   requireAdminAuth,
   requireAdminRole,
 } from "../admin/adminAuth.middleware.js";
 
-const router = Router();
+
+const router =
+  Router();
 
 
 // ============================================================
 // ADMIN - GET ALL ORDERS
-// Owner + Manager
+//
+// OWNER + MANAGER
 // ============================================================
 
 router.get(
-  "/",
+  "/admin",
   requireAdminAuth,
+
   requireAdminRole(
     "owner",
     "manager"
   ),
-  getAllOrdersController
+
+  getAdminOrdersController
 );
 
 
 // ============================================================
 // ADMIN - UPDATE ORDER STATUS
-// Owner + Manager
+//
+// OWNER + MANAGER
 // ============================================================
 
 router.patch(
-  "/:orderId/status",
+  "/admin/:orderId/status",
   requireAdminAuth,
+
   requireAdminRole(
     "owner",
     "manager"
   ),
+
+  updateAdminOrderStatusController
+);
+
+
+// ============================================================
+// COUNTER - GET ALL ORDERS
+// ============================================================
+
+router.get(
+  "/",
+  requireCounterAuth,
+  getAllOrdersController
+);
+
+
+// ============================================================
+// COUNTER - UPDATE ORDER STATUS
+// ============================================================
+
+router.patch(
+  "/:orderId/status",
+  requireCounterAuth,
   updateOrderStatusController
 );
 
 
 // ============================================================
-// CUSTOMER / COUNTER - CALCULATE ORDER
-// NO ADMIN AUTH
+// COUNTER - CALCULATE ORDER
 // ============================================================
 
 router.post(
   "/calculate",
+  requireCounterAuth,
   calculateOrderController
 );
 
 
 // ============================================================
-// CUSTOMER / COUNTER - CREATE ORDER
-// NO ADMIN AUTH
+// COUNTER - CREATE ORDER
 // ============================================================
 
 router.post(
   "/",
+  requireCounterAuth,
   createOrderController
 );
 

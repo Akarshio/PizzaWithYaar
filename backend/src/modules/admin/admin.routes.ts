@@ -113,7 +113,8 @@ router.get(
   "/sales",
   requireAdminAuth,
   requireAdminRole(
-    "owner"
+    "owner",
+    "manager"
   ),
   getSalesReportController
 );

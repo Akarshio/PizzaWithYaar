@@ -1,4 +1,6 @@
-import { Router } from "express";
+import {
+  Router,
+} from "express";
 
 import {
   createOfferController,
@@ -15,16 +17,16 @@ import {
   requireAdminRole,
 } from "../admin/adminAuth.middleware.js";
 
-const router = Router();
+
+const router =
+  Router();
 
 
 // ============================================================
 // ACTIVE OFFERS
-// CUSTOMER / AGENT
-// NO ADMIN AUTH
 //
-// IMPORTANT:
-// Must stay BEFORE /:id
+// CUSTOMER / AGENT
+// PUBLIC
 // ============================================================
 
 router.get(
@@ -35,92 +37,110 @@ router.get(
 
 // ============================================================
 // ADMIN - GET ALL OFFERS
-// Owner + Manager
+//
+// OWNER + MANAGER
 // ============================================================
 
 router.get(
   "/",
   requireAdminAuth,
+
   requireAdminRole(
     "owner",
     "manager"
   ),
+
   getOffersController
 );
 
 
 // ============================================================
 // ADMIN - GET OFFER BY ID
-// Owner + Manager
+//
+// OWNER + MANAGER
 // ============================================================
 
 router.get(
   "/:id",
   requireAdminAuth,
+
   requireAdminRole(
     "owner",
     "manager"
   ),
+
   getOfferController
 );
 
 
 // ============================================================
-// ADMIN - CREATE OFFER
-// Owner only
+// ADMIN - CREATE
+//
+// OWNER ONLY
 // ============================================================
 
 router.post(
   "/",
   requireAdminAuth,
+
   requireAdminRole(
     "owner"
   ),
+
   createOfferController
 );
 
 
 // ============================================================
-// ADMIN - UPDATE OFFER
-// Owner only
+// ADMIN - UPDATE
+//
+// OWNER ONLY
 // ============================================================
 
 router.patch(
   "/:id",
   requireAdminAuth,
+
   requireAdminRole(
     "owner"
   ),
+
   updateOfferController
 );
 
 
 // ============================================================
-// ADMIN - ACTIVATE / DEACTIVATE
-// Owner only
+// ADMIN - ACTIVE / INACTIVE
+//
+// OWNER ONLY
 // ============================================================
 
 router.patch(
   "/:id/status",
   requireAdminAuth,
+
   requireAdminRole(
     "owner"
   ),
+
   toggleOfferController
 );
 
 
 // ============================================================
-// ADMIN - DELETE OFFER
-// Owner only
+// ADMIN - DELETE
+//
+// OWNER ONLY
 // ============================================================
 
 router.delete(
   "/:id",
   requireAdminAuth,
+
   requireAdminRole(
     "owner"
   ),
+
   deleteOfferController
 );
 

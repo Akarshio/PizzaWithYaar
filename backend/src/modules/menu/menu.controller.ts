@@ -3,6 +3,10 @@ import {
   Response,
 } from "express";
 
+import type {
+  AuthenticatedAdminRequest,
+} from "../admin/adminAuth.middleware.js";
+
 import {
   getAllMenuItems,
   getAllMenuItemsAdmin,
@@ -11,6 +15,11 @@ import {
   updateMenuItem,
   toggleMenuItemActive,
 } from "./menu.service.js";
+
+
+// ============================================================
+// HELPERS
+// ============================================================
 
 const readOutletId = (
   value: unknown
@@ -24,6 +33,7 @@ const readOutletId = (
 
   return value.trim();
 };
+
 
 const requireOutletId = (
   value: unknown
@@ -43,69 +53,150 @@ const requireOutletId = (
 
 // ============================================================
 // CUSTOMER / AGENT MENU
+//
+// Public endpoint.
+// Outlet ID is intentionally supplied by the caller because
+// customer/agent requests are not admin-authenticated here.
 // ============================================================
 
-export const getMenu = async (
-  req: Request,
-  res: Response
-): Promise<void> => {
-  try {
-    const outletId =
-      requireOutletId(
-        req.query.outletId
-      );
-
-    const menu =
-      await getAllMenuItems(
-        outletId
-      );
-
-    res.status(200).json({
-      success: true,
-      count: menu.length,
-      data: menu,
-    });
-  } catch (error) {
-    console.error(
-      "Get menu error:",
-      error
-    );
-
-    res.status(400).json({
-      success: false,
-      message:
-        error instanceof Error
-          ? error.message
-          : "Failed to fetch menu",
-    });
-  }
-};
-
-
-// ============================================================
-// ADMIN - GET ALL MENU
-// ============================================================
-
-export const getAdminMenu =
+export const getMenu =
   async (
     req: Request,
     res: Response
   ): Promise<void> => {
     try {
       const outletId =
-        readOutletId(
+        requireOutletId(
           req.query.outletId
         );
 
       const menu =
-        await getAllMenuItemsAdmin(
-          outletId ?? undefined
+        await getAllMenuItems(
+          outletId
         );
 
       res.status(200).json({
         success: true,
-        count: menu.length,
-        data: menu,
+
+        count:
+          menu.length,
+
+        data:
+          menu,
+      });
+    } catch (error) {
+      console.error(
+        "Get menu error:",
+        error
+      );
+
+      res.status(400).json({
+        success: false,
+
+        message:
+          error instanceof Error
+            ? error.message
+            : "Failed to fetch menu",
+      });
+    }
+  };
+
+
+// ============================================================
+// ADMIN - GET ALL MENU
+//
+// OWNER:
+//   - Can view all outlets when no outletId is supplied.
+//   - Can optionally filter to one outlet.
+//
+// MANAGER:
+//   - MUST use req.admin.outletId.
+//   - Client-supplied outletId is ignored for authorization.
+//   - If client supplies another outletId, request is rejected.
+// ============================================================
+
+export const getAdminMenu =
+  async (
+    req: AuthenticatedAdminRequest,
+    res: Response
+  ): Promise<void> => {
+    try {
+      const requestedOutletId =
+        readOutletId(
+          req.query.outletId
+        );
+
+      // --------------------------------------------------------
+      // MANAGER
+      // --------------------------------------------------------
+
+      if (
+        req.admin?.role ===
+        "manager"
+      ) {
+        const managerOutletId =
+          req.admin.outletId;
+
+        if (!managerOutletId) {
+          res.status(403).json({
+            success: false,
+            message:
+              "Manager is not assigned to an outlet",
+          });
+
+          return;
+        }
+
+        if (
+          requestedOutletId &&
+          requestedOutletId !==
+            managerOutletId
+        ) {
+          res.status(403).json({
+            success: false,
+            message:
+              "Manager cannot access another outlet",
+          });
+
+          return;
+        }
+
+        const menu =
+          await getAllMenuItemsAdmin(
+            managerOutletId
+          );
+
+        res.status(200).json({
+          success: true,
+
+          count:
+            menu.length,
+
+          data:
+            menu,
+        });
+
+        return;
+      }
+
+      // --------------------------------------------------------
+      // OWNER
+      // --------------------------------------------------------
+
+      const menu =
+        await getAllMenuItemsAdmin(
+          requestedOutletId ??
+            undefined
+        );
+
+      res.status(200).json({
+        success: true,
+
+        count:
+          menu.length,
+
+        data:
+          menu,
       });
     } catch (error) {
       console.error(
@@ -115,6 +206,7 @@ export const getAdminMenu =
 
       res.status(400).json({
         success: false,
+
         message:
           error instanceof Error
             ? error.message
@@ -126,64 +218,78 @@ export const getAdminMenu =
 
 // ============================================================
 // GET PRICE
+//
+// Public endpoint.
 // ============================================================
 
-export const getPrice = async (
-  req: Request,
-  res: Response
-): Promise<void> => {
-  try {
-    const {
-      item,
-      size,
-      outletId,
-    } = req.query;
-
-    if (
-      typeof item !== "string" ||
-      typeof size !== "string"
-    ) {
-      res.status(400).json({
-        success: false,
-        message:
-          "Item and size are required",
-      });
-
-      return;
-    }
-
-    const price =
-      await getItemPrice(
-        requireOutletId(outletId),
+export const getPrice =
+  async (
+    req: Request,
+    res: Response
+  ): Promise<void> => {
+    try {
+      const {
         item,
-        size
-      );
+        size,
+        outletId,
+      } = req.query;
 
-    res.status(200).json({
-      success: true,
-      item,
-      size,
-      price,
-    });
-  } catch (error) {
-    res.status(404).json({
-      success: false,
-      message:
-        error instanceof Error
-          ? error.message
-          : "Something went wrong",
-    });
-  }
-};
+      if (
+        typeof item !== "string" ||
+        typeof size !== "string"
+      ) {
+        res.status(400).json({
+          success: false,
+          message:
+            "Item and size are required",
+        });
+
+        return;
+      }
+
+      const price =
+        await getItemPrice(
+          requireOutletId(
+            outletId
+          ),
+          item,
+          size
+        );
+
+      res.status(200).json({
+        success: true,
+
+        item,
+
+        size,
+
+        price,
+      });
+    } catch (error) {
+      res.status(404).json({
+        success: false,
+
+        message:
+          error instanceof Error
+            ? error.message
+            : "Something went wrong",
+      });
+    }
+  };
 
 
 // ============================================================
 // ADMIN - CREATE
+//
+// OWNER ONLY
+//
+// Owner must explicitly provide outletId because owner can
+// manage multiple outlets.
 // ============================================================
 
 export const createMenuItemController =
   async (
-    req: Request,
+    req: AuthenticatedAdminRequest,
     res: Response
   ): Promise<void> => {
     try {
@@ -195,7 +301,7 @@ export const createMenuItemController =
         variants,
         addOns,
         active,
-      } = req.body;
+      } = req.body ?? {};
 
       if (
         typeof name !== "string" ||
@@ -249,23 +355,35 @@ export const createMenuItemController =
         return;
       }
 
+      // Create route is owner-only.
+      const targetOutletId =
+        requireOutletId(
+          outletId
+        );
+
       const item =
         await createMenuItem({
           outletId:
-            requireOutletId(
-              outletId
-            ),
+            targetOutletId,
+
           name,
+
           category,
+
           description,
+
           variants,
+
           addOns,
+
           active,
         });
 
       res.status(201).json({
         success: true,
-        data: item,
+
+        data:
+          item,
       });
     } catch (error) {
       console.error(
@@ -275,6 +393,7 @@ export const createMenuItemController =
 
       res.status(400).json({
         success: false,
+
         message:
           error instanceof Error
             ? error.message
@@ -286,18 +405,25 @@ export const createMenuItemController =
 
 // ============================================================
 // ADMIN - UPDATE
+//
+// OWNER ONLY
+//
+// Owner explicitly chooses the outlet.
+// Manager cannot reach this route because the route is
+// owner-only.
 // ============================================================
 
 export const updateMenuItemController =
   async (
-    req: Request<{
+    req: AuthenticatedAdminRequest & Request<{
       id: string;
     }>,
     res: Response
   ): Promise<void> => {
     try {
-      const { id } =
-        req.params;
+      const {
+        id,
+      } = req.params;
 
       const outletId =
         requireOutletId(
@@ -313,7 +439,9 @@ export const updateMenuItemController =
 
       res.status(200).json({
         success: true,
-        data: item,
+
+        data:
+          item,
       });
     } catch (error) {
       console.error(
@@ -323,6 +451,7 @@ export const updateMenuItemController =
 
       res.status(400).json({
         success: false,
+
         message:
           error instanceof Error
             ? error.message
@@ -334,22 +463,33 @@ export const updateMenuItemController =
 
 // ============================================================
 // ADMIN - ACTIVATE / DEACTIVATE
+//
+// OWNER + MANAGER
+//
+// OWNER:
+//   - Must provide outletId because owner manages multiple
+//     outlets.
+//
+// MANAGER:
+//   - Must use req.admin.outletId.
+//   - Cannot switch to another outlet using request body.
 // ============================================================
 
 export const toggleMenuItemController =
   async (
-    req: Request<{
+    req: AuthenticatedAdminRequest & Request<{
       id: string;
     }>,
     res: Response
   ): Promise<void> => {
     try {
-      const { id } =
-        req.params;
+      const {
+        id,
+      } = req.params;
 
       const {
         active,
-      } = req.body;
+      } = req.body ?? {};
 
       if (
         typeof active !== "boolean"
@@ -363,21 +503,84 @@ export const toggleMenuItemController =
         return;
       }
 
-      const outletId =
+      // --------------------------------------------------------
+      // MANAGER
+      // --------------------------------------------------------
+
+      if (
+        req.admin?.role ===
+        "manager"
+      ) {
+        const managerOutletId =
+          req.admin.outletId;
+
+        if (!managerOutletId) {
+          res.status(403).json({
+            success: false,
+            message:
+              "Manager is not assigned to an outlet",
+          });
+
+          return;
+        }
+
+        const requestedOutletId =
+          readOutletId(
+            req.body?.outletId
+          );
+
+        if (
+          requestedOutletId &&
+          requestedOutletId !==
+            managerOutletId
+        ) {
+          res.status(403).json({
+            success: false,
+            message:
+              "Manager cannot access another outlet",
+          });
+
+          return;
+        }
+
+        const item =
+          await toggleMenuItemActive(
+            managerOutletId,
+            id,
+            active
+          );
+
+        res.status(200).json({
+          success: true,
+
+          data:
+            item,
+        });
+
+        return;
+      }
+
+      // --------------------------------------------------------
+      // OWNER
+      // --------------------------------------------------------
+
+      const ownerOutletId =
         requireOutletId(
           req.body?.outletId
         );
 
       const item =
         await toggleMenuItemActive(
-          outletId,
+          ownerOutletId,
           id,
           active
         );
 
       res.status(200).json({
         success: true,
-        data: item,
+
+        data:
+          item,
       });
     } catch (error) {
       console.error(
@@ -387,6 +590,7 @@ export const toggleMenuItemController =
 
       res.status(400).json({
         success: false,
+
         message:
           error instanceof Error
             ? error.message

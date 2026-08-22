@@ -180,45 +180,34 @@ export const getMenuTool = async (
 // GET ACTIVE OFFERS
 // ============================================================
 
-export const getActiveOffersTool = async () => {
+export const getActiveOffersTool = async (
+  sessionId: string
+) => {
+  if (!sessionId) {
+    throw new Error("Session ID is required");
+  }
+
+  const session =
+    await getSessionById(sessionId);
 
   const offers =
-    await getActiveOffers();
+    await getActiveOffers(
+      session.outletId
+    );
 
   return {
     success: true,
-
     count: offers.length,
-
-    offers: offers.map(
-      (offer) => ({
-
-        id:
-          offer._id.toString(),
-
-        name:
-          offer.name,
-
-        discountType:
-          offer.discountType,
-
-        discountValue:
-          offer.discountValue,
-
-        minOrderValue:
-          offer.minOrderValue,
-
-        maxDiscount:
-          offer.maxDiscount ?? null,
-
-        startAt:
-          offer.startAt,
-
-        endAt:
-          offer.endAt,
-
-      })
-    ),
+    offers: offers.map((offer) => ({
+      id: offer._id.toString(),
+      name: offer.name,
+      discountType: offer.discountType,
+      discountValue: offer.discountValue,
+      minOrderValue: offer.minOrderValue,
+      maxDiscount: offer.maxDiscount ?? null,
+      startAt: offer.startAt,
+      endAt: offer.endAt,
+    })),
   };
 };
 
@@ -272,22 +261,14 @@ export const calculateCurrentCartTool =
 
     const result =
       await calculateOrder(
-        session.items.map(
-          (item) => ({
-            itemName:
-              item.itemName,
-
-            variant:
-              item.variant,
-
-            quantity:
-              item.quantity,
-
-            addons:
-              item.addons ?? [],
-          })
-        )
-      );
+  session.items.map((item) => ({
+    itemName: item.itemName,
+    variant: item.variant,
+    quantity: item.quantity,
+    addons: item.addons ?? [],
+  })),
+  session.outletId.toString()
+);
 
     await updateSessionCart(
       sessionId,
@@ -367,22 +348,14 @@ export const createCurrentOrderTool =
 
     const order =
       await createOrder(
-        session.items.map(
-          (item) => ({
-            itemName:
-              item.itemName,
-
-            variant:
-              item.variant,
-
-            quantity:
-              item.quantity,
-
-            addons:
-              item.addons ?? [],
-          })
-        )
-      );
+  session.items.map((item) => ({
+    itemName: item.itemName,
+    variant: item.variant,
+    quantity: item.quantity,
+    addons: item.addons ?? [],
+  })),
+  session.outletId.toString()
+);
 
     // Keep session active
     // until payment is completed.
@@ -467,7 +440,8 @@ export const cancelCurrentOrderTool =
     // unpaid-only cancellation business rule.
     const cancelledOrder =
       await cancelUnpaidOrder(
-        session.orderId
+        session.orderId,
+        session.outletId.toString()
       );
 
     // Cancel the old agent session.
@@ -542,7 +516,8 @@ export const createCurrentPaymentTool =
     const result =
       await createPayment(
         session.orderId,
-        method
+        method,
+        session.outletId.toString()
       );
 
     // ========================================================
@@ -561,7 +536,9 @@ export const createCurrentPaymentTool =
 
       const paidResult =
         await markPaymentAsPaid(
-          result.payment._id.toString()
+          result.payment._id.toString(),
+          undefined,
+          session.outletId.toString()
         );
 
       const paidPayment =
@@ -687,7 +664,8 @@ export const getCurrentPaymentStatusTool =
 
     const payment =
       await getPaymentByOrder(
-        session.orderId
+        session.orderId,
+        session.outletId.toString()
       );
 
     if (!payment) {
@@ -757,7 +735,8 @@ export const confirmCurrentPaymentTool =
 
     const payment =
       await getPaymentByOrder(
-        session.orderId
+        session.orderId,
+        session.outletId.toString()
       );
 
     if (!payment) {
@@ -816,7 +795,8 @@ export const confirmCurrentPaymentTool =
     const paidPaymentResult =
       await markPaymentAsPaid(
         payment._id.toString(),
-        transactionId
+        transactionId,
+        session.outletId.toString()
       );
 
     const paidPayment =

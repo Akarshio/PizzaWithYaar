@@ -27,6 +27,8 @@ export interface CreateAdminUserInput {
   password: string;
 
   role: AdminRole;
+
+  outletId?: string | null;
 }
 
 
@@ -86,6 +88,27 @@ export const createAdminUser =
 
     }
 
+    const outletId =
+      data.outletId?.trim() || null;
+
+    if (
+      data.role === "manager" &&
+      !outletId
+    ) {
+      throw new Error(
+        "Outlet is required for manager"
+      );
+    }
+
+    if (
+      data.role === "owner" &&
+      outletId
+    ) {
+      throw new Error(
+        "Owner cannot be assigned to an outlet"
+      );
+    }
+
 
     const existing =
       await AdminUser.findOne({
@@ -119,6 +142,11 @@ export const createAdminUser =
 
       role:
         data.role,
+
+      outletId:
+        outletId
+          ? outletId
+          : null,
 
       active:
         true,
@@ -284,47 +312,70 @@ export const setAdminUserStatus =
 export const updateAdminRole =
   async (
     id: string,
-    role: AdminRole
+    role: AdminRole,
+    outletId?: string | null
   ) => {
+
+    const normalizedOutletId =
+      outletId?.trim() || null;
+
+    if (
+      role !== "owner" &&
+      role !== "manager"
+    ) {
+      throw new Error(
+        "Invalid admin role"
+      );
+    }
+
+    if (
+      role === "manager" &&
+      !normalizedOutletId
+    ) {
+      throw new Error(
+        "Outlet is required for manager"
+      );
+    }
+
+    if (
+      role === "owner" &&
+      normalizedOutletId
+    ) {
+      throw new Error(
+        "Owner cannot be assigned to an outlet"
+      );
+    }
 
     const admin =
       await AdminUser.findByIdAndUpdate(
-
         id,
-
         {
           $set: {
             role,
+
+            outletId:
+              normalizedOutletId,
           },
         },
-
         {
           new: true,
-
           runValidators: true,
         }
-
       ).select(
         "-passwordHash"
       );
 
-
     if (!admin) {
-
       throw new Error(
         "Admin user not found"
       );
-
     }
-
 
     await deleteAllAdminSessions(
       admin._id.toString()
     );
 
-
     return admin;
-
   };
 
 
@@ -544,7 +595,8 @@ const getSalesStartDate =
 
 export const getSalesReport =
   async (
-    period: SalesPeriod
+    period: SalesPeriod,
+    outletId?: string | null
   ) => {
 
     const startDate =
@@ -557,6 +609,8 @@ export const getSalesReport =
       createdAt?: {
         $gte: Date;
       };
+
+      outletId?: string | null;
     } = {};
 
 
@@ -566,6 +620,10 @@ export const getSalesReport =
         $gte: startDate,
       };
 
+    }
+
+    if (outletId) {
+      query.outletId = outletId;
     }
 
 

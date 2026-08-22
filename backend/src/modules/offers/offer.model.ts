@@ -3,22 +3,26 @@ import mongoose, { Document, Schema } from "mongoose";
 export type DiscountType = "flat" | "percentage";
 
 export interface IOffer extends Document {
+  outletId: mongoose.Types.ObjectId;
   name: string;
-
   discountType: DiscountType;
   discountValue: number;
-
   minOrderValue: number;
   maxDiscount?: number;
-
   startAt: Date;
   endAt: Date;
-
   active: boolean;
 }
 
 const offerSchema = new Schema<IOffer>(
   {
+    outletId: {
+      type: Schema.Types.ObjectId,
+      ref: "Outlet",
+      required: true,
+      index: true,
+    },
+
     name: {
       type: String,
       required: true,
@@ -63,12 +67,9 @@ const offerSchema = new Schema<IOffer>(
       default: true,
     },
   },
-  {
-    timestamps: true,
-  }
+  { timestamps: true }
 );
 
-export const Offer = mongoose.model<IOffer>(
-  "Offer",
-  offerSchema
-);
+offerSchema.index({ outletId: 1, active: 1, startAt: 1, endAt: 1 });
+
+export const Offer = mongoose.model<IOffer>("Offer", offerSchema);

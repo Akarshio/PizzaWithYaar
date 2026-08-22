@@ -4,7 +4,11 @@ import { findApplicableOffer } from "../offers/offer.service.js";
 import { Order } from "./order.model.js";
 
 
- export interface CreateOrderItemInput {
+// ============================================================
+// CREATE ORDER ITEM INPUT
+// ============================================================
+
+export interface CreateOrderItemInput {
   itemName: string;
   variant: string;
   quantity: number;
@@ -15,25 +19,67 @@ import { Order } from "./order.model.js";
   }[];
 }
 
+
+// ============================================================
+// CALCULATE ORDER
+// ============================================================
+
 export const calculateOrder = async (
-  items: CreateOrderItemInput[]
+  items: CreateOrderItemInput[],
+  outletId: string
 ) => {
+  if (
+    !outletId ||
+    !outletId.trim()
+  ) {
+    throw new Error(
+      "Outlet is required"
+    );
+  }
+
+  if (
+    !Array.isArray(items) ||
+    items.length === 0
+  ) {
+    throw new Error(
+      "At least one item is required"
+    );
+  }
+
   const calculatedItems = [];
 
   let subtotal = 0;
 
-  for (const inputItem of items) {
-    if (inputItem.quantity < 1) {
-      throw new Error("Quantity must be at least 1");
+  // ==========================================================
+  // ITEMS
+  // ==========================================================
+
+  for (
+    const inputItem
+    of items
+  ) {
+    if (
+      inputItem.quantity < 1
+    ) {
+      throw new Error(
+        "Quantity must be at least 1"
+      );
     }
 
-    const menuItem = await MenuItem.findOne({
-      name: {
-        $regex: `^${inputItem.itemName}$`,
-        $options: "i",
-      },
-      active: true,
-    });
+    // --------------------------------------------------------
+    // MENU ITEM - SAME OUTLET ONLY
+    // --------------------------------------------------------
+
+    const menuItem =
+      await MenuItem.findOne({
+        outletId,
+        name: {
+          $regex:
+            `^${inputItem.itemName}$`,
+          $options: "i",
+        },
+        active: true,
+      });
 
     if (!menuItem) {
       throw new Error(
@@ -41,11 +87,16 @@ export const calculateOrder = async (
       );
     }
 
-    const variant = menuItem.variants.find(
-      (v) =>
-        v.name.toLowerCase() ===
-        inputItem.variant.toLowerCase()
-    );
+    // --------------------------------------------------------
+    // VARIANT
+    // --------------------------------------------------------
+
+    const variant =
+      menuItem.variants.find(
+        (v) =>
+          v.name.toLowerCase() ===
+          inputItem.variant.toLowerCase()
+      );
 
     if (!variant) {
       throw new Error(
@@ -53,17 +104,32 @@ export const calculateOrder = async (
       );
     }
 
+    // --------------------------------------------------------
+    // ADDONS
+    // --------------------------------------------------------
+
     const addons = [];
+
     let addonsTotal = 0;
 
-    for (const inputAddon of inputItem.addons ?? []) {
-      const addon = await AddOn.findOne({
-        name: {
-          $regex: `^${inputAddon.name}$`,
-          $options: "i",
-        },
-        active: true,
-      });
+    for (
+      const inputAddon
+      of inputItem.addons ?? []
+    ) {
+      // ------------------------------------------------------
+      // ADDON - SAME OUTLET ONLY
+      // ------------------------------------------------------
+
+      const addon =
+        await AddOn.findOne({
+          outletId,
+          name: {
+            $regex:
+              `^${inputAddon.name}$`,
+            $options: "i",
+          },
+          active: true,
+        });
 
       if (!addon) {
         throw new Error(
@@ -71,140 +137,276 @@ export const calculateOrder = async (
         );
       }
 
+      // ------------------------------------------------------
+      // ADDON PRICE
+      // ------------------------------------------------------
+
       const addonPrice =
         addon.prices[
-          inputItem.variant as keyof typeof addon.prices
+          inputItem.variant as
+            keyof typeof addon.prices
         ];
 
-      if (addonPrice === undefined) {
+      if (
+        addonPrice === undefined
+      ) {
         throw new Error(
           `Add-on "${inputAddon.name}" is not available for variant "${inputItem.variant}"`
         );
       }
 
-      const addonQuantity = inputAddon.quantity ?? 1;
+      const addonQuantity =
+        inputAddon.quantity ?? 1;
+
+      if (
+        !Number.isInteger(
+          addonQuantity
+        ) ||
+        addonQuantity < 1
+      ) {
+        throw new Error(
+          `Invalid quantity for add-on "${inputAddon.name}"`
+        );
+      }
 
       const addonTotal =
-        addonPrice * addonQuantity;
+        addonPrice *
+        addonQuantity;
 
       addons.push({
-        addonId: addon._id,
-        name: addon.name,
-        price: addonPrice,
-        quantity: addonQuantity,
+        addonId:
+          addon._id,
+
+        name:
+          addon.name,
+
+        price:
+          addonPrice,
+
+        quantity:
+          addonQuantity,
       });
 
-      addonsTotal += addonTotal;
+      addonsTotal +=
+        addonTotal;
     }
 
+    // --------------------------------------------------------
+    // ITEM TOTAL
+    // --------------------------------------------------------
+
     const itemTotal =
-      (variant.price + addonsTotal) *
+      (
+        variant.price +
+        addonsTotal
+      ) *
       inputItem.quantity;
 
     calculatedItems.push({
-      itemId: menuItem._id,
-      name: menuItem.name,
-      variant: variant.name,
-      quantity: inputItem.quantity,
+      itemId:
+        menuItem._id,
 
-      unitPrice: variant.price,
+      name:
+        menuItem.name,
+
+      variant:
+        variant.name,
+
+      quantity:
+        inputItem.quantity,
+
+      unitPrice:
+        variant.price,
 
       addons,
 
       itemTotal,
     });
 
-    subtotal += itemTotal;
+    subtotal +=
+      itemTotal;
   }
 
-  const applicableOffer = await findApplicableOffer(
-  subtotal
-);
+  // ==========================================================
+  // OFFER - SAME OUTLET ONLY
+  // ==========================================================
 
-const discount = applicableOffer
-  ? applicableOffer.discount
-  : 0;
+  const applicableOffer =
+    await findApplicableOffer(
+      outletId,
+      subtotal
+    );
 
-const total = subtotal - discount;
+  const discount =
+    applicableOffer
+      ? applicableOffer.discount
+      : 0;
 
-return {
-  items: calculatedItems,
+  const total =
+    subtotal - discount;
 
-  subtotal,
+  // ==========================================================
+  // RESULT
+  // ==========================================================
 
-  offer: applicableOffer
-    ? {
-        offerId: applicableOffer.offer._id,
-        name: applicableOffer.offer.name,
-        discountType:
-          applicableOffer.offer.discountType,
-        discountValue:
-          applicableOffer.offer.discountValue,
-      }
-    : null,
+  return {
+    items:
+      calculatedItems,
 
-  discount,
+    subtotal,
 
-  total,
+    offer:
+      applicableOffer
+        ? {
+            offerId:
+              applicableOffer.offer._id,
+
+            name:
+              applicableOffer.offer.name,
+
+            discountType:
+              applicableOffer.offer
+                .discountType,
+
+            discountValue:
+              applicableOffer.offer
+                .discountValue,
+          }
+        : null,
+
+    discount,
+
+    total,
+  };
 };
 
 
-};
+// ============================================================
+// CREATE ORDER
+// ============================================================
 
 export const createOrder = async (
-  items: CreateOrderItemInput[]
+  items: CreateOrderItemInput[],
+  outletId: string
 ) => {
-  if (!Array.isArray(items) || items.length === 0) {
-    throw new Error("At least one item is required");
+  if (
+    !Array.isArray(items) ||
+    items.length === 0
+  ) {
+    throw new Error(
+      "At least one item is required"
+    );
   }
 
-  const calculated = await calculateOrder(items);
+  if (
+    !outletId ||
+    !outletId.trim()
+  ) {
+    throw new Error(
+      "Outlet is required"
+    );
+  }
 
-  const orderId = `PWY-${Date.now()}`;
+  const calculated =
+    await calculateOrder(
+      items,
+      outletId
+    );
 
-  const order = await Order.create({
-    orderId,
+  const orderId =
+    `PWY-${Date.now()}`;
 
-    items: calculated.items,
+  const order =
+    await Order.create({
+      orderId,
 
-    subtotal: calculated.subtotal,
+      outletId,
 
-    offer: calculated.offer
-      ? {
-          offerId: calculated.offer.offerId,
-          name: calculated.offer.name,
-          discountType: calculated.offer.discountType,
-          discountValue: calculated.offer.discountValue,
-        }
-      : null,
+      items:
+        calculated.items,
 
-    discount: calculated.discount,
+      subtotal:
+        calculated.subtotal,
 
-    total: calculated.total,
+      offer:
+        calculated.offer
+          ? {
+              offerId:
+                calculated.offer
+                  .offerId,
 
-    paymentMethod: "pending",
-    paymentStatus: "pending",
-    orderStatus: "pending",
-  });
+              name:
+                calculated.offer
+                  .name,
+
+              discountType:
+                calculated.offer
+                  .discountType,
+
+              discountValue:
+                calculated.offer
+                  .discountValue,
+            }
+          : null,
+
+      discount:
+        calculated.discount,
+
+      total:
+        calculated.total,
+
+      paymentMethod:
+        "pending",
+
+      paymentStatus:
+        "pending",
+
+      orderStatus:
+        "pending",
+    });
 
   return order;
 };
 
-export const getAllOrders = async () => {
-  // Admin visibility:
-  // - PAID orders are visible.
-  // - CANCELLED orders are visible so the admin can see cancellations.
-  // - Unpaid/pending orders remain in the database for the payment
-  //   and cancellation flows, but are hidden from the Admin order list.
-  //
-  // No alert logic is implemented here.
+
+// ============================================================
+// GET ORDERS FOR ONE OUTLET
+//
+// PAID and CANCELLED orders are visible.
+// Pending/unpaid orders remain available to payment/cancellation
+// flows but are hidden from the admin list.
+// ============================================================
+
+export const getAllOrders = async (
+  outletId: string
+) => {
+  if (
+    !outletId ||
+    !outletId.trim()
+  ) {
+    throw new Error(
+      "Outlet is required"
+    );
+  }
+
   return await Order.find({
+    outletId,
+
     $or: [
-      { paymentStatus: "paid" },
-      { orderStatus: "cancelled" },
+      {
+        paymentStatus:
+          "paid",
+      },
+      {
+        orderStatus:
+          "cancelled",
+      },
     ],
-  }).sort({ createdAt: -1 });
+  }).sort({
+    createdAt: -1,
+  });
 };
+
 
 // ============================================================
 // UPDATE ORDER STATUS
@@ -216,92 +418,147 @@ export type OrderStatus =
   | "completed"
   | "cancelled";
 
-export const updateOrderStatus = async (
-  orderId: string,
-  status: OrderStatus
-) => {
-  const order =
-    await Order.findOneAndUpdate(
-      { orderId },
-      {
-        $set: {
-          orderStatus: status,
+
+export const updateOrderStatus =
+  async (
+    orderId: string,
+    status: OrderStatus,
+    outletId: string
+  ) => {
+    if (
+      !outletId ||
+      !outletId.trim()
+    ) {
+      throw new Error(
+        "Outlet is required"
+      );
+    }
+
+    const order =
+      await Order.findOneAndUpdate(
+        {
+          orderId,
+          outletId,
         },
-      },
-      {
-        new: true,
-        runValidators: true,
-      }
-    );
 
-  if (!order) {
-    throw new Error(
-      `Order "${orderId}" not found`
-    );
-  }
+        {
+          $set: {
+            orderStatus:
+              status,
+          },
+        },
 
-  return order;
-};
+        {
+          new: true,
+          runValidators: true,
+        }
+      );
+
+    if (!order) {
+      throw new Error(
+        `Order "${orderId}" not found in this outlet`
+      );
+    }
+
+    return order;
+  };
+
 
 // ============================================================
 // CANCEL CURRENT ORDER
 //
-// Only unpaid/pending orders can be cancelled. The payment status
-// is part of the update predicate so a paid order cannot be
-// cancelled even if payment confirmation races with cancellation.
+// Only unpaid/pending orders can be cancelled.
 // ============================================================
 
-export const cancelUnpaidOrder = async (
-  orderId: string
-) => {
-  if (!orderId) {
-    throw new Error("Order ID is required");
-  }
+export const cancelUnpaidOrder =
+  async (
+    orderId: string,
+    outletId: string
+  ) => {
+    if (!orderId) {
+      throw new Error(
+        "Order ID is required"
+      );
+    }
 
-  const order =
-    await Order.findOneAndUpdate(
-      {
-        orderId,
-        paymentStatus: "pending",
-        orderStatus: "pending",
-      },
-      {
-        $set: {
-          orderStatus: "cancelled",
+    if (
+      !outletId ||
+      !outletId.trim()
+    ) {
+      throw new Error(
+        "Outlet is required"
+      );
+    }
+
+    // --------------------------------------------------------
+    // TRY TO CANCEL ONLY PENDING UNPAID ORDER
+    // --------------------------------------------------------
+
+    const order =
+      await Order.findOneAndUpdate(
+        {
+          orderId,
+          outletId,
+
+          paymentStatus:
+            "pending",
+
+          orderStatus:
+            "pending",
         },
-      },
-      {
-        new: true,
-        runValidators: true,
-      }
-    );
 
-  if (order) {
-    return order;
-  }
+        {
+          $set: {
+            orderStatus:
+              "cancelled",
+          },
+        },
 
-  const existingOrder =
-    await Order.findOne({ orderId });
+        {
+          new: true,
+          runValidators: true,
+        }
+      );
 
-  if (!existingOrder) {
+    if (order) {
+      return order;
+    }
+
+    // --------------------------------------------------------
+    // FIND ORDER ONLY INSIDE SAME OUTLET
+    // --------------------------------------------------------
+
+    const existingOrder =
+      await Order.findOne({
+        orderId,
+        outletId,
+      });
+
+    if (!existingOrder) {
+      throw new Error(
+        `Order "${orderId}" not found in this outlet`
+      );
+    }
+
+    if (
+      existingOrder.paymentStatus ===
+      "paid"
+    ) {
+      throw new Error(
+        "Paid orders cannot be cancelled"
+      );
+    }
+
+    if (
+      existingOrder.orderStatus ===
+      "cancelled"
+    ) {
+      throw new Error(
+        "Order is already cancelled"
+      );
+    }
+
     throw new Error(
-      `Order "${orderId}" not found`
+      "Only pending unpaid orders can be cancelled"
     );
-  }
-
-  if (existingOrder.paymentStatus === "paid") {
-    throw new Error(
-      "Paid orders cannot be cancelled"
-    );
-  }
-
-  if (existingOrder.orderStatus === "cancelled") {
-    throw new Error(
-      "Order is already cancelled"
-    );
-  }
-
-  throw new Error(
-    "Only pending unpaid orders can be cancelled"
-  );
-};
+  };

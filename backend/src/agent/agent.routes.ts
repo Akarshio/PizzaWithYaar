@@ -10,13 +10,15 @@ import {
   requireCounterAuth,
 } from "../modules/counter/counterAuth.middleware.js";
 
-const router = Router();
+
+const router =
+  Router();
 
 
 // ============================================================
 // COUNTER AUTHENTICATION
 //
-// Every AI-agent endpoint requires an authenticated
+// Every agent endpoint requires an authenticated
 // counter-user session.
 // ============================================================
 

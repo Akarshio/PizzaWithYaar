@@ -34,103 +34,148 @@ import {
 // CREATE PAYMENT
 // ============================================================
 
-export const createPayment = async (
-  orderReference: string,
-  method: PaymentMethod
-) => {
-  const order =
-    await Order.findOne({
-      orderId: orderReference,
-    });
-
-  if (!order) {
-    throw new Error(
-      "Order not found"
-    );
-  }
-
-  if (
-    order.orderStatus === "cancelled"
-  ) {
-    throw new Error(
-      "Cancelled orders cannot receive payment"
-    );
-  }
-
-  if (
-    order.paymentStatus === "paid"
-  ) {
-    throw new Error(
-      "Order is already paid"
-    );
-  }
-
-  const existingPayment =
-    await Payment.findOne({
-      orderReference,
-      status: "pending",
-    });
-
-  if (existingPayment) {
+export const createPayment =
+  async (
+    orderReference: string,
+    method: PaymentMethod,
+    outletId: string
+  ) => {
 
     if (
-      existingPayment.method !==
-      method
+      !outletId ||
+      !outletId.trim()
     ) {
       throw new Error(
-        `A ${existingPayment.method} payment is already pending for this order`
+        "Outlet is required"
       );
     }
 
-    return {
-      payment: existingPayment,
+    // --------------------------------------------------------
+    // FIND ORDER ONLY IN AUTHENTICATED OUTLET
+    // --------------------------------------------------------
 
-      qr:
-        method === "upi"
-          ? await generateUpiQr({
-              amount:
-                existingPayment.amount,
+    const order =
+      await Order.findOne({
+        orderId:
+          orderReference,
 
-              orderId:
-                order.orderId,
-            })
-          : null,
-    };
-  }
+        outletId,
+      });
 
-  const payment =
-    await Payment.create({
-      orderId: order._id,
+    if (!order) {
+      throw new Error(
+        "Order not found"
+      );
+    }
 
-      orderReference:
-        order.orderId,
+    if (
+      order.orderStatus ===
+      "cancelled"
+    ) {
+      throw new Error(
+        "Cancelled orders cannot receive payment"
+      );
+    }
 
-      amount:
-        order.total,
+    if (
+      order.paymentStatus ===
+      "paid"
+    ) {
+      throw new Error(
+        "Order is already paid"
+      );
+    }
 
-      method,
+    // --------------------------------------------------------
+    // EXISTING PENDING PAYMENT
+    // --------------------------------------------------------
 
-      status: "pending",
-    });
+    const existingPayment =
+      await Payment.findOne({
+        orderReference,
 
-  let qr = null;
+        outletId,
 
-  if (method === "upi") {
-    qr =
-      await generateUpiQr({
+        status:
+          "pending",
+      });
+
+    if (existingPayment) {
+
+      if (
+        existingPayment.method !==
+        method
+      ) {
+        throw new Error(
+          `A ${existingPayment.method} payment is already pending for this order`
+        );
+      }
+
+      return {
+        payment:
+          existingPayment,
+
+        qr:
+          method === "upi"
+            ? await generateUpiQr({
+                amount:
+                  existingPayment.amount,
+
+                orderId:
+                  order.orderId,
+              })
+            : null,
+      };
+    }
+
+    // --------------------------------------------------------
+    // CREATE PAYMENT
+    // --------------------------------------------------------
+
+    const payment =
+      await Payment.create({
+        orderId:
+          order._id,
+
+        orderReference:
+          order.orderId,
+
+        outletId,
+
         amount:
           order.total,
 
-        orderId:
-          order.orderId,
-      });
-  }
+        method,
 
-  return {
-    payment,
-    qr,
+        status:
+          "pending",
+      });
+
+    // --------------------------------------------------------
+    // UPI QR
+    // --------------------------------------------------------
+
+    let qr = null;
+
+    if (
+      method === "upi"
+    ) {
+      qr =
+        await generateUpiQr({
+          amount:
+            order.total,
+
+          orderId:
+            order.orderId,
+        });
+    }
+
+    return {
+      payment,
+
+      qr,
+    };
   };
-};
 
 
 // ============================================================
@@ -140,7 +185,8 @@ export const createPayment = async (
 export const markPaymentAsPaid =
   async (
     paymentId: string,
-    transactionId?: string
+    transactionId: string | undefined,
+    outletId: string
   ) => {
 
     if (
@@ -153,10 +199,26 @@ export const markPaymentAsPaid =
       );
     }
 
-    const payment =
-      await Payment.findById(
-        paymentId
+    if (
+      !outletId ||
+      !outletId.trim()
+    ) {
+      throw new Error(
+        "Outlet is required"
       );
+    }
+
+    // --------------------------------------------------------
+    // PAYMENT MUST BELONG TO OUTLET
+    // --------------------------------------------------------
+
+    const payment =
+      await Payment.findOne({
+        _id:
+          paymentId,
+
+        outletId,
+      });
 
     if (!payment) {
       throw new Error(
@@ -165,26 +227,34 @@ export const markPaymentAsPaid =
     }
 
     // --------------------------------------------------------
-    // Already paid
+    // ALREADY PAID
     // --------------------------------------------------------
 
     if (
-      payment.status === "paid"
+      payment.status ===
+      "paid"
     ) {
       return {
         payment,
-        receipt: null,
-        alreadyPaid: true,
-        newSessionId: null,
+
+        receipt:
+          null,
+
+        alreadyPaid:
+          true,
+
+        newSessionId:
+          null,
       };
     }
 
     // --------------------------------------------------------
-    // Failed payment
+    // FAILED PAYMENT
     // --------------------------------------------------------
 
     if (
-      payment.status === "failed"
+      payment.status ===
+      "failed"
     ) {
       throw new Error(
         "Failed payment cannot be marked as paid"
@@ -192,13 +262,16 @@ export const markPaymentAsPaid =
     }
 
     // --------------------------------------------------------
-    // Associated order
+    // ASSOCIATED ORDER
     // --------------------------------------------------------
 
     const order =
-      await Order.findById(
-        payment.orderId
-      );
+      await Order.findOne({
+        _id:
+          payment.orderId,
+
+        outletId,
+      });
 
     if (!order) {
       throw new Error(
@@ -207,7 +280,8 @@ export const markPaymentAsPaid =
     }
 
     if (
-      order.orderStatus === "cancelled"
+      order.orderStatus ===
+      "cancelled"
     ) {
       throw new Error(
         "Cancelled orders cannot be marked as paid"
@@ -215,10 +289,11 @@ export const markPaymentAsPaid =
     }
 
     // --------------------------------------------------------
-    // Mark payment paid
+    // MARK PAYMENT PAID
     // --------------------------------------------------------
 
-    payment.status = "paid";
+    payment.status =
+      "paid";
 
     payment.transactionId =
       transactionId;
@@ -229,7 +304,7 @@ export const markPaymentAsPaid =
     await payment.save();
 
     // --------------------------------------------------------
-    // Update order
+    // UPDATE ORDER
     // --------------------------------------------------------
 
     order.paymentMethod =
@@ -244,13 +319,15 @@ export const markPaymentAsPaid =
     await order.save();
 
     // --------------------------------------------------------
-    // Complete current agent session
+    // FIND AGENT SESSION
     // --------------------------------------------------------
 
     const session =
       await AgentSession.findOne({
         orderId:
           order.orderId,
+
+        outletId,
       });
 
     if (!session) {
@@ -259,8 +336,9 @@ export const markPaymentAsPaid =
       );
     }
 
-    const outletId =
-      session.outletId.toString();
+    // --------------------------------------------------------
+    // COMPLETE CURRENT SESSION
+    // --------------------------------------------------------
 
     session.status =
       "completed";
@@ -268,14 +346,16 @@ export const markPaymentAsPaid =
     await session.save();
 
     // --------------------------------------------------------
-    // Generate receipt
+    // GENERATE RECEIPT
     // --------------------------------------------------------
 
     const receipt =
-      generateReceipt(order);
+      generateReceipt(
+        order
+      );
 
     // --------------------------------------------------------
-    // Create next customer session
+    // CREATE NEXT SESSION IN SAME OUTLET
     // --------------------------------------------------------
 
     const nextSession =
@@ -284,7 +364,7 @@ export const markPaymentAsPaid =
       );
 
     // --------------------------------------------------------
-    // Audit log
+    // AUDIT LOG
     // --------------------------------------------------------
 
     await createAuditLog({
@@ -308,10 +388,13 @@ export const markPaymentAsPaid =
           payment.amount,
 
         transactionId:
-          transactionId ?? null,
+          transactionId ??
+          null,
 
         newSessionId:
           nextSession.sessionId,
+
+        outletId,
       },
     });
 
@@ -320,7 +403,8 @@ export const markPaymentAsPaid =
 
       receipt,
 
-      alreadyPaid: false,
+      alreadyPaid:
+        false,
 
       newSessionId:
         nextSession.sessionId,
@@ -334,7 +418,8 @@ export const markPaymentAsPaid =
 
 export const markPaymentAsFailed =
   async (
-    paymentId: string
+    paymentId: string,
+    outletId: string
   ) => {
 
     if (
@@ -347,10 +432,22 @@ export const markPaymentAsFailed =
       );
     }
 
-    const payment =
-      await Payment.findById(
-        paymentId
+    if (
+      !outletId ||
+      !outletId.trim()
+    ) {
+      throw new Error(
+        "Outlet is required"
       );
+    }
+
+    const payment =
+      await Payment.findOne({
+        _id:
+          paymentId,
+
+        outletId,
+      });
 
     if (!payment) {
       throw new Error(
@@ -359,7 +456,8 @@ export const markPaymentAsFailed =
     }
 
     if (
-      payment.status === "paid"
+      payment.status ===
+      "paid"
     ) {
       throw new Error(
         "Paid payment cannot be marked as failed"
@@ -372,9 +470,12 @@ export const markPaymentAsFailed =
     await payment.save();
 
     const order =
-      await Order.findById(
-        payment.orderId
-      );
+      await Order.findOne({
+        _id:
+          payment.orderId,
+
+        outletId,
+      });
 
     if (order) {
 
@@ -402,6 +503,8 @@ export const markPaymentAsFailed =
 
           amount:
             payment.amount,
+
+          outletId,
         },
       });
     }
@@ -416,13 +519,52 @@ export const markPaymentAsFailed =
 
 export const getPaymentByOrder =
   async (
-    orderReference: string
+    orderReference: string,
+    outletId: string
   ) => {
+
+    if (
+      !outletId ||
+      !outletId.trim()
+    ) {
+      throw new Error(
+        "Outlet is required"
+      );
+    }
 
     return await Payment.findOne({
       orderReference,
+
+      outletId,
     }).sort({
       createdAt: -1,
     });
   };
-  
+
+  // ============================================================
+// GET PAYMENTS
+//
+// OWNER:
+//   outletId omitted -> all outlets
+//
+// MANAGER:
+//   controller always passes assigned outletId
+// ============================================================
+
+export const getAllPayments = async (
+  outletId?: string
+) => {
+  const filter: {
+    outletId?: string;
+  } = {};
+
+  if (outletId) {
+    filter.outletId = outletId;
+  }
+
+  return await Payment.find(
+    filter
+  ).sort({
+    createdAt: -1,
+  });
+};

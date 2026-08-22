@@ -151,6 +151,11 @@ async (
         role:
           admin.role,
 
+        outletId:
+          admin.outletId
+            ? admin.outletId.toString()
+            : null,
+
         active:
           admin.active,
 
@@ -263,6 +268,7 @@ async (
       email,
       password,
       role,
+      outletId,
     } = req.body;
 
 
@@ -297,6 +303,35 @@ async (
       return;
     }
 
+    if (
+      role === "manager" &&
+      (
+        typeof outletId !== "string" ||
+        !outletId.trim()
+      )
+    ) {
+      res.status(400).json({
+        success: false,
+        message:
+          "outletId is required for manager",
+      });
+
+      return;
+    }
+
+    if (
+      role === "owner" &&
+      outletId
+    ) {
+      res.status(400).json({
+        success: false,
+        message:
+          "outletId must not be provided for owner",
+      });
+
+      return;
+    }
+
 
     const admin =
       await createAdminUser({
@@ -307,6 +342,11 @@ async (
 
         role:
           role as AdminRole,
+
+        outletId:
+          typeof outletId === "string"
+            ? outletId.trim()
+            : null,
 
       });
 
@@ -513,6 +553,7 @@ async (
 
     const {
       role,
+      outletId,
     } = req.body;
 
 
@@ -534,11 +575,43 @@ async (
 
     }
 
+    if (
+      role === "manager" &&
+      (
+        typeof outletId !== "string" ||
+        !outletId.trim()
+      )
+    ) {
+      res.status(400).json({
+        success: false,
+        message:
+          "outletId is required for manager",
+      });
+
+      return;
+    }
+
+    if (
+      role === "owner" &&
+      outletId
+    ) {
+      res.status(400).json({
+        success: false,
+        message:
+          "outletId must not be provided for owner",
+      });
+
+      return;
+    }
+
 
     const admin =
       await updateAdminRole(
         id,
-        role as AdminRole
+        role as AdminRole,
+        typeof outletId === "string"
+          ? outletId.trim()
+          : null
       );
 
 
@@ -559,6 +632,11 @@ async (
 
         role:
           admin.role,
+
+        outletId:
+          admin.outletId
+            ? admin.outletId.toString()
+            : null,
 
         active:
           admin.active,
@@ -595,88 +673,155 @@ async (
 
 // ============================================================
 // SALES REPORT
-// OWNER ONLY
+//
+// OWNER:
+//   no outletId -> all outlets
+//   outletId -> selected outlet
+//
+// MANAGER:
+//   assigned outlet only
 // ============================================================
 
 export const getSalesReportController =
-async (
-  req: Request,
-  res: Response
-): Promise<void> => {
+  async (
+    req: AuthenticatedAdminRequest,
+    res: Response
+  ): Promise<void> => {
 
-  try {
+    try {
 
-    const period =
-      typeof req.query.period === "string"
-        ? req.query.period
-        : "today";
+      const period =
+        typeof req.query.period ===
+        "string"
+          ? req.query.period
+          : "today";
 
+      const allowed:
+        SalesPeriod[] = [
+          "today",
+          "7days",
+          "30days",
+          "all",
+        ];
 
-    const allowed:
-      SalesPeriod[] = [
-        "today",
-        "7days",
-        "30days",
-        "all",
-      ];
+      if (
+        !allowed.includes(
+          period as SalesPeriod
+        )
+      ) {
+        res.status(400).json({
+          success: false,
+          message:
+            "Invalid sales period",
+        });
 
+        return;
+      }
 
-    if (
-      !allowed.includes(
-        period as SalesPeriod
-      )
-    ) {
+      const requestedOutletId =
+        typeof req.query.outletId ===
+        "string"
+          ? req.query.outletId.trim()
+          : null;
 
-      res.status(400).json({
+      // --------------------------------------------------------
+      // MANAGER
+      // --------------------------------------------------------
 
+      if (
+        req.admin?.role ===
+        "manager"
+      ) {
+
+        const managerOutletId =
+          req.admin.outletId;
+
+        if (!managerOutletId) {
+          res.status(403).json({
+            success: false,
+            message:
+              "Manager is not assigned to an outlet",
+          });
+
+          return;
+        }
+
+        if (
+          requestedOutletId &&
+          requestedOutletId !==
+            managerOutletId
+        ) {
+          res.status(403).json({
+            success: false,
+            message:
+              "Manager cannot access another outlet",
+          });
+
+          return;
+        }
+
+        const report =
+          await getSalesReport(
+            period as SalesPeriod,
+            managerOutletId
+          );
+
+        res.status(200).json({
+          success: true,
+          data:
+            report,
+        });
+
+        return;
+      }
+
+      // --------------------------------------------------------
+      // OWNER
+      // --------------------------------------------------------
+
+      if (
+        req.admin?.role ===
+        "owner"
+      ) {
+
+        const report =
+          await getSalesReport(
+            period as SalesPeriod,
+            requestedOutletId ??
+              null
+          );
+
+        res.status(200).json({
+          success: true,
+          data:
+            report,
+        });
+
+        return;
+      }
+
+      res.status(403).json({
         success: false,
-
         message:
-          "Invalid sales period",
-
+          "Insufficient permissions",
       });
 
-      return;
+    } catch (error) {
 
-    }
-
-
-    const report =
-      await getSalesReport(
-        period as SalesPeriod
+      console.error(
+        "Sales report error:",
+        error
       );
 
-
-    res.status(200).json({
-
-      success: true,
-
-      data:
-        report,
-
-    });
-
-
-  } catch (error) {
-
-    console.error(
-      "Sales report error:",
-      error
-    );
-
-
-    res.status(500).json({
-
-      success: false,
-
-      message:
-        "Failed to load sales report",
-
-    });
-
-  }
-
-};
+      res.status(500).json({
+        success: false,
+        message:
+          error instanceof Error
+            ? error.message
+            : "Failed to load sales report",
+      });
+    }
+  };
 
 // ============================================================
 // CHANGE ADMIN PASSWORD

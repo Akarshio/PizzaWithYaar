@@ -1,4 +1,7 @@
-import { Request, Response } from "express";
+import {
+  Request,
+  Response,
+} from "express";
 
 import type {
   AuthenticatedCounterRequest,
@@ -31,13 +34,15 @@ export const testAgentController =
     req: AuthenticatedCounterRequest,
     res: Response
   ): Promise<void> => {
-
     try {
-
       const {
         sessionId,
         message,
-      } = req.body;
+      } = req.body ?? {};
+
+      // --------------------------------------------------------
+      // VALIDATE SESSION ID
+      // --------------------------------------------------------
 
       if (
         typeof sessionId !== "string" ||
@@ -52,6 +57,10 @@ export const testAgentController =
         return;
       }
 
+      // --------------------------------------------------------
+      // VALIDATE MESSAGE
+      // --------------------------------------------------------
+
       if (
         typeof message !== "string" ||
         !message.trim()
@@ -65,23 +74,54 @@ export const testAgentController =
         return;
       }
 
+      // --------------------------------------------------------
+      // GET AGENT SESSION
+      // --------------------------------------------------------
+
+      const session =
+        await getSessionById(
+          sessionId.trim()
+        );
+
+      // --------------------------------------------------------
+      // VERIFY SESSION BELONGS TO
+      // AUTHENTICATED COUNTER OUTLET
+      // --------------------------------------------------------
+
       const outletId =
         req.counter?.outletId;
 
-      if (!outletId) {
+      if (
+        !outletId ||
+        session.outletId.toString() !==
+          outletId
+      ) {
         res.status(403).json({
           success: false,
-          message: "Outlet not assigned to counter",
+          message:
+            "Session does not belong to the authenticated outlet",
         });
+
         return;
       }
 
+      // --------------------------------------------------------
+      // GENERATE AGENT RESPONSE
+      //
+      // Outlet identity is already stored in AgentSession.
+      // We do NOT accept outletId from the client body.
+      // --------------------------------------------------------
+
       const result =
         await generateAgentResponse(
-          sessionId,
+          sessionId.trim(),
           message.trim(),
           outletId
         );
+
+      // --------------------------------------------------------
+      // RESPONSE
+      // --------------------------------------------------------
 
       res.status(200).json({
         success: true,
@@ -97,9 +137,7 @@ export const testAgentController =
           result.receipt ??
           null,
       });
-
     } catch (error) {
-
       console.error(
         "Gemini error:",
         error
@@ -123,17 +161,20 @@ export const testAgentController =
 
 export const getCurrentPaymentController =
   async (
-    req: AuthenticatedCounterRequest & Request<{
-      sessionId: string;
-    }>,
+    req: AuthenticatedCounterRequest &
+      Request<{
+        sessionId: string;
+      }>,
     res: Response
   ): Promise<void> => {
-
     try {
-
       const {
         sessionId,
       } = req.params;
+
+      // --------------------------------------------------------
+      // VALIDATE SESSION ID
+      // --------------------------------------------------------
 
       if (
         typeof sessionId !== "string" ||
@@ -148,22 +189,39 @@ export const getCurrentPaymentController =
         return;
       }
 
+      // --------------------------------------------------------
+      // LOAD AGENT SESSION
+      // --------------------------------------------------------
+
       const session =
         await getSessionById(
-          sessionId
+          sessionId.trim()
         );
 
+      // --------------------------------------------------------
+      // VERIFY OUTLET OWNERSHIP
+      // --------------------------------------------------------
+
+      const outletId =
+        req.counter?.outletId;
+
       if (
-        !req.counter?.outletId ||
+        !outletId ||
         session.outletId.toString() !==
-          req.counter.outletId
+          outletId
       ) {
         res.status(403).json({
           success: false,
-          message: "Session does not belong to the authenticated outlet",
+          message:
+            "Session does not belong to the authenticated outlet",
         });
+
         return;
       }
+
+      // --------------------------------------------------------
+      // ORDER REQUIRED
+      // --------------------------------------------------------
 
       if (!session.orderId) {
         res.status(404).json({
@@ -175,9 +233,15 @@ export const getCurrentPaymentController =
         return;
       }
 
+      // --------------------------------------------------------
+      // FIND PAYMENT
+      // --------------------------------------------------------
+
       const payment =
         await getPaymentByOrder(
-          session.orderId
+          session.orderId,
+          outletId
+
         );
 
       if (!payment) {
@@ -189,6 +253,10 @@ export const getCurrentPaymentController =
 
         return;
       }
+
+      // --------------------------------------------------------
+      // GENERATE UPI QR
+      // --------------------------------------------------------
 
       let qr = null;
 
@@ -205,6 +273,10 @@ export const getCurrentPaymentController =
               session.orderId,
           });
       }
+
+      // --------------------------------------------------------
+      // RESPONSE
+      // --------------------------------------------------------
 
       res.status(200).json({
         success: true,
@@ -233,9 +305,7 @@ export const getCurrentPaymentController =
           qr,
         },
       });
-
     } catch (error) {
-
       console.error(
         "Payment status error:",
         error
@@ -262,32 +332,50 @@ export const createAgentSessionController =
     req: AuthenticatedCounterRequest,
     res: Response
   ): Promise<void> => {
-
     try {
+      // --------------------------------------------------------
+      // OUTLET COMES ONLY FROM AUTHENTICATED COUNTER USER
+      // --------------------------------------------------------
 
       const outletId =
         req.counter?.outletId;
 
-      if (!outletId) {
+      if (
+        !outletId ||
+        !outletId.trim()
+      ) {
         res.status(403).json({
           success: false,
-          message: "Outlet not assigned to counter",
+          message:
+            "Outlet not assigned to counter",
         });
+
         return;
       }
 
+      // --------------------------------------------------------
+      // CREATE SESSION WITH OUTLET
+      // --------------------------------------------------------
+
       const session =
-        await createSession(outletId);
+        await createSession(
+          outletId
+        );
+
+      // --------------------------------------------------------
+      // RESPONSE
+      // --------------------------------------------------------
 
       res.status(201).json({
         success: true,
 
         sessionId:
           session.sessionId,
+
+        outletId:
+          session.outletId.toString(),
       });
-
     } catch (error) {
-
       console.error(
         "Create agent session error:",
         error

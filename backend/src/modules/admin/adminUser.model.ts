@@ -28,6 +28,10 @@ export interface IAdminUser
 
   role: AdminRole;
 
+  // Owner: null
+  // Manager: assigned outlet is required.
+  outletId?: mongoose.Types.ObjectId | null;
+
   active: boolean;
 
   createdAt: Date;
@@ -70,6 +74,16 @@ const adminUserSchema =
           "manager",
         ],
         required: true,
+      },
+
+      outletId: {
+        type: Schema.Types.ObjectId,
+        ref: "Outlet",
+        index: true,
+        default: null,
+        required: function (this: IAdminUser) {
+          return this.role === "manager";
+        },
       },
 
       active: {

@@ -12,6 +12,7 @@ import agentRoutes from "./agent/agent.routes.js";
 import adminRoutes from "./modules/admin/admin.routes.js";
 import counterRoutes from "./modules/counter/counter.routes.js";
 import cookieParser from "cookie-parser";
+import outletRoutes from "./modules/outlets/outlet.routes.js";
 
 const app = express();
 
@@ -137,6 +138,20 @@ app.get(
       });
     }
   }
+);
+
+// ============================================================
+// OUTLETS
+// OWNER ONLY
+// ============================================================
+
+app.use(
+  "/api/admin/outlets",
+  outletRoutes
+);
+app.use(
+  "/api/admin/outlets",
+  outletRoutes
 );
 
 export default app;

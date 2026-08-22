@@ -38,6 +38,8 @@ export interface AuthenticatedAdminRequest
 
     email: string;
 
+    outletId?: string | null;
+
   };
 
 }
@@ -222,6 +224,11 @@ export const requireAdminAuth =
 
         email:
           admin.email,
+
+        outletId:
+          admin.outletId
+            ? admin.outletId.toString()
+            : null,
 
       };
 
