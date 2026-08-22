@@ -78,6 +78,13 @@ const navigation = [
   },
 
   {
+    label: "Outlets",
+    href: "/admin/outlets",
+
+    ownerOnly: true,
+  },
+
+  {
     label: "Users",
     href: "/admin/users",
 

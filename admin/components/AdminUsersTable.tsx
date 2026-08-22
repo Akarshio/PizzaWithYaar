@@ -7,257 +7,163 @@ import {
 
 import {
   getAdminUsers,
+  getOutlets,
   updateAdminRole,
   updateAdminStatus,
   type AdminUser,
+  type Outlet,
 } from "@/lib/api";
 
 import AdminUserForm from "./AdminUserForm";
 
+const formatDate = (value: string): string => {
+  const date = new Date(value);
 
-const formatDate = (
-  value: string
-): string => {
-
-  const date =
-    new Date(value);
-
-  if (
-    Number.isNaN(
-      date.getTime()
-    )
-  ) {
+  if (Number.isNaN(date.getTime())) {
     return "—";
   }
 
-  return date.toLocaleString(
-    "en-IN",
-    {
-      dateStyle: "medium",
-      timeStyle: "short",
-    }
-  );
+  return date.toLocaleString("en-IN", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
 };
 
-
 export default function AdminUsersTable() {
+  const [users, setUsers] = useState<AdminUser[]>([]);
+  const [outlets, setOutlets] = useState<Outlet[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [showForm, setShowForm] = useState(false);
+  const [statusSaving, setStatusSaving] = useState<string | null>(null);
+  const [roleSaving, setRoleSaving] = useState<string | null>(null);
 
-  const [
-    users,
-    setUsers,
-  ] = useState<AdminUser[]>([]);
+  const loadData = async () => {
+    try {
+      setLoading(true);
+      setError(null);
 
-  const [
-    loading,
-    setLoading,
-  ] = useState(true);
+      const [usersData, outletsData] = await Promise.all([
+        getAdminUsers(),
+        getOutlets(),
+      ]);
 
-  const [
-    error,
-    setError,
-  ] = useState<
-    string | null
-  >(null);
-
-  const [
-    showForm,
-    setShowForm,
-  ] = useState(false);
-
-  const [
-    statusSaving,
-    setStatusSaving,
-  ] = useState<
-    string | null
-  >(null);
-
-  const [
-    roleSaving,
-    setRoleSaving,
-  ] = useState<
-    string | null
-  >(null);
-
-
-  const loadUsers =
-    async (): Promise<void> => {
-
-      try {
-
-        setLoading(true);
-        setError(null);
-
-        const data =
-          await getAdminUsers();
-
-        setUsers(data);
-
-      } catch (error) {
-
-        console.error(
-          "Admin users load error:",
-          error
-        );
-
-        setError(
-          error instanceof Error
-            ? error.message
-            : "Failed to load admin users"
-        );
-
-      } finally {
-
-        setLoading(false);
-      }
-    };
-
+      setUsers(usersData);
+      setOutlets(outletsData);
+    } catch (error) {
+      console.error("Admin users load error:", error);
+      setError(
+        error instanceof Error
+          ? error.message
+          : "Failed to load staff"
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    void loadUsers();
+    void loadData();
   }, []);
 
+  const handleCreated = (user: AdminUser) => {
+    setUsers((current) => [user, ...current]);
+    setShowForm(false);
+  };
 
-  const handleCreated =
-    (
-      user: AdminUser
-    ) => {
+  const handleStatus = async (user: AdminUser) => {
+    try {
+      setStatusSaving(user._id);
+      setError(null);
 
-      setUsers(
-        (current) => [
-          user,
-          ...current,
-        ]
+      const updated = await updateAdminStatus(
+        user._id,
+        !user.active
       );
 
-      setShowForm(false);
-    };
+      setUsers((current) =>
+        current.map((item) =>
+          item._id === updated._id ? updated : item
+        )
+      );
+    } catch (error) {
+      console.error("Admin status error:", error);
+      setError(
+        error instanceof Error
+          ? error.message
+          : "Failed to update status"
+      );
+    } finally {
+      setStatusSaving(null);
+    }
+  };
 
+  const handleRole = async (
+    user: AdminUser,
+    role: "owner" | "manager",
+    nextOutletId?: string
+  ) => {
+    if (
+      role === user.role &&
+      (role !== "manager" ||
+        (nextOutletId ?? null) === (user.outletId ?? null))
+    ) {
+      return;
+    }
 
-  const handleStatus =
-    async (
-      user: AdminUser
-    ) => {
+    if (
+      role === "manager" &&
+      !nextOutletId
+    ) {
+      setError("Select an outlet for the manager.");
+      return;
+    }
 
-      try {
+    const confirmed = window.confirm(
+      role === "manager"
+        ? `Assign ${user.name} to the selected outlet?`
+        : `Change ${user.name}'s role to ${role}?`
+    );
 
-        setStatusSaving(
-          user._id
-        );
+    if (!confirmed) {
+      return;
+    }
 
-        const updated =
-          await updateAdminStatus(
-            user._id,
-            !user.active
-          );
+    try {
+      setRoleSaving(user._id);
+      setError(null);
 
-        setUsers(
-          (current) =>
-            current.map(
-              (item) =>
-                item._id ===
-                updated._id
-                  ? updated
-                  : item
-            )
-        );
+      const updated = await updateAdminRole(
+        user._id,
+        role === "manager"
+          ? {
+              role,
+              outletId: nextOutletId!,
+            }
+          : {
+              role,
+              outletId: null,
+            }
+      );
 
-      } catch (error) {
-
-        console.error(
-          "Admin status error:",
-          error
-        );
-
-        setError(
-          error instanceof Error
-            ? error.message
-            : "Failed to update status"
-        );
-
-      } finally {
-
-        setStatusSaving(
-          null
-        );
-      }
-    };
-
-
-  const handleRoleChange =
-    async (
-      user: AdminUser,
-      role:
-        | "owner"
-        | "manager"
-    ) => {
-
-      if (
-        user.role === role
-      ) {
-        return;
-      }
-
-
-      const confirmed =
-        window.confirm(
-          `Change ${user.name}'s role to ${role}?`
-        );
-
-
-      if (!confirmed) {
-        return;
-      }
-
-
-      try {
-
-        setRoleSaving(
-          user._id
-        );
-
-
-        const updated =
-          await updateAdminRole(
-            user._id,
-            role
-          );
-
-
-        setUsers(
-          (current) =>
-            current.map(
-              (item) =>
-                item._id ===
-                updated._id
-                  ? updated
-                  : item
-            )
-        );
-
-      } catch (error) {
-
-        console.error(
-          "Admin role update error:",
-          error
-        );
-
-        setError(
-          error instanceof Error
-            ? error.message
-            : "Failed to update role"
-        );
-
-      } finally {
-
-        setRoleSaving(
-          null
-        );
-      }
-    };
-
+      setUsers((current) =>
+        current.map((item) =>
+          item._id === updated._id ? updated : item
+        )
+      );
+    } catch (error) {
+      console.error("Admin role update error:", error);
+      setError(
+        error instanceof Error
+          ? error.message
+          : "Failed to update role"
+      );
+    } finally {
+      setRoleSaving(null);
+    }
+  };
 
   if (loading) {
-
     return (
       <div className="rounded-2xl border border-zinc-200 bg-white p-8 text-center text-zinc-500">
         Loading staff...
@@ -265,307 +171,168 @@ export default function AdminUsersTable() {
     );
   }
 
-
-  if (
-    error &&
-    users.length === 0
-  ) {
-
-    return (
-      <div className="rounded-2xl border border-red-200 bg-red-50 p-6">
-
-        <p className="font-semibold text-red-700">
-          Failed to load staff
-        </p>
-
-        <p className="mt-1 text-sm text-red-600">
-          {error}
-        </p>
-
+  return (
+    <div className="space-y-5">
+      <div className="flex justify-end">
         <button
           type="button"
           onClick={() => {
-            void loadUsers();
+            setShowForm(true);
+            setError(null);
           }}
-          className="mt-4 rounded-xl bg-red-600 px-4 py-2 text-sm font-semibold text-white"
+          className="rounded-xl bg-pink-600 px-5 py-3 text-sm font-semibold text-white hover:bg-pink-700"
         >
-          Retry
+          + Add Manager
         </button>
-
       </div>
-    );
-  }
 
-
-  return (
-    <>
-      <div className="space-y-5">
-
-        {/* HEADER */}
-
-        <div className="flex flex-col gap-4 rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm md:flex-row md:items-center md:justify-between">
-
-          <div>
-
-            <h2 className="text-lg font-bold text-zinc-900">
-              Admin & Staff
-            </h2>
-
-            <p className="mt-1 text-sm text-zinc-500">
-              Manage owner and manager accounts.
-            </p>
-
-          </div>
-
-
-          <div className="flex gap-2">
-
-            <button
-              type="button"
-              onClick={() => {
-                void loadUsers();
-              }}
-              className="rounded-xl border border-zinc-300 px-4 py-2.5 text-sm font-semibold text-zinc-700 hover:bg-zinc-50"
-            >
-              Refresh
-            </button>
-
-
-            <button
-              type="button"
-              onClick={() => {
-                setError(null);
-                setShowForm(true);
-              }}
-              className="rounded-xl bg-pink-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-pink-700"
-            >
-              + Add Manager
-            </button>
-
-          </div>
-
+      {error && (
+        <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+          {error}
         </div>
+      )}
 
+      <div className="overflow-x-auto rounded-2xl border border-zinc-200 bg-white shadow-sm">
+        <table className="w-full min-w-[1000px] text-left">
+          <thead className="bg-zinc-50">
+            <tr>
+              <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                Name
+              </th>
+              <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                Email
+              </th>
+              <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                Role
+              </th>
+              <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                Outlet
+              </th>
+              <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                Status
+              </th>
+              <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                Created
+              </th>
+              <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                Actions
+              </th>
+            </tr>
+          </thead>
 
-        {/* ERROR */}
+          <tbody className="divide-y divide-zinc-100">
+            {users.map((user) => {
+              const outlet = outlets.find(
+                (item) => item._id === user.outletId
+              );
 
-        {error && (
-          <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            {error}
-          </div>
-        )}
+              return (
+                <tr key={user._id}>
+                  <td className="px-6 py-5">
+                    <p className="font-semibold text-zinc-900">
+                      {user.name}
+                    </p>
+                  </td>
 
+                  <td className="px-6 py-5 text-sm text-zinc-600">
+                    {user.email}
+                  </td>
 
-        {/* TABLE */}
+                  <td className="px-6 py-5">
+                    <span className="rounded-full bg-zinc-100 px-3 py-1 text-xs font-semibold capitalize text-zinc-700">
+                      {user.role}
+                    </span>
+                  </td>
 
-        <div className="overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm">
-
-          {users.length === 0 ? (
-
-            <div className="p-10 text-center text-zinc-500">
-              No admin users found.
-            </div>
-
-          ) : (
-
-            <div className="overflow-x-auto">
-
-              <table className="w-full min-w-[950px] text-left">
-
-                <thead className="bg-zinc-50">
-
-                  <tr>
-
-                    <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
-                      Name
-                    </th>
-
-                    <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
-                      Email
-                    </th>
-
-                    <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
-                      Role
-                    </th>
-
-                    <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
-                      Status
-                    </th>
-
-                    <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
-                      Created
-                    </th>
-
-                    <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
-                      Actions
-                    </th>
-
-                  </tr>
-
-                </thead>
-
-
-                <tbody className="divide-y divide-zinc-100">
-
-                  {users.map(
-                    (user) => (
-
-                      <tr
-                        key={
-                          user._id
-                        }
-                        className="hover:bg-zinc-50"
+                  <td className="px-6 py-5">
+                    {user.role === "manager" ? (
+                      <select
+                        value={user.outletId ?? ""}
+                        disabled={roleSaving === user._id}
+                        onChange={(event) => {
+                          void handleRole(
+                            user,
+                            "manager",
+                            event.target.value
+                          );
+                        }}
+                        className="rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm outline-none focus:border-pink-500"
                       >
+                        <option value="">
+                          Select outlet
+                        </option>
 
-                        <td className="px-6 py-5">
-
-                          <p className="font-semibold text-zinc-900">
-                            {
-                              user.name
-                            }
-                          </p>
-
-                        </td>
-
-
-                        <td className="px-6 py-5 text-sm text-zinc-600">
-                          {
-                            user.email
-                          }
-                        </td>
-
-
-                        <td className="px-6 py-5">
-
-                          <select
-                            value={
-                              user.role
-                            }
-                            disabled={
-                              roleSaving ===
-                              user._id
-                            }
-                            onChange={(event) => {
-                              void handleRoleChange(
-                                user,
-                                event.target
-                                  .value as
-                                  | "owner"
-                                  | "manager"
-                              );
-                            }}
-                            className="rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm font-semibold capitalize outline-none focus:border-pink-500 disabled:opacity-50"
-                          >
-
-                            <option value="owner">
-                              Owner
+                        {outlets
+                          .filter((item) => item.active)
+                          .map((item) => (
+                            <option
+                              key={item._id}
+                              value={item._id}
+                            >
+                              {item.name}
                             </option>
+                          ))}
+                      </select>
+                    ) : (
+                      <span className="text-sm text-zinc-400">
+                        All outlets
+                      </span>
+                    )}
 
-                            <option value="manager">
-                              Manager
-                            </option>
+                    {user.role === "manager" &&
+                      outlet &&
+                      outlet.active === false && (
+                        <p className="mt-1 text-xs text-red-600">
+                          Assigned outlet is inactive
+                        </p>
+                      )}
+                  </td>
 
-                          </select>
+                  <td className="px-6 py-5">
+                    <span
+                      className={
+                        user.active
+                          ? "rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-700"
+                          : "rounded-full bg-red-100 px-3 py-1 text-xs font-semibold text-red-700"
+                      }
+                    >
+                      {user.active ? "Active" : "Inactive"}
+                    </span>
+                  </td>
 
-                        </td>
+                  <td className="whitespace-nowrap px-6 py-5 text-sm text-zinc-500">
+                    {formatDate(user.createdAt)}
+                  </td>
 
-
-                        <td className="px-6 py-5">
-
-                          {user.active ? (
-
-                            <span className="inline-flex rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-700">
-                              Active
-                            </span>
-
-                          ) : (
-
-                            <span className="inline-flex rounded-full bg-red-100 px-3 py-1 text-xs font-semibold text-red-700">
-                              Inactive
-                            </span>
-
-                          )}
-
-                        </td>
-
-
-                        <td className="whitespace-nowrap px-6 py-5 text-sm text-zinc-500">
-                          {
-                            formatDate(
-                              user.createdAt
-                            )
-                          }
-                        </td>
-
-
-                        <td className="px-6 py-5">
-
-                          <button
-                            type="button"
-                            disabled={
-                              statusSaving ===
-                              user._id
-                            }
-                            onClick={() => {
-                              void handleStatus(
-                                user
-                              );
-                            }}
-                            className={[
-                              "rounded-xl px-4 py-2 text-sm font-semibold transition",
-                              user.active
-                                ? "border border-red-200 text-red-600 hover:bg-red-50"
-                                : "bg-emerald-600 text-white hover:bg-emerald-700",
-                              statusSaving ===
-                              user._id
-                                ? "cursor-not-allowed opacity-50"
-                                : "",
-                            ].join(" ")}
-                          >
-                            {statusSaving ===
-                            user._id
-                              ? "Saving..."
-                              : user.active
-                                ? "Deactivate"
-                                : "Activate"}
-                          </button>
-
-                        </td>
-
-                      </tr>
-
-                    )
-                  )}
-
-                </tbody>
-
-              </table>
-
-            </div>
-
-          )}
-
-        </div>
-
+                  <td className="px-6 py-5">
+                    <button
+                      type="button"
+                      disabled={statusSaving === user._id}
+                      onClick={() => {
+                        void handleStatus(user);
+                      }}
+                      className="rounded-xl border border-zinc-300 px-3 py-2 text-sm font-semibold text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
+                    >
+                      {statusSaving === user._id
+                        ? "Saving..."
+                        : user.active
+                          ? "Deactivate"
+                          : "Activate"}
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
       </div>
-
-
-      {/* FORM */}
 
       {showForm && (
-
         <AdminUserForm
-          onSaved={
-            handleCreated
-          }
-          onCancel={() => {
-            setShowForm(
-              false
-            );
-          }}
+          onSaved={handleCreated}
+          onCancel={() => setShowForm(false)}
         />
-
       )}
-    </>
+    </div>
   );
 }

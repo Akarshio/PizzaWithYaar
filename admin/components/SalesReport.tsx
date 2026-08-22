@@ -11,6 +11,8 @@ import {
   type SalesReport as SalesReportData,
 } from "@/lib/api";
 
+import { useAdminOutlet } from "./AdminOutletProvider";
+
 const formatCurrency = (
   value: number
 ): string => {
@@ -45,6 +47,7 @@ const formatDate = (
 };
 
 export default function SalesReport() {
+  const { outletId, loading: outletLoading } = useAdminOutlet();
   const [
     report,
     setReport,
@@ -79,7 +82,8 @@ export default function SalesReport() {
 
         const data =
           await getSalesReport(
-            filter
+            filter,
+            outletId
           );
 
         setReport(data);
@@ -100,10 +104,11 @@ export default function SalesReport() {
     };
 
   useEffect(() => {
+    if (outletLoading) return;
     void loadSales();
-  }, [filter]);
+  }, [filter, outletId, outletLoading]);
 
-  if (loading) {
+  if (outletLoading || loading) {
     return (
       <div className="rounded-2xl border border-zinc-200 bg-white p-8 text-center text-zinc-500">
         Loading sales...

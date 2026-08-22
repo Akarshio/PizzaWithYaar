@@ -14,6 +14,8 @@ import {
   type OrderStatus,
 } from "@/lib/api";
 
+import { useAdminOutlet } from "./AdminOutletProvider";
+
 type FilterType =
   | "all"
   | "pending"
@@ -167,6 +169,7 @@ const getFilterMatch = (
 };
 
 export default function OrdersTable() {
+  const { outletId, loading: outletLoading } = useAdminOutlet();
   const [
     orders,
     setOrders,
@@ -398,7 +401,7 @@ export default function OrdersTable() {
         setError(null);
 
         const data =
-          await getOrders();
+          await getOrders(outletId);
 
         if (knownOrderIdsRef.current.size === 0) {
           knownOrderIdsRef.current = new Set(
@@ -432,7 +435,7 @@ export default function OrdersTable() {
 
     const pollOrders = async () => {
       try {
-        const data = await getOrders();
+        const data = await getOrders(outletId);
 
         if (disposed) {
           return;
@@ -518,7 +521,7 @@ export default function OrdersTable() {
       clearInterval(interval);
       stopNewOrderAlert();
     };
-  }, []);
+  }, [outletId, outletLoading]);
 
   useEffect(() => {
     const unlockAudio = () => {
@@ -572,7 +575,8 @@ export default function OrdersTable() {
         const updatedOrder =
           await updateOrderStatus(
             selectedOrder.orderId,
-            status
+            status,
+            outletId
           );
 
         setSelectedOrder(

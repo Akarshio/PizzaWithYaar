@@ -5,37 +5,325 @@
 export const API_BASE_URL =
   "/api/backend";
 
+
 // ============================================================
-// TAB-BASED ADMIN SESSION
-//
-// Each browser tab has its own sessionStorage.
-// This prevents Owner and Manager logins in different tabs
-// from overwriting each other's session.
+// ADMIN SESSION
 // ============================================================
 
-const ADMIN_SESSION_STORAGE_KEY =
+export const ADMIN_SESSION_STORAGE_KEY =
   "pwy_admin_session";
 
+const getAdminSessionHeaders =
+  (): Record<string, string> => {
+    if (
+      typeof window ===
+      "undefined"
+    ) {
+      return {};
+    }
 
-const getAdminSessionHeaders = (): Record<string, string> => {
-  if (typeof window === "undefined") {
-    return {};
-  }
+    const sessionId =
+      window.sessionStorage.getItem(
+        ADMIN_SESSION_STORAGE_KEY
+      );
 
-  const sessionId =
-    window.sessionStorage.getItem(
+    if (!sessionId) {
+      return {};
+    }
+
+    return {
+      "X-Admin-Session":
+        sessionId,
+    };
+  };
+
+
+export const getAdminSession =
+  (): string | null => {
+    if (
+      typeof window ===
+      "undefined"
+    ) {
+      return null;
+    }
+
+    return window.sessionStorage.getItem(
       ADMIN_SESSION_STORAGE_KEY
     );
+  };
 
-  if (!sessionId) {
-    return {};
+
+export const setAdminSession =
+  (
+    sessionId: string
+  ): void => {
+    if (
+      typeof window ===
+      "undefined"
+    ) {
+      return;
+    }
+
+    window.sessionStorage.setItem(
+      ADMIN_SESSION_STORAGE_KEY,
+      sessionId
+    );
+  };
+
+
+export const clearAdminSession =
+  (): void => {
+    if (
+      typeof window ===
+      "undefined"
+    ) {
+      return;
+    }
+
+    window.sessionStorage.removeItem(
+      ADMIN_SESSION_STORAGE_KEY
+    );
+  };
+
+
+// ============================================================
+// COMMON HELPERS
+// ============================================================
+
+const parseJson = async (
+  response: Response
+) => {
+  const contentType =
+    response.headers.get(
+      "content-type"
+    ) ?? "";
+
+  if (
+    contentType.includes(
+      "application/json"
+    )
+  ) {
+    return await response.json();
   }
 
+  const text =
+    await response.text();
+
   return {
-    "X-Admin-Session": sessionId,
+    success: false,
+    message:
+      text ||
+      `Request failed with status ${response.status}`,
   };
 };
 
+
+const requireSuccess = (
+  result: any,
+  fallbackMessage: string
+) => {
+  if (!result?.success) {
+    throw new Error(
+      result?.message ??
+        fallbackMessage
+    );
+  }
+
+  return result;
+};
+
+
+const buildQuery = (
+  params: Record<
+    string,
+    string |
+      number |
+      undefined |
+      null
+  >
+): string => {
+  const searchParams =
+    new URLSearchParams();
+
+  for (
+    const [key, value] of
+    Object.entries(params)
+  ) {
+    if (
+      value !== undefined &&
+      value !== null &&
+      String(value).trim()
+    ) {
+      searchParams.set(
+        key,
+        String(value)
+      );
+    }
+  }
+
+  const query =
+    searchParams.toString();
+
+  return query
+    ? `?${query}`
+    : "";
+};
+
+
+// ============================================================
+// OUTLET TYPES
+// ============================================================
+
+export interface Outlet {
+  _id: string;
+  code: string;
+  name: string;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateOutletInput {
+  code: string;
+  name: string;
+}
+
+
+// ============================================================
+// OUTLET API
+// OWNER ONLY
+// ============================================================
+
+export const getOutlets =
+  async (): Promise<Outlet[]> => {
+    const response =
+      await fetch(
+        `${API_BASE_URL}/api/admin/outlets`,
+        {
+          method: "GET",
+          headers:
+            getAdminSessionHeaders(),
+          cache: "no-store",
+        }
+      );
+
+    const result =
+      await parseJson(
+        response
+      );
+
+    requireSuccess(
+      result,
+      "Failed to fetch outlets"
+    );
+
+    if (
+      !Array.isArray(
+        result.data
+      )
+    ) {
+      throw new Error(
+        "Invalid outlets response"
+      );
+    }
+
+    return result.data;
+  };
+
+
+export const createOutlet =
+  async (
+    data: CreateOutletInput
+  ): Promise<Outlet> => {
+    const response =
+      await fetch(
+        `${API_BASE_URL}/api/admin/outlets`,
+        {
+          method: "POST",
+
+          headers: {
+            ...getAdminSessionHeaders(),
+            "Content-Type":
+              "application/json",
+          },
+
+          body: JSON.stringify(
+            data
+          ),
+
+          cache: "no-store",
+        }
+      );
+
+    const result =
+      await parseJson(
+        response
+      );
+
+    requireSuccess(
+      result,
+      "Failed to create outlet"
+    );
+
+    if (
+      !result.data
+    ) {
+      throw new Error(
+        "Invalid create outlet response"
+      );
+    }
+
+    return result.data;
+  };
+
+
+export const updateOutletStatus =
+  async (
+    id: string,
+    active: boolean
+  ): Promise<Outlet> => {
+    const response =
+      await fetch(
+        `${API_BASE_URL}/api/admin/outlets/${encodeURIComponent(
+          id
+        )}/status`,
+        {
+          method: "PATCH",
+
+          headers: {
+            ...getAdminSessionHeaders(),
+            "Content-Type":
+              "application/json",
+          },
+
+          body: JSON.stringify({
+            active,
+          }),
+
+          cache: "no-store",
+        }
+      );
+
+    const result =
+      await parseJson(
+        response
+      );
+
+    requireSuccess(
+      result,
+      "Failed to update outlet status"
+    );
+
+    if (
+      !result.data
+    ) {
+      throw new Error(
+        "Invalid outlet status response"
+      );
+    }
+
+    return result.data;
+  };
 
 
 // ============================================================
@@ -62,8 +350,8 @@ export interface OrderItem {
 
 export interface Order {
   _id: string;
-
   orderId: string;
+  outletId?: string;
 
   items: OrderItem[];
 
@@ -72,14 +360,15 @@ export interface Order {
   offer?: {
     offerId: string;
     name: string;
+
     discountType:
       | "flat"
       | "percentage";
+
     discountValue: number;
   } | null;
 
   discount: number;
-
   total: number;
 
   paymentMethod:
@@ -103,17 +392,6 @@ export interface Order {
 }
 
 
-export interface OrdersResponse {
-  success: boolean;
-  count: number;
-  data: Order[];
-}
-
-
-// ============================================================
-// ORDER STATUS
-// ============================================================
-
 export type OrderStatus =
   | "pending"
   | "confirmed"
@@ -122,34 +400,49 @@ export type OrderStatus =
 
 
 // ============================================================
-// GET ALL ORDERS
+// ADMIN ORDERS
+//
+// OWNER:
+//   optional outletId
+//
+// MANAGER:
+//   backend forces assigned outlet
 // ============================================================
 
 export const getOrders =
-  async (): Promise<Order[]> => {
+  async (
+    outletId?: string
+  ): Promise<Order[]> => {
+
+    const query =
+      buildQuery({
+        outletId,
+      });
 
     const response =
       await fetch(
-        `${API_BASE_URL}/api/orders`,
+        `${API_BASE_URL}/api/orders/admin${query}`,
         {
           method: "GET",
-          headers: getAdminSessionHeaders(),
+
+          headers:
+            getAdminSessionHeaders(),
+
           cache: "no-store",
         }
       );
 
     const result =
-      await response.json();
-
-    if (!response.ok) {
-      throw new Error(
-        result?.message ??
-          "Failed to fetch orders"
+      await parseJson(
+        response
       );
-    }
+
+    requireSuccess(
+      result,
+      "Failed to fetch orders"
+    );
 
     if (
-      !result?.success ||
       !Array.isArray(
         result.data
       )
@@ -163,19 +456,16 @@ export const getOrders =
   };
 
 
-// ============================================================
-// UPDATE ORDER STATUS
-// ============================================================
-
 export const updateOrderStatus =
   async (
     orderId: string,
-    status: OrderStatus
+    status: OrderStatus,
+    outletId?: string
   ): Promise<Order> => {
 
     const response =
       await fetch(
-        `${API_BASE_URL}/api/orders/${encodeURIComponent(
+        `${API_BASE_URL}/api/orders/admin/${encodeURIComponent(
           orderId
         )}/status`,
         {
@@ -189,6 +479,11 @@ export const updateOrderStatus =
 
           body: JSON.stringify({
             status,
+            ...(outletId
+              ? {
+                  outletId,
+                }
+              : {}),
           }),
 
           cache: "no-store",
@@ -196,18 +491,17 @@ export const updateOrderStatus =
       );
 
     const result =
-      await response.json();
-
-    if (!response.ok) {
-      throw new Error(
-        result?.message ??
-          "Failed to update order status"
+      await parseJson(
+        response
       );
-    }
+
+    requireSuccess(
+      result,
+      "Failed to update order status"
+    );
 
     if (
-      !result?.success ||
-      !result?.data
+      !result.data
     ) {
       throw new Error(
         "Invalid order status response"
@@ -242,10 +536,10 @@ export interface MenuAddOn {
 export interface MenuItem {
   _id: string;
 
+  outletId?: string;
+
   name: string;
-
   category: string;
-
   description?: string;
 
   variants: MenuVariant[];
@@ -255,40 +549,63 @@ export interface MenuItem {
   active: boolean;
 
   createdAt: string;
-
   updatedAt: string;
 }
 
 
+export interface CreateMenuItemInput {
+  outletId: string;
+
+  name: string;
+  category: string;
+  description?: string;
+
+  variants: MenuVariant[];
+
+  addOns: MenuAddOn[];
+
+  active: boolean;
+}
+
+
 // ============================================================
-// GET ADMIN MENU
+// ADMIN MENU
 // ============================================================
 
 export const getAdminMenu =
-  async (): Promise<MenuItem[]> => {
+  async (
+    outletId?: string
+  ): Promise<MenuItem[]> => {
+
+    const query =
+      buildQuery({
+        outletId,
+      });
 
     const response =
       await fetch(
-        `${API_BASE_URL}/api/menu/admin`,
+        `${API_BASE_URL}/api/menu/admin${query}`,
         {
           method: "GET",
-          headers: getAdminSessionHeaders(),
+
+          headers:
+            getAdminSessionHeaders(),
+
           cache: "no-store",
         }
       );
 
     const result =
-      await response.json();
-
-    if (!response.ok) {
-      throw new Error(
-        result?.message ??
-          "Failed to fetch menu"
+      await parseJson(
+        response
       );
-    }
+
+    requireSuccess(
+      result,
+      "Failed to fetch menu"
+    );
 
     if (
-      !result?.success ||
       !Array.isArray(
         result.data
       )
@@ -304,22 +621,8 @@ export const getAdminMenu =
 
 // ============================================================
 // CREATE MENU ITEM
+// OWNER ONLY
 // ============================================================
-
-export interface CreateMenuItemInput {
-  name: string;
-
-  category: string;
-
-  description?: string;
-
-  variants: MenuVariant[];
-
-  addOns: MenuAddOn[];
-
-  active: boolean;
-}
-
 
 export const createMenuItem =
   async (
@@ -347,18 +650,17 @@ export const createMenuItem =
       );
 
     const result =
-      await response.json();
-
-    if (!response.ok) {
-      throw new Error(
-        result?.message ??
-          "Failed to create menu item"
+      await parseJson(
+        response
       );
-    }
+
+    requireSuccess(
+      result,
+      "Failed to create menu item"
+    );
 
     if (
-      !result?.success ||
-      !result?.data
+      !result.data
     ) {
       throw new Error(
         "Invalid create menu response"
@@ -371,6 +673,7 @@ export const createMenuItem =
 
 // ============================================================
 // UPDATE MENU ITEM
+// OWNER ONLY
 // ============================================================
 
 export const updateMenuItem =
@@ -404,18 +707,17 @@ export const updateMenuItem =
       );
 
     const result =
-      await response.json();
-
-    if (!response.ok) {
-      throw new Error(
-        result?.message ??
-          "Failed to update menu item"
+      await parseJson(
+        response
       );
-    }
+
+    requireSuccess(
+      result,
+      "Failed to update menu item"
+    );
 
     if (
-      !result?.success ||
-      !result?.data
+      !result.data
     ) {
       throw new Error(
         "Invalid update menu response"
@@ -428,12 +730,14 @@ export const updateMenuItem =
 
 // ============================================================
 // TOGGLE MENU ITEM
+// OWNER + MANAGER
 // ============================================================
 
 export const toggleMenuItem =
   async (
     id: string,
-    active: boolean
+    active: boolean,
+    outletId?: string
   ): Promise<MenuItem> => {
 
     const response =
@@ -452,6 +756,12 @@ export const toggleMenuItem =
 
           body: JSON.stringify({
             active,
+
+            ...(outletId
+              ? {
+                  outletId,
+                }
+              : {}),
           }),
 
           cache: "no-store",
@@ -459,18 +769,17 @@ export const toggleMenuItem =
       );
 
     const result =
-      await response.json();
-
-    if (!response.ok) {
-      throw new Error(
-        result?.message ??
-          "Failed to update menu status"
+      await parseJson(
+        response
       );
-    }
+
+    requireSuccess(
+      result,
+      "Failed to update menu status"
+    );
 
     if (
-      !result?.success ||
-      !result?.data
+      !result.data
     ) {
       throw new Error(
         "Invalid menu status response"
@@ -493,6 +802,8 @@ export type DiscountType =
 export interface Offer {
   _id: string;
 
+  outletId?: string;
+
   name: string;
 
   discountType:
@@ -506,18 +817,18 @@ export interface Offer {
   maxDiscount?: number;
 
   startAt: string;
-
   endAt: string;
 
   active: boolean;
 
   createdAt: string;
-
   updatedAt: string;
 }
 
 
 export interface CreateOfferInput {
+  outletId: string;
+
   name: string;
 
   discountType:
@@ -531,40 +842,53 @@ export interface CreateOfferInput {
   maxDiscount?: number;
 
   startAt: string;
-
   endAt: string;
 }
 
 
 // ============================================================
-// GET ALL OFFERS
+// GET OFFERS
+// OWNER:
+//   optional outletId
+//
+// MANAGER:
+//   backend forces assigned outlet
 // ============================================================
 
 export const getOffers =
-  async (): Promise<Offer[]> => {
+  async (
+    outletId?: string
+  ): Promise<Offer[]> => {
+
+    const query =
+      buildQuery({
+        outletId,
+      });
 
     const response =
       await fetch(
-        `${API_BASE_URL}/api/offers`,
+        `${API_BASE_URL}/api/offers${query}`,
         {
           method: "GET",
-          headers: getAdminSessionHeaders(),
+
+          headers:
+            getAdminSessionHeaders(),
+
           cache: "no-store",
         }
       );
 
     const result =
-      await response.json();
-
-    if (!response.ok) {
-      throw new Error(
-        result?.message ??
-          "Failed to fetch offers"
+      await parseJson(
+        response
       );
-    }
+
+    requireSuccess(
+      result,
+      "Failed to fetch offers"
+    );
 
     if (
-      !result?.success ||
       !Array.isArray(
         result.data
       )
@@ -580,6 +904,7 @@ export const getOffers =
 
 // ============================================================
 // CREATE OFFER
+// OWNER ONLY
 // ============================================================
 
 export const createOffer =
@@ -608,18 +933,17 @@ export const createOffer =
       );
 
     const result =
-      await response.json();
-
-    if (!response.ok) {
-      throw new Error(
-        result?.message ??
-          "Failed to create offer"
+      await parseJson(
+        response
       );
-    }
+
+    requireSuccess(
+      result,
+      "Failed to create offer"
+    );
 
     if (
-      !result?.success ||
-      !result?.data
+      !result.data
     ) {
       throw new Error(
         "Invalid create offer response"
@@ -632,12 +956,15 @@ export const createOffer =
 
 // ============================================================
 // UPDATE OFFER
+// OWNER ONLY
 // ============================================================
 
 export const updateOffer =
   async (
     id: string,
-    data: Partial<CreateOfferInput>
+    data: Partial<
+      CreateOfferInput
+    >
   ): Promise<Offer> => {
 
     const response =
@@ -663,18 +990,17 @@ export const updateOffer =
       );
 
     const result =
-      await response.json();
-
-    if (!response.ok) {
-      throw new Error(
-        result?.message ??
-          "Failed to update offer"
+      await parseJson(
+        response
       );
-    }
+
+    requireSuccess(
+      result,
+      "Failed to update offer"
+    );
 
     if (
-      !result?.success ||
-      !result?.data
+      !result.data
     ) {
       throw new Error(
         "Invalid update offer response"
@@ -686,13 +1012,15 @@ export const updateOffer =
 
 
 // ============================================================
-// TOGGLE OFFER STATUS
+// TOGGLE OFFER
+// OWNER ONLY
 // ============================================================
 
 export const toggleOffer =
   async (
     id: string,
-    active: boolean
+    active: boolean,
+    outletId: string
   ): Promise<Offer> => {
 
     const response =
@@ -711,6 +1039,7 @@ export const toggleOffer =
 
           body: JSON.stringify({
             active,
+            outletId,
           }),
 
           cache: "no-store",
@@ -718,18 +1047,17 @@ export const toggleOffer =
       );
 
     const result =
-      await response.json();
-
-    if (!response.ok) {
-      throw new Error(
-        result?.message ??
-          "Failed to update offer status"
+      await parseJson(
+        response
       );
-    }
+
+    requireSuccess(
+      result,
+      "Failed to update offer status"
+    );
 
     if (
-      !result?.success ||
-      !result?.data
+      !result.data
     ) {
       throw new Error(
         "Invalid offer status response"
@@ -742,11 +1070,13 @@ export const toggleOffer =
 
 // ============================================================
 // DELETE OFFER
+// OWNER ONLY
 // ============================================================
 
 export const deleteOffer =
   async (
-    id: string
+    id: string,
+    outletId: string
   ): Promise<void> => {
 
     const response =
@@ -756,34 +1086,35 @@ export const deleteOffer =
         )}`,
         {
           method: "DELETE",
-          headers: getAdminSessionHeaders(),
+
+          headers: {
+            ...getAdminSessionHeaders(),
+            "Content-Type":
+              "application/json",
+          },
+
+          body: JSON.stringify({
+            outletId,
+          }),
+
           cache: "no-store",
         }
       );
 
     const result =
-      await response.json();
-
-    if (!response.ok) {
-      throw new Error(
-        result?.message ??
-          "Failed to delete offer"
+      await parseJson(
+        response
       );
-    }
 
-    if (
-      !result?.success
-    ) {
-      throw new Error(
-        "Failed to delete offer"
-      );
-    }
+    requireSuccess(
+      result,
+      "Failed to delete offer"
+    );
   };
 
 
 // ============================================================
 // SALES REPORT
-// OWNER ONLY
 // ============================================================
 
 export type SalesPeriod =
@@ -797,17 +1128,12 @@ export interface SalesReport {
   period: SalesPeriod;
 
   totalOrders: number;
-
   paidOrders: number;
-
   pendingPayments: number;
-
   cancelledOrders: number;
 
   revenue: number;
-
   averageOrderValue: number;
-
   discountGiven: number;
 
   dailySales: {
@@ -819,57 +1145,41 @@ export interface SalesReport {
 
 export const getSalesReport =
   async (
-    period: SalesPeriod
+    period: SalesPeriod,
+    outletId?: string
   ): Promise<SalesReport> => {
+
+    const query =
+      buildQuery({
+        period,
+        outletId,
+      });
 
     const response =
       await fetch(
-        `/api/backend/api/admin/sales?period=${encodeURIComponent(
-          period
-        )}`,
+        `${API_BASE_URL}/api/admin/sales${query}`,
         {
           method: "GET",
-          headers: getAdminSessionHeaders(),
+
+          headers:
+            getAdminSessionHeaders(),
+
           cache: "no-store",
         }
       );
 
-    const contentType =
-      response.headers.get(
-        "content-type"
-      ) ?? "";
-
-    if (
-      !contentType.includes(
-        "application/json"
-      )
-    ) {
-      const text =
-        await response.text();
-
-      console.error(
-        "Sales API returned non-JSON:",
-        text.slice(0, 300)
-      );
-
-      throw new Error(
-        `Sales API returned ${response.status} instead of JSON`
-      );
-    }
-
     const result =
-      await response.json();
-
-    if (!response.ok) {
-      throw new Error(
-        result?.message ??
-          "Failed to fetch sales report"
+      await parseJson(
+        response
       );
-    }
+
+    requireSuccess(
+      result,
+      "Failed to fetch sales report"
+    );
 
     if (
-      !result?.success ||
-      !result?.data
+      !result.data
     ) {
       throw new Error(
         "Invalid sales report response"
@@ -878,6 +1188,7 @@ export const getSalesReport =
 
     return result.data;
   };
+
 
 // ============================================================
 // ADMIN USER TYPES
@@ -892,37 +1203,48 @@ export interface AdminUser {
   _id: string;
 
   name: string;
-
   email: string;
 
   role: AdminRole;
 
+  outletId?:
+    string | null;
+
   active: boolean;
 
   createdAt: string;
-
   updatedAt: string;
 }
 
 
 export interface CreateAdminUserInput {
   name: string;
-
   email: string;
-
   password: string;
-
   role: AdminRole;
+
+  outletId?:
+    string | null;
+}
+
+
+export interface UpdateAdminRoleInput {
+  role: AdminRole;
+
+  outletId?:
+    string | null;
 }
 
 
 // ============================================================
-// GET ADMIN USERS
-// Owner only
+// ADMIN USERS
+// OWNER ONLY
 // ============================================================
 
 export const getAdminUsers =
-  async (): Promise<AdminUser[]> => {
+  async (): Promise<
+    AdminUser[]
+  > => {
 
     const response =
       await fetch(
@@ -930,26 +1252,24 @@ export const getAdminUsers =
         {
           method: "GET",
 
-          headers: {
-            ...getAdminSessionHeaders(),
-          },
+          headers:
+            getAdminSessionHeaders(),
 
           cache: "no-store",
         }
       );
 
     const result =
-      await response.json();
-
-    if (!response.ok) {
-      throw new Error(
-        result?.message ??
-          "Failed to fetch admin users"
+      await parseJson(
+        response
       );
-    }
+
+    requireSuccess(
+      result,
+      "Failed to fetch admin users"
+    );
 
     if (
-      !result?.success ||
       !Array.isArray(
         result.data
       )
@@ -962,10 +1282,6 @@ export const getAdminUsers =
     return result.data;
   };
 
-// ============================================================
-// CREATE ADMIN USER
-// Owner only
-// ============================================================
 
 export const createAdminUser =
   async (
@@ -993,18 +1309,17 @@ export const createAdminUser =
       );
 
     const result =
-      await response.json();
-
-    if (!response.ok) {
-      throw new Error(
-        result?.message ??
-          "Failed to create admin user"
+      await parseJson(
+        response
       );
-    }
+
+    requireSuccess(
+      result,
+      "Failed to create admin user"
+    );
 
     if (
-      !result?.success ||
-      !result?.data
+      !result.data
     ) {
       throw new Error(
         "Invalid create admin user response"
@@ -1014,11 +1329,6 @@ export const createAdminUser =
     return result.data;
   };
 
-
-// ============================================================
-// UPDATE ADMIN STATUS
-// Owner only
-// ============================================================
 
 export const updateAdminStatus =
   async (
@@ -1049,18 +1359,17 @@ export const updateAdminStatus =
       );
 
     const result =
-      await response.json();
-
-    if (!response.ok) {
-      throw new Error(
-        result?.message ??
-          "Failed to update admin status"
+      await parseJson(
+        response
       );
-    }
+
+    requireSuccess(
+      result,
+      "Failed to update admin status"
+    );
 
     if (
-      !result?.success ||
-      !result?.data
+      !result.data
     ) {
       throw new Error(
         "Invalid admin status response"
@@ -1071,16 +1380,22 @@ export const updateAdminStatus =
   };
 
 
-// ============================================================
-// UPDATE ADMIN ROLE
-// Owner only
-// ============================================================
-
 export const updateAdminRole =
   async (
     id: string,
-    role: AdminRole
+    data:
+      | AdminRole
+      | UpdateAdminRoleInput
   ): Promise<AdminUser> => {
+
+    const payload:
+      UpdateAdminRoleInput =
+      typeof data ===
+      "string"
+        ? {
+            role: data,
+          }
+        : data;
 
     const response =
       await fetch(
@@ -1096,27 +1411,26 @@ export const updateAdminRole =
               "application/json",
           },
 
-          body: JSON.stringify({
-            role,
-          }),
+          body: JSON.stringify(
+            payload
+          ),
 
           cache: "no-store",
         }
       );
 
     const result =
-      await response.json();
-
-    if (!response.ok) {
-      throw new Error(
-        result?.message ??
-          "Failed to update admin role"
+      await parseJson(
+        response
       );
-    }
+
+    requireSuccess(
+      result,
+      "Failed to update admin role"
+    );
 
     if (
-      !result?.success ||
-      !result?.data
+      !result.data
     ) {
       throw new Error(
         "Invalid admin role response"
@@ -1126,7 +1440,8 @@ export const updateAdminRole =
     return result.data;
   };
 
- // ============================================================
+
+// ============================================================
 // AUDIT LOGS
 // OWNER ONLY
 // ============================================================
@@ -1137,9 +1452,7 @@ export interface AuditLog {
   action: string;
 
   orderId?: string;
-
   paymentId?: string;
-
   deviceId?: string;
 
   metadata?: Record<
@@ -1153,83 +1466,51 @@ export interface AuditLog {
 
 export interface GetAuditLogsParams {
   limit?: number;
-
   action?: string;
-
   orderId?: string;
 }
 
 
 export const getAuditLogs =
   async (
-    params: GetAuditLogsParams = {}
+    params:
+      GetAuditLogsParams = {}
   ): Promise<AuditLog[]> => {
 
-    const searchParams =
-      new URLSearchParams();
-
-
-    if (
-      params.limit !== undefined
-    ) {
-      searchParams.set(
-        "limit",
-        String(
-          params.limit
-        )
-      );
-    }
-
-
-    if (params.action) {
-      searchParams.set(
-        "action",
-        params.action
-      );
-    }
-
-
-    if (params.orderId) {
-      searchParams.set(
-        "orderId",
-        params.orderId
-      );
-    }
-
-
     const query =
-      searchParams.toString();
-
+      buildQuery({
+        limit:
+          params.limit,
+        action:
+          params.action,
+        orderId:
+          params.orderId,
+      });
 
     const response =
       await fetch(
-        `/api/backend/api/admin/audit${
-          query
-            ? `?${query}`
-            : ""
-        }`,
+        `${API_BASE_URL}/api/admin/audit${query}`,
         {
           method: "GET",
-          headers: getAdminSessionHeaders(),
+
+          headers:
+            getAdminSessionHeaders(),
+
           cache: "no-store",
         }
       );
 
-
     const result =
-      await response.json();
-
-
-    if (!response.ok) {
-      throw new Error(
-        result?.message ??
-          "Failed to fetch audit logs"
+      await parseJson(
+        response
       );
-    }
 
+    requireSuccess(
+      result,
+      "Failed to fetch audit logs"
+    );
 
     if (
-      !result?.success ||
       !Array.isArray(
         result.data
       )
@@ -1239,11 +1520,10 @@ export const getAuditLogs =
       );
     }
 
-
     return result.data;
   };
 
- 
+
 // ============================================================
 // COUNTER STAFF
 // OWNER ONLY
@@ -1254,34 +1534,42 @@ export interface CounterUser {
   userId: string;
   name: string;
   active: boolean;
+  outletId?: string | null;
 }
 
+
 export const getCounterUsers =
-  async (): Promise<CounterUser[]> => {
+  async (): Promise<
+    CounterUser[]
+  > => {
+
     const response =
       await fetch(
         `${API_BASE_URL}/api/admin/counters`,
         {
           method: "GET",
+
           headers:
             getAdminSessionHeaders(),
+
           cache: "no-store",
         }
       );
 
     const result =
-      await response.json();
-
-    if (!response.ok) {
-      throw new Error(
-        result?.message ??
-          "Failed to fetch counter users"
+      await parseJson(
+        response
       );
-    }
+
+    requireSuccess(
+      result,
+      "Failed to fetch counter users"
+    );
 
     if (
-      !result?.success ||
-      !Array.isArray(result.data)
+      !Array.isArray(
+        result.data
+      )
     ) {
       throw new Error(
         "Invalid counter users response"
@@ -1291,41 +1579,47 @@ export const getCounterUsers =
     return result.data;
   };
 
+
 export const changeCounterPassword =
   async (
     id: string,
     newPassword: string
   ): Promise<CounterUser> => {
+
     const response =
       await fetch(
-        `${API_BASE_URL}/api/admin/counters/${encodeURIComponent(id)}/password`,
+        `${API_BASE_URL}/api/admin/counters/${encodeURIComponent(
+          id
+        )}/password`,
         {
           method: "PATCH",
+
           headers: {
             ...getAdminSessionHeaders(),
             "Content-Type":
               "application/json",
           },
+
           body: JSON.stringify({
             newPassword,
           }),
+
           cache: "no-store",
         }
       );
 
     const result =
-      await response.json();
-
-    if (!response.ok) {
-      throw new Error(
-        result?.message ??
-          "Failed to change counter password"
+      await parseJson(
+        response
       );
-    }
+
+    requireSuccess(
+      result,
+      "Failed to change counter password"
+    );
 
     if (
-      !result?.success ||
-      !result?.data
+      !result.data
     ) {
       throw new Error(
         "Invalid counter password response"
@@ -1335,41 +1629,47 @@ export const changeCounterPassword =
     return result.data;
   };
 
+
 export const updateCounterStatus =
   async (
     id: string,
     active: boolean
   ): Promise<CounterUser> => {
+
     const response =
       await fetch(
-        `${API_BASE_URL}/api/admin/counters/${encodeURIComponent(id)}/status`,
+        `${API_BASE_URL}/api/admin/counters/${encodeURIComponent(
+          id
+        )}/status`,
         {
           method: "PATCH",
+
           headers: {
             ...getAdminSessionHeaders(),
             "Content-Type":
               "application/json",
           },
+
           body: JSON.stringify({
             active,
           }),
+
           cache: "no-store",
         }
       );
 
     const result =
-      await response.json();
-
-    if (!response.ok) {
-      throw new Error(
-        result?.message ??
-          "Failed to update counter status"
+      await parseJson(
+        response
       );
-    }
+
+    requireSuccess(
+      result,
+      "Failed to update counter status"
+    );
 
     if (
-      !result?.success ||
-      !result?.data
+      !result.data
     ) {
       throw new Error(
         "Invalid counter status response"
@@ -1379,32 +1679,552 @@ export const updateCounterStatus =
     return result.data;
   };
 
+
 export const logoutAllCounterSessions =
   async (
     id: string
   ): Promise<number> => {
+
     const response =
       await fetch(
-        `${API_BASE_URL}/api/admin/counters/${encodeURIComponent(id)}/logout-all`,
+        `${API_BASE_URL}/api/admin/counters/${encodeURIComponent(
+          id
+        )}/logout-all`,
         {
           method: "POST",
+
           headers:
             getAdminSessionHeaders(),
+
           cache: "no-store",
         }
       );
 
     const result =
-      await response.json();
+      await parseJson(
+        response
+      );
 
-    if (!response.ok) {
+    requireSuccess(
+      result,
+      "Failed to logout counter sessions"
+    );
+
+    return Number(
+      result?.deletedCount ??
+        0
+    );
+  };
+
+
+// ============================================================
+// PAYMENT TYPES
+// ============================================================
+
+export type PaymentMethod =
+  | "upi"
+  | "cash";
+
+
+export type PaymentStatus =
+  | "pending"
+  | "paid"
+  | "failed";
+
+
+export interface Payment {
+  _id: string;
+
+  orderId: string;
+  orderReference: string;
+
+  outletId: string;
+
+  amount: number;
+
+  method:
+    | "upi"
+    | "cash";
+
+  status: PaymentStatus;
+
+  transactionId?: string;
+
+  paidAt?: string;
+
+  createdAt: string;
+  updatedAt: string;
+}
+
+
+export interface CreatePaymentInput {
+  orderId: string;
+
+  method:
+    | "upi"
+    | "cash";
+}
+
+
+// ============================================================
+// ADMIN PAYMENTS
+//
+// OWNER:
+//   optional outletId
+//
+// MANAGER:
+//   backend forces assigned outlet
+// ============================================================
+
+export const getAdminPayments =
+  async (
+    outletId?: string
+  ): Promise<Payment[]> => {
+
+    const query =
+      buildQuery({
+        outletId,
+      });
+
+    const response =
+      await fetch(
+        `${API_BASE_URL}/api/payments/admin${query}`,
+        {
+          method: "GET",
+
+          headers:
+            getAdminSessionHeaders(),
+
+          cache: "no-store",
+        }
+      );
+
+    const result =
+      await parseJson(
+        response
+      );
+
+    requireSuccess(
+      result,
+      "Failed to fetch payments"
+    );
+
+    if (
+      !Array.isArray(
+        result.data
+      )
+    ) {
       throw new Error(
-        result?.message ??
-          "Failed to logout counter sessions"
+        "Invalid payments response"
       );
     }
 
-    return Number(
-      result?.deletedCount ?? 0
+    return result.data;
+  };
+
+
+// ============================================================
+// COUNTER PAYMENT
+//
+// These functions use the counter session header.
+// ============================================================
+
+const COUNTER_SESSION_STORAGE_KEY =
+  "pwy_counter_session";
+
+
+const getCounterSessionHeaders =
+  (): Record<string, string> => {
+
+    if (
+      typeof window ===
+      "undefined"
+    ) {
+      return {};
+    }
+
+    const sessionId =
+      window.localStorage.getItem(
+        COUNTER_SESSION_STORAGE_KEY
+      ) ??
+      window.sessionStorage.getItem(
+        COUNTER_SESSION_STORAGE_KEY
+      );
+
+    if (!sessionId) {
+      return {};
+    }
+
+    return {
+      "X-Counter-Session":
+        sessionId,
+    };
+  };
+
+
+export interface PaymentWithQr {
+  payment: Payment;
+
+  qr?: {
+    orderId: string;
+    amount: number;
+    upiId: string;
+    upiUrl: string;
+    qrDataUrl: string;
+  } | null;
+}
+
+
+export const createPayment =
+  async (
+    data: CreatePaymentInput
+  ): Promise<
+    PaymentWithQr
+  > => {
+
+    const response =
+      await fetch(
+        `${API_BASE_URL}/api/payments`,
+        {
+          method: "POST",
+
+          headers: {
+            ...getCounterSessionHeaders(),
+            "Content-Type":
+              "application/json",
+          },
+
+          body: JSON.stringify(
+            data
+          ),
+
+          cache: "no-store",
+        }
+      );
+
+    const result =
+      await parseJson(
+        response
+      );
+
+    requireSuccess(
+      result,
+      "Failed to create payment"
     );
+
+    if (
+      !result.data
+    ) {
+      throw new Error(
+        "Invalid create payment response"
+      );
+    }
+
+    return result.data;
+  };
+
+
+export const getPaymentByOrder =
+  async (
+    orderId: string
+  ): Promise<
+    PaymentWithQr
+  > => {
+
+    const response =
+      await fetch(
+        `${API_BASE_URL}/api/payments/order/${encodeURIComponent(
+          orderId
+        )}`,
+        {
+          method: "GET",
+
+          headers:
+            getCounterSessionHeaders(),
+
+          cache: "no-store",
+        }
+      );
+
+    const result =
+      await parseJson(
+        response
+      );
+
+    requireSuccess(
+      result,
+      "Failed to fetch payment"
+    );
+
+    if (
+      !result.data
+    ) {
+      throw new Error(
+        "Invalid payment response"
+      );
+    }
+
+    return result.data;
+  };
+
+
+export const markPaymentAsPaid =
+  async (
+    paymentId: string,
+    transactionId?: string
+  ): Promise<Payment> => {
+
+    const response =
+      await fetch(
+        `${API_BASE_URL}/api/payments/${encodeURIComponent(
+          paymentId
+        )}/paid`,
+        {
+          method: "PATCH",
+
+          headers: {
+            ...getCounterSessionHeaders(),
+            "Content-Type":
+              "application/json",
+          },
+
+          body: JSON.stringify({
+            transactionId,
+          }),
+
+          cache: "no-store",
+        }
+      );
+
+    const result =
+      await parseJson(
+        response
+      );
+
+    requireSuccess(
+      result,
+      "Failed to mark payment as paid"
+    );
+
+    if (
+      !result.data
+    ) {
+      throw new Error(
+        "Invalid paid payment response"
+      );
+    }
+
+    return result.data;
+  };
+
+
+export const markPaymentAsFailed =
+  async (
+    paymentId: string
+  ): Promise<Payment> => {
+
+    const response =
+      await fetch(
+        `${API_BASE_URL}/api/payments/${encodeURIComponent(
+          paymentId
+        )}/failed`,
+        {
+          method: "PATCH",
+
+          headers:
+            getCounterSessionHeaders(),
+
+          cache: "no-store",
+        }
+      );
+
+    const result =
+      await parseJson(
+        response
+      );
+
+    requireSuccess(
+      result,
+      "Failed to mark payment as failed"
+    );
+
+    if (
+      !result.data
+    ) {
+      throw new Error(
+        "Invalid failed payment response"
+      );
+    }
+
+    return result.data;
+  };
+
+
+// ============================================================
+// PUBLIC / CUSTOMER MENU
+// ============================================================
+
+export const getMenu =
+  async (
+    outletId: string
+  ): Promise<MenuItem[]> => {
+
+    const query =
+      buildQuery({
+        outletId,
+      });
+
+    const response =
+      await fetch(
+        `${API_BASE_URL}/api/menu${query}`,
+        {
+          method: "GET",
+          cache: "no-store",
+        }
+      );
+
+    const result =
+      await parseJson(
+        response
+      );
+
+    requireSuccess(
+      result,
+      "Failed to fetch menu"
+    );
+
+    if (
+      !Array.isArray(
+        result.data
+      )
+    ) {
+      throw new Error(
+        "Invalid menu response"
+      );
+    }
+
+    return result.data;
+  };
+
+
+// ============================================================
+// PUBLIC ADDONS
+// ============================================================
+
+export interface AddOn {
+  _id: string;
+  outletId?: string;
+
+  name: string;
+
+  prices: {
+    regular?: number;
+    medium?: number;
+    big?: number;
+  };
+
+  active: boolean;
+
+  createdAt: string;
+  updatedAt: string;
+}
+
+
+export const getAddOns =
+  async (
+    outletId: string
+  ): Promise<AddOn[]> => {
+
+    const query =
+      buildQuery({
+        outletId,
+      });
+
+    const response =
+      await fetch(
+        `${API_BASE_URL}/api/addons${query}`,
+        {
+          method: "GET",
+          cache: "no-store",
+        }
+      );
+
+    const result =
+      await parseJson(
+        response
+      );
+
+    requireSuccess(
+      result,
+      "Failed to fetch add-ons"
+    );
+
+    if (
+      !Array.isArray(
+        result.data
+      )
+    ) {
+      throw new Error(
+        "Invalid add-ons response"
+      );
+    }
+
+    return result.data;
+  };
+
+
+// ============================================================
+// PUBLIC ACTIVE OFFERS
+// ============================================================
+
+export const getActiveOffers =
+  async (
+    outletId: string
+  ): Promise<Offer[]> => {
+
+    const query =
+      buildQuery({
+        outletId,
+      });
+
+    const response =
+      await fetch(
+        `${API_BASE_URL}/api/offers/active${query}`,
+        {
+          method: "GET",
+          cache: "no-store",
+        }
+      );
+
+    const result =
+      await parseJson(
+        response
+      );
+
+    requireSuccess(
+      result,
+      "Failed to fetch active offers"
+    );
+
+    if (
+      !Array.isArray(
+        result.data
+      )
+    ) {
+      throw new Error(
+        "Invalid active offers response"
+      );
+    }
+
+    return result.data;
+  };
+
+
+// ============================================================
+// ADMIN LOGOUT
+// ============================================================
+
+export const logoutAdmin =
+  (): void => {
+    clearAdminSession();
   };

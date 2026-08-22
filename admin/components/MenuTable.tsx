@@ -13,9 +13,11 @@ import {
 } from "@/lib/api";
 
 import MenuItemForm from "./MenuItemForm";
+import { useAdminOutlet } from "./AdminOutletProvider";
 
 
 export default function MenuTable() {
+  const { outletId, isOwner, loading: outletLoading } = useAdminOutlet();
   const [menu, setMenu] =
     useState<MenuItem[]>([]);
 
@@ -52,7 +54,7 @@ export default function MenuTable() {
         setError(null);
 
         const data =
-          await getAdminMenu();
+          await getAdminMenu(outletId);
 
         setMenu(data);
       } catch (error) {
@@ -73,8 +75,9 @@ export default function MenuTable() {
 
 
   useEffect(() => {
+    if (outletLoading) return;
     void loadMenu();
-  }, []);
+  }, [outletId, outletLoading]);
 
 
   // ==========================================================
@@ -148,7 +151,8 @@ export default function MenuTable() {
         const updated =
           await toggleMenuItem(
             item._id,
-            !item.active
+            !item.active,
+            outletId
           );
 
         setMenu(
@@ -248,7 +252,7 @@ export default function MenuTable() {
   // LOADING
   // ==========================================================
 
-  if (loading) {
+  if (outletLoading || loading) {
     return (
       <div className="rounded-2xl border border-zinc-200 bg-white p-8 text-center text-zinc-500">
         Loading menu...

@@ -3,16 +3,14 @@ import {
   NextResponse,
 } from "next/server";
 
-
 // ============================================================
 // BACKEND URL
 // ============================================================
 
 const getBackendUrl = (): string => {
-
   const backendUrl =
     process.env.BACKEND_API_URL ??
-    process.env.NEXT_PUBLIC_API_URL;
+    process.env.BACKEND_URL;
 
   if (!backendUrl) {
     throw new Error(
@@ -54,17 +52,23 @@ const handler = async (
   request: NextRequest,
   context: RouteContext
 ): Promise<NextResponse> => {
-
   try {
-
     const {
       path,
     } = await context.params;
 
-
     const backendUrl =
       getBackendUrl();
 
+    // ==========================================================
+    // BUILD TARGET URL
+    //
+    // /api/backend/api/orders/admin
+    //
+    // becomes:
+    //
+    // BACKEND_URL/api/orders/admin
+    // ==========================================================
 
     const targetUrl =
       `${backendUrl}/${path
@@ -76,119 +80,94 @@ const handler = async (
         )
         .join("/")}${request.nextUrl.search}`;
 
-
-    // ========================================================
-    // READ CURRENT-TAB SESSION
-    //
-    // lib/api.ts sends:
-    //
-    // X-Admin-Session: <sessionId>
-    //
-    // ========================================================
+    // ==========================================================
+    // CURRENT ADMIN SESSION
+    // ==========================================================
 
     const sessionId =
       request.headers.get(
         ADMIN_SESSION_HEADER
       );
 
-
-    // ========================================================
+    // ==========================================================
     // BUILD BACKEND HEADERS
-    // ========================================================
+    // ==========================================================
 
     const headers =
       new Headers();
-
 
     const contentType =
       request.headers.get(
         "content-type"
       );
 
-
     if (contentType) {
-
       headers.set(
         "Content-Type",
         contentType
       );
-
     }
-
 
     const accept =
       request.headers.get(
         "accept"
       );
 
-
     if (accept) {
-
       headers.set(
         "Accept",
         accept
       );
-
     }
 
-
-    // ========================================================
-    // FORWARD CURRENT-TAB ADMIN SESSION
-    // ========================================================
+    // ==========================================================
+    // FORWARD ADMIN SESSION
+    // ==========================================================
 
     if (sessionId) {
-
       headers.set(
         ADMIN_SESSION_HEADER,
         sessionId
       );
-
     }
 
-
-    // ========================================================
-    // FORWARD AUTHORIZATION IF PRESENT
-    // ========================================================
+    // ==========================================================
+    // FORWARD AUTHORIZATION
+    // ==========================================================
 
     const authorization =
       request.headers.get(
         "authorization"
       );
 
-
     if (authorization) {
-
       headers.set(
         "Authorization",
         authorization
       );
-
     }
 
-
-    // ========================================================
+    // ==========================================================
     // REQUEST BODY
-    // ========================================================
+    // ==========================================================
 
     let body:
       | string
       | undefined;
 
-
     if (
-      request.method !== "GET" &&
-      request.method !== "HEAD"
+      request.method !==
+        "GET" &&
+      request.method !==
+        "HEAD"
     ) {
-
       body =
         await request.text();
-
     }
 
-
-    // ========================================================
+    // ==========================================================
     // CALL EXPRESS BACKEND
-    // ========================================================
+    // ==========================================================
 
     const response =
       await fetch(
@@ -206,50 +185,39 @@ const handler = async (
         }
       );
 
-
-    // ========================================================
-    // RESPONSE
-    // ========================================================
+    // ==========================================================
+    // FORWARD RESPONSE
+    // ==========================================================
 
     const responseBody =
       await response.arrayBuffer();
 
-
     const responseHeaders =
       new Headers();
-
 
     const responseContentType =
       response.headers.get(
         "content-type"
       );
 
-
     if (responseContentType) {
-
       responseHeaders.set(
         "Content-Type",
         responseContentType
       );
-
     }
-
 
     const contentDisposition =
       response.headers.get(
         "content-disposition"
       );
 
-
     if (contentDisposition) {
-
       responseHeaders.set(
         "Content-Disposition",
         contentDisposition
       );
-
     }
-
 
     return new NextResponse(
       responseBody,
@@ -264,20 +232,15 @@ const handler = async (
           responseHeaders,
       }
     );
-
-
   } catch (error) {
-
     console.error(
       "Backend proxy error:",
       error
     );
 
-
     return NextResponse.json(
       {
         success: false,
-
         message:
           "Unable to reach backend",
       },
@@ -285,9 +248,7 @@ const handler = async (
         status: 502,
       }
     );
-
   }
-
 };
 
 

@@ -13,6 +13,8 @@ import {
   type Order,
 } from "@/lib/api";
 
+import { useAdminOutlet } from "@/components/AdminOutletProvider";
+
 
 // ============================================================
 // TYPES
@@ -196,6 +198,7 @@ const getPaymentClass = (
 // ============================================================
 
 export default function AdminDashboard() {
+  const { outletId, loading: outletLoading } = useAdminOutlet();
 
 
   // ==========================================================
@@ -338,7 +341,7 @@ export default function AdminDashboard() {
         // ====================================================
 
         const ordersData =
-          await getOrders();
+          await getOrders(outletId);
 
 
         setOrders(
@@ -360,7 +363,7 @@ export default function AdminDashboard() {
 
 
           const offersData =
-            await getOffers();
+            await getOffers(outletId);
 
 
           setOffers(

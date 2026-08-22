@@ -15,6 +15,8 @@ import {
   type MenuVariant,
 } from "@/lib/api";
 
+import { useAdminOutlet } from "./AdminOutletProvider";
+
 interface MenuItemFormProps {
   item?: MenuItem | null;
   onSaved: (item: MenuItem) => void;
@@ -36,6 +38,8 @@ export default function MenuItemForm({
   onSaved,
   onCancel,
 }: MenuItemFormProps) {
+  const { outletId } = useAdminOutlet();
+
   const [name, setName] = useState("");
   const [category, setCategory] = useState("");
   const [description, setDescription] =
@@ -308,6 +312,7 @@ export default function MenuItemForm({
         );
 
     const payload: CreateMenuItemInput = {
+      outletId: outletId ?? "",
       name: trimmedName,
       category: trimmedCategory,
       description:

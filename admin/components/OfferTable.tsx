@@ -14,6 +14,7 @@ import {
 } from "@/lib/api";
 
 import OfferForm from "./OfferForm";
+import { useAdminOutlet } from "./AdminOutletProvider";
 
 
 const formatDate = (
@@ -59,6 +60,7 @@ const discountText = (
 
 
 export default function OffersTable() {
+  const { outletId, loading: outletLoading } = useAdminOutlet();
 
   const [
     offers,
@@ -125,7 +127,7 @@ export default function OffersTable() {
         setError(null);
 
         const data =
-          await getOffers();
+          await getOffers(outletId);
 
         setOffers(data);
 
@@ -150,8 +152,9 @@ export default function OffersTable() {
 
 
   useEffect(() => {
+    if (outletLoading) return;
     void loadOffers();
-  }, []);
+  }, [outletId, outletLoading]);
 
 
   const filteredOffers =
@@ -250,7 +253,8 @@ export default function OffersTable() {
         const updated =
           await toggleOffer(
             offer._id,
-            !offer.active
+            !offer.active,
+            offer.outletId ?? outletId ?? ""
           );
 
         setOffers(
@@ -307,7 +311,8 @@ export default function OffersTable() {
         );
 
         await deleteOffer(
-          offer._id
+          offer._id,
+          offer.outletId ?? outletId ?? ""
         );
 
         setOffers(
@@ -341,7 +346,7 @@ export default function OffersTable() {
     };
 
 
-  if (loading) {
+  if (outletLoading || loading) {
 
     return (
       <div className="rounded-2xl border border-zinc-200 bg-white p-8 text-center text-zinc-500">

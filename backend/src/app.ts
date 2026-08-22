@@ -13,6 +13,7 @@ import adminRoutes from "./modules/admin/admin.routes.js";
 import counterRoutes from "./modules/counter/counter.routes.js";
 import cookieParser from "cookie-parser";
 import outletRoutes from "./modules/outlets/outlet.routes.js";
+import auditRoutes from "./modules/audit/audit.routes.js";
 
 const app = express();
 
@@ -152,6 +153,11 @@ app.use(
 app.use(
   "/api/admin/outlets",
   outletRoutes
+);
+
+app.use(
+  "/api/audit",
+  auditRoutes
 );
 
 export default app;
