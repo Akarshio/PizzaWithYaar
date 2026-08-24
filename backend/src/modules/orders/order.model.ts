@@ -3,68 +3,42 @@ import mongoose, {
   Schema,
 } from "mongoose";
 
-
-// ============================================================
-// ORDER ITEM
-// ============================================================
-
 export interface IOrderItem {
-  itemId:
-    mongoose.Types.ObjectId;
-
+  itemId: mongoose.Types.ObjectId;
   name: string;
-
   variant: string;
-
   quantity: number;
-
   unitPrice: number;
 
   addons: {
-    addonId:
-      mongoose.Types.ObjectId;
-
+    addonId: mongoose.Types.ObjectId;
     name: string;
-
     price: number;
-
     quantity: number;
   }[];
 
   itemTotal: number;
 }
 
-
-// ============================================================
-// ORDER OFFER
-// ============================================================
-
 export interface IOrderOffer {
-  offerId:
-    mongoose.Types.ObjectId;
-
+  offerId: mongoose.Types.ObjectId;
   name: string;
-
-  discountType:
-    | "flat"
-    | "percentage";
-
+  discountType: "flat" | "percentage";
   discountValue: number;
 }
 
+export type OrderStatus =
+  | "pending"
+  | "confirmed"
+  | "preparing"
+  | "ready"
+  | "delivery"
+  | "completed"
+  | "cancelled";
 
-// ============================================================
-// ORDER
-// ============================================================
-
-export interface IOrder
-  extends Document {
-
+export interface IOrder extends Document {
   orderId: string;
-
-  // Outlet that owns this order
-  outletId:
-    mongoose.Types.ObjectId;
+  outletId: mongoose.Types.ObjectId;
 
   items: IOrderItem[];
 
@@ -73,7 +47,6 @@ export interface IOrder
   offer?: IOrderOffer | null;
 
   discount: number;
-
   total: number;
 
   paymentMethod:
@@ -86,28 +59,21 @@ export interface IOrder
     | "paid"
     | "failed";
 
-  orderStatus:
-    | "pending"
-    | "confirmed"
-    | "completed"
-    | "cancelled";
+  orderStatus: OrderStatus;
+
+  // Exactly one staff member can accept an incoming order.
+  acceptedBy?: string | null;
+  acceptedAt?: Date | null;
 
   createdAt: Date;
-
   updatedAt: Date;
 }
-
-
-// ============================================================
-// ORDER ITEM SCHEMA
-// ============================================================
 
 const orderItemSchema =
   new Schema<IOrderItem>(
     {
       itemId: {
-        type:
-          Schema.Types.ObjectId,
+        type: Schema.Types.ObjectId,
         ref: "MenuItem",
         required: true,
       },
@@ -137,8 +103,7 @@ const orderItemSchema =
       addons: [
         {
           addonId: {
-            type:
-              Schema.Types.ObjectId,
+            type: Schema.Types.ObjectId,
             ref: "AddOn",
             required: true,
           },
@@ -170,20 +135,14 @@ const orderItemSchema =
     },
     {
       _id: false,
-    }
+    },
   );
-
-
-// ============================================================
-// ORDER OFFER SCHEMA
-// ============================================================
 
 const orderOfferSchema =
   new Schema<IOrderOffer>(
     {
       offerId: {
-        type:
-          Schema.Types.ObjectId,
+        type: Schema.Types.ObjectId,
         ref: "Offer",
         required: true,
       },
@@ -195,10 +154,7 @@ const orderOfferSchema =
 
       discountType: {
         type: String,
-        enum: [
-          "flat",
-          "percentage",
-        ],
+        enum: ["flat", "percentage"],
         required: true,
       },
 
@@ -210,21 +166,12 @@ const orderOfferSchema =
     },
     {
       _id: false,
-    }
+    },
   );
-
-
-// ============================================================
-// ORDER SCHEMA
-// ============================================================
 
 const orderSchema =
   new Schema<IOrder>(
     {
-      // --------------------------------------------------------
-      // ORDER ID
-      // --------------------------------------------------------
-
       orderId: {
         type: String,
         required: true,
@@ -232,31 +179,17 @@ const orderSchema =
         index: true,
       },
 
-      // --------------------------------------------------------
-      // OUTLET
-      // --------------------------------------------------------
-
       outletId: {
-        type:
-          Schema.Types.ObjectId,
+        type: Schema.Types.ObjectId,
         ref: "Outlet",
         required: true,
         index: true,
       },
 
-      // --------------------------------------------------------
-      // ITEMS
-      // --------------------------------------------------------
-
       items: {
-        type:
-          [orderItemSchema],
+        type: [orderItemSchema],
         required: true,
       },
-
-      // --------------------------------------------------------
-      // SUBTOTAL
-      // --------------------------------------------------------
 
       subtotal: {
         type: Number,
@@ -264,19 +197,10 @@ const orderSchema =
         min: 0,
       },
 
-      // --------------------------------------------------------
-      // OFFER
-      // --------------------------------------------------------
-
       offer: {
-        type:
-          orderOfferSchema,
+        type: orderOfferSchema,
         default: null,
       },
-
-      // --------------------------------------------------------
-      // DISCOUNT
-      // --------------------------------------------------------
 
       discount: {
         type: Number,
@@ -284,71 +208,55 @@ const orderSchema =
         min: 0,
       },
 
-      // --------------------------------------------------------
-      // TOTAL
-      // --------------------------------------------------------
-
       total: {
         type: Number,
         required: true,
         min: 0,
       },
 
-      // --------------------------------------------------------
-      // PAYMENT METHOD
-      // --------------------------------------------------------
-
       paymentMethod: {
         type: String,
-        enum: [
-          "upi",
-          "cash",
-          "pending",
-        ],
+        enum: ["upi", "cash", "pending"],
         default: "pending",
       },
-
-      // --------------------------------------------------------
-      // PAYMENT STATUS
-      // --------------------------------------------------------
 
       paymentStatus: {
         type: String,
-        enum: [
-          "pending",
-          "paid",
-          "failed",
-        ],
+        enum: ["pending", "paid", "failed"],
         default: "pending",
       },
-
-      // --------------------------------------------------------
-      // ORDER STATUS
-      // --------------------------------------------------------
 
       orderStatus: {
         type: String,
         enum: [
           "pending",
           "confirmed",
+          "preparing",
+          "ready",
+          "delivery",
           "completed",
           "cancelled",
         ],
         default: "pending",
       },
+
+      acceptedBy: {
+        type: String,
+        default: null,
+      },
+
+      acceptedAt: {
+        type: Date,
+        default: null,
+      },
     },
     {
       timestamps: true,
-    }
+    },
   );
-
-
-// ============================================================
-// MODEL
-// ============================================================
 
 export const Order =
   mongoose.model<IOrder>(
     "Order",
-    orderSchema
+    orderSchema,
   );

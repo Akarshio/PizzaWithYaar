@@ -1,4 +1,4 @@
-import {
+﻿import {
   Request,
   Response,
 } from "express";
@@ -762,7 +762,7 @@ export const getSalesReportController =
 
         const report =
           await getSalesReport(
-            period as SalesPeriod,
+            "today",
             managerOutletId
           );
 

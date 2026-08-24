@@ -9,6 +9,7 @@ import {
   updateOrderStatusController,
   getAdminOrdersController,
   updateAdminOrderStatusController,
+  acceptAdminOrderController,
 } from "./order.controller.js";
 
 import {
@@ -60,6 +61,25 @@ router.patch(
   ),
 
   updateAdminOrderStatusController
+);
+
+
+// ============================================================
+// ADMIN - ACCEPT / CLAIM INCOMING ORDER
+//
+// OWNER + MANAGER
+// ============================================================
+
+router.post(
+  "/admin/:orderId/accept",
+  requireAdminAuth,
+
+  requireAdminRole(
+    "owner",
+    "manager"
+  ),
+
+  acceptAdminOrderController
 );
 
 

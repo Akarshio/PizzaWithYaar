@@ -1,4 +1,4 @@
-import bcrypt from "bcryptjs";
+﻿import bcrypt from "bcryptjs";
 
 import {
   Order,
@@ -690,6 +690,24 @@ export const getSalesReport =
           paidOrders.length
         : 0;
 
+    const cashOrders = paidOrders.filter(
+      (order) => order.paymentMethod === "cash"
+    );
+
+    const upiOrders = paidOrders.filter(
+      (order) => order.paymentMethod === "upi"
+    );
+
+    const cashSales = cashOrders.reduce(
+      (total, order) => total + order.total,
+      0
+    );
+
+    const upiSales = upiOrders.reduce(
+      (total, order) => total + order.total,
+      0
+    );
+
 
     const dailySales =
       new Map<
@@ -755,6 +773,14 @@ export const getSalesReport =
 
       discountGiven,
 
+      cashSales,
+
+      upiSales,
+
+      cashOrders: cashOrders.length,
+
+      upiOrders: upiOrders.length,
+
       dailySales:
         Array.from(
           dailySales.entries()
@@ -778,3 +804,5 @@ export const getSalesReport =
     };
 
   };
+
+
