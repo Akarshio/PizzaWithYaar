@@ -409,12 +409,117 @@ export const getAllOrders = async (
 
 
 // ============================================================
+// ACCEPT / CLAIM ORDER
+//
+// Exactly one owner/manager can claim a paid + confirmed order.
+// This is intentionally atomic at MongoDB level.
+// ============================================================
+
+export const acceptOrder = async (
+  orderId: string,
+  outletId: string,
+  acceptedBy: string,
+) => {
+  if (!orderId?.trim()) {
+    throw new Error("Order ID is required");
+  }
+
+  if (!outletId?.trim()) {
+    throw new Error("Outlet is required");
+  }
+
+  if (!acceptedBy?.trim()) {
+    throw new Error("Accepting user is required");
+  }
+
+  const order =
+    await Order.findOneAndUpdate(
+      {
+        orderId: orderId.trim(),
+        outletId: outletId.trim(),
+        paymentStatus: "paid",
+        orderStatus: "confirmed",
+        $or: [
+          { acceptedBy: { $exists: false } },
+          { acceptedBy: null },
+          { acceptedBy: "" },
+        ],
+      },
+      {
+        $set: {
+          acceptedBy: acceptedBy.trim(),
+          acceptedAt: new Date(),
+          orderStatus: "preparing",
+        },
+      },
+      {
+        returnDocument: "after",
+        runValidators: true,
+      },
+    );
+
+  if (order) {
+    return {
+      accepted: true,
+      order,
+    };
+  }
+
+  const existing =
+    await Order.findOne({
+      orderId: orderId.trim(),
+      outletId: outletId.trim(),
+    }).select(
+      "orderId outletId paymentStatus orderStatus acceptedBy acceptedAt",
+    );
+
+  if (!existing) {
+    throw new Error(
+      `Order "${orderId}" not found in this outlet`,
+    );
+  }
+
+  if (
+    existing.paymentStatus !== "paid"
+  ) {
+    throw new Error(
+      "Only paid orders can be accepted",
+    );
+  }
+
+  if (
+    existing.orderStatus !== "confirmed"
+  ) {
+    return {
+      accepted: false,
+      order: existing,
+      reason: "already_accepted",
+    };
+  }
+
+  if (existing.acceptedBy) {
+    return {
+      accepted: false,
+      order: existing,
+      reason: "already_accepted",
+    };
+  }
+
+  throw new Error(
+    "Order could not be accepted",
+  );
+};
+
+// ============================================================
 // UPDATE ORDER STATUS
 // ============================================================
 
 export type OrderStatus =
   | "pending"
   | "confirmed"
+  | "preparing"
+  | "ready"
+  | "delivery"
   | "completed"
   | "cancelled";
 

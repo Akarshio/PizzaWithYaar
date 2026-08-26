@@ -29,6 +29,14 @@ import {
   createSession,
 } from "../../agent/agentSession.service.js";
 
+import {
+  getFirebaseMessaging,
+} from "../../config/firebaseAdmin.js";
+
+import {
+  RestaurantDevice,
+} from "../devices/device.model.js";
+
 
 // ============================================================
 // CREATE PAYMENT
@@ -179,6 +187,232 @@ export const createPayment =
 
 
 // ============================================================
+// SEND NEW ORDER FCM
+// ============================================================
+
+const sendNewOrderFcm = async (
+  order: {
+    orderId: string;
+    outletId: string;
+    total: number;
+  }
+): Promise<void> => {
+
+  try {
+
+    const devices =
+      await RestaurantDevice.find({
+        outletId:
+          order.outletId,
+
+        active:
+          true,
+
+        token: {
+          $exists: true,
+          $ne: "",
+        },
+      }).select(
+        "_id token"
+      );
+
+    if (
+      devices.length ===
+      0
+    ) {
+      console.log(
+        "[FCM ORDER] No active restaurant devices:",
+        order.outletId,
+      );
+
+      return;
+    }
+
+    const tokens =
+      devices
+        .map(
+          (device) =>
+            device.token?.trim()
+        )
+        .filter(
+          (
+            token
+          ): token is string =>
+            Boolean(token)
+        );
+
+    if (
+      tokens.length ===
+      0
+    ) {
+      console.log(
+        "[FCM ORDER] No valid FCM tokens:",
+        order.outletId,
+      );
+
+      return;
+    }
+
+    const messaging =
+      getFirebaseMessaging();
+
+    /*
+     * FCM multicast limit is 500 tokens.
+     * Send in chunks so a larger outlet/device
+     * list does not fail.
+     */
+    const CHUNK_SIZE =
+      500;
+
+    for (
+      let index = 0;
+      index < tokens.length;
+      index += CHUNK_SIZE
+    ) {
+
+      const chunk =
+        tokens.slice(
+          index,
+          index + CHUNK_SIZE
+        );
+
+      const response =
+        await messaging.sendEachForMulticast({
+          tokens:
+            chunk,
+
+          data: {
+            type:
+              "NEW_ORDER",
+
+            orderId:
+              order.orderId,
+
+            outletId:
+              order.outletId,
+
+            total:
+              String(order.total),
+
+            timestamp:
+              Date.now().toString(),
+          },
+
+          android: {
+            priority:
+              "high",
+          },
+        });
+
+      console.log(
+        "[FCM ORDER] SENT:",
+        {
+          orderId:
+            order.orderId,
+
+          outletId:
+            order.outletId,
+
+          successCount:
+            response.successCount,
+
+          failureCount:
+            response.failureCount,
+
+          totalTokens:
+            chunk.length,
+        }
+      );
+
+      /*
+       * Disable invalid/unregistered tokens.
+       *
+       * Do not delete on arbitrary errors;
+       * only mark known invalid-token errors
+       * inactive.
+       */
+      const invalidTokenIndexes =
+        response.responses
+          .map(
+            (
+              result,
+              responseIndex
+            ) => {
+              if (
+                result.success
+              ) {
+                return null;
+              }
+
+              const errorCode =
+                result.error?.code;
+
+              if (
+                errorCode ===
+                  "messaging/registration-token-not-registered" ||
+                errorCode ===
+                  "messaging/invalid-registration-token"
+              ) {
+                return responseIndex;
+              }
+
+              return null;
+            }
+          )
+          .filter(
+            (
+              value
+            ): value is number =>
+              value !== null
+          );
+
+      for (
+        const responseIndex
+        of invalidTokenIndexes
+      ) {
+
+        const token =
+          chunk[
+            responseIndex
+          ];
+
+        await RestaurantDevice.updateOne(
+          {
+            token,
+            outletId:
+              order.outletId,
+          },
+          {
+            $set: {
+              active:
+                false,
+            },
+          }
+        );
+      }
+    }
+
+  } catch (error) {
+
+    /*
+     * IMPORTANT:
+     *
+     * Payment/order confirmation must NOT
+     * become a failed request simply because
+     * FCM is temporarily unavailable.
+     *
+     * Log the FCM failure and allow the
+     * payment flow to remain successful.
+     */
+    console.error(
+      "[FCM ORDER] SEND ERROR:",
+      error,
+    );
+  }
+};
+
+
+// ============================================================
 // MARK PAYMENT AS PAID
 // ============================================================
 
@@ -317,6 +551,25 @@ export const markPaymentAsPaid =
       "confirmed";
 
     await order.save();
+
+    // --------------------------------------------------------
+    // NEW ORDER FCM
+    //
+    // IMPORTANT:
+    // FCM is sent AFTER the order is actually
+    // paid + confirmed.
+    // --------------------------------------------------------
+
+    await sendNewOrderFcm({
+      orderId:
+        order.orderId,
+
+      outletId:
+        outletId,
+
+      total:
+        order.total,
+    });
 
     // --------------------------------------------------------
     // FIND AGENT SESSION
@@ -541,7 +794,8 @@ export const getPaymentByOrder =
     });
   };
 
-  // ============================================================
+
+// ============================================================
 // GET PAYMENTS
 //
 // OWNER:
@@ -551,20 +805,23 @@ export const getPaymentByOrder =
 //   controller always passes assigned outletId
 // ============================================================
 
-export const getAllPayments = async (
-  outletId?: string
-) => {
-  const filter: {
-    outletId?: string;
-  } = {};
+export const getAllPayments =
+  async (
+    outletId?: string
+  ) => {
 
-  if (outletId) {
-    filter.outletId = outletId;
-  }
+    const filter: {
+      outletId?: string;
+    } = {};
 
-  return await Payment.find(
-    filter
-  ).sort({
-    createdAt: -1,
-  });
-};
+    if (outletId) {
+      filter.outletId =
+        outletId;
+    }
+
+    return await Payment.find(
+      filter
+    ).sort({
+      createdAt: -1,
+    });
+  };

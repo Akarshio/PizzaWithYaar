@@ -1,4 +1,4 @@
-import bcrypt from "bcryptjs";
+﻿import bcrypt from "bcryptjs";
 
 import {
   Order,
@@ -596,14 +596,10 @@ const getSalesStartDate =
 export const getSalesReport =
   async (
     period: SalesPeriod,
-    outletId?: string | null
+    outletId?: string | null,
   ) => {
-
     const startDate =
-      getSalesStartDate(
-        period
-      );
-
+      getSalesStartDate(period);
 
     const query: {
       createdAt?: {
@@ -613,128 +609,110 @@ export const getSalesReport =
       outletId?: string | null;
     } = {};
 
-
     if (startDate) {
-
       query.createdAt = {
         $gte: startDate,
       };
-
     }
 
     if (outletId) {
       query.outletId = outletId;
     }
 
-
     const orders =
-      await Order.find(
-        query
-      )
-        .sort({
-          createdAt: -1,
-        });
-
+      await Order.find(query).sort({
+        createdAt: -1,
+      });
 
     const paidOrders =
       orders.filter(
         (order) =>
-          order.paymentStatus ===
-          "paid"
+          order.paymentStatus === "paid",
       );
-
 
     const pendingPayments =
       orders.filter(
         (order) =>
-          order.paymentStatus ===
-          "pending"
+          order.paymentStatus === "pending",
       );
-
 
     const cancelledOrders =
       orders.filter(
         (order) =>
-          order.orderStatus ===
-          "cancelled"
+          order.orderStatus === "cancelled",
       );
-
 
     const revenue =
       paidOrders.reduce(
-        (
-          total,
-          order
-        ) =>
-          total +
-          order.total,
-        0
+        (total, order) =>
+          total + order.total,
+        0,
       );
-
 
     const discountGiven =
       orders.reduce(
-        (
-          total,
-          order
-        ) =>
-          total +
-          order.discount,
-        0
+        (total, order) =>
+          total + order.discount,
+        0,
       );
-
 
     const averageOrderValue =
       paidOrders.length > 0
-        ? revenue /
-          paidOrders.length
+        ? revenue / paidOrders.length
         : 0;
 
+    // ========================================================
+    // PAYMENT BREAKDOWN
+    // ========================================================
 
-    const dailySales =
-      new Map<
-        string,
-        number
-      >();
-
-
-    for (
-      const order of paidOrders
-    ) {
-
-      const date =
-        new Date(
-          order.createdAt
-        );
-
-
-      const key =
-        date
-          .toISOString()
-          .slice(
-            0,
-            10
-          );
-
-
-      dailySales.set(
-
-        key,
-
-        (
-          dailySales.get(
-            key
-          ) ?? 0
-        ) +
-        order.total
-
+    const cashOrders =
+      paidOrders.filter(
+        (order) =>
+          order.paymentMethod === "cash",
       );
 
+    const upiOrders =
+      paidOrders.filter(
+        (order) =>
+          order.paymentMethod === "upi",
+      );
+
+    const cashSales =
+      cashOrders.reduce(
+        (total, order) =>
+          total + order.total,
+        0,
+      );
+
+    const upiSales =
+      upiOrders.reduce(
+        (total, order) =>
+          total + order.total,
+        0,
+      );
+
+    // ========================================================
+    // DAILY SALES
+    // ========================================================
+
+    const dailySales =
+      new Map<string, number>();
+
+    for (const order of paidOrders) {
+      const date =
+        new Date(order.createdAt);
+
+      const key =
+        date.toISOString().slice(0, 10);
+
+      dailySales.set(
+        key,
+        (dailySales.get(key) ?? 0) +
+          order.total,
+      );
     }
 
-
     return {
-
       period,
 
       totalOrders:
@@ -755,26 +733,29 @@ export const getSalesReport =
 
       discountGiven,
 
+      cashSales,
+
+      upiSales,
+
+      cashOrders:
+        cashOrders.length,
+
+      upiOrders:
+        upiOrders.length,
+
       dailySales:
         Array.from(
-          dailySales.entries()
+          dailySales.entries(),
         )
           .sort(
-            (
-              [a],
-              [b]
-            ) =>
-              b.localeCompare(a)
+            ([a], [b]) =>
+              b.localeCompare(a),
           )
           .map(
-            (
-              [date, sales]
-            ) => ({
+            ([date, sales]) => ({
               date,
               sales,
-            })
+            }),
           ),
-
     };
-
   };

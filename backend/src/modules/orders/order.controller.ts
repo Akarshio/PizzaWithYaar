@@ -15,6 +15,7 @@ import {
   createOrder,
   getAllOrders,
   updateOrderStatus,
+  acceptOrder,
   type OrderStatus,
 } from "./order.service.js";
 
@@ -268,6 +269,9 @@ export const updateOrderStatusController =
         OrderStatus[] = [
           "pending",
           "confirmed",
+          "preparing",
+          "ready",
+          "delivery",
           "completed",
           "cancelled",
         ];
@@ -326,6 +330,131 @@ export const updateOrderStatusController =
           error instanceof Error
             ? error.message
             : "Failed to update order status",
+      });
+    }
+  };
+
+
+// ============================================================
+// ADMIN - ACCEPT / CLAIM ORDER
+//
+// Any authenticated owner/manager may attempt to accept.
+// MongoDB performs the actual single-winner race check.
+// ============================================================
+
+export const acceptAdminOrderController =
+  async (
+    req: AuthenticatedAdminRequest,
+    res: Response,
+  ): Promise<void> => {
+    try {
+      const { orderId } = req.params;
+
+      if (
+        typeof orderId !== "string" ||
+        !orderId.trim()
+      ) {
+        res.status(400).json({
+          success: false,
+          message: "Order ID is required",
+        });
+        return;
+      }
+
+      const requestedOutletId =
+        readOutletId(req.body?.outletId);
+
+      let outletId: string | null = null;
+
+      if (req.admin?.role === "manager") {
+        outletId = req.admin.outletId ?? null;
+
+        if (!outletId) {
+          res.status(403).json({
+            success: false,
+            message:
+              "Manager is not assigned to an outlet",
+          });
+          return;
+        }
+
+        if (
+          requestedOutletId &&
+          requestedOutletId !== outletId
+        ) {
+          res.status(403).json({
+            success: false,
+            message:
+              "Manager cannot access another outlet",
+          });
+          return;
+        }
+      } else if (req.admin?.role === "owner") {
+        outletId = requestedOutletId;
+
+        if (!outletId) {
+          res.status(400).json({
+            success: false,
+            message:
+              "outletId is required for owner",
+          });
+          return;
+        }
+      } else {
+        res.status(403).json({
+          success: false,
+          message: "Insufficient permissions",
+        });
+        return;
+      }
+
+      const acceptedBy = req.admin?.id;
+
+      if (
+        !acceptedBy ||
+        !acceptedBy.trim()
+      ) {
+        res.status(401).json({
+          success: false,
+          message:
+            "Authenticated admin identity missing",
+        });
+        return;
+      }
+
+      const result = await acceptOrder(
+        orderId.trim(),
+        outletId,
+        acceptedBy,
+      );
+
+      if (!result.accepted) {
+        res.status(409).json({
+          success: false,
+          code: "ORDER_ALREADY_ACCEPTED",
+          message:
+            "Order has already been accepted",
+          data: result.order,
+        });
+        return;
+      }
+
+      res.status(200).json({
+        success: true,
+        data: result.order,
+      });
+    } catch (error) {
+      console.error(
+        "Accept admin order error:",
+        error,
+      );
+
+      res.status(400).json({
+        success: false,
+        message:
+          error instanceof Error
+            ? error.message
+            : "Failed to accept order",
       });
     }
   };
@@ -552,6 +681,9 @@ export const updateAdminOrderStatusController =
         OrderStatus[] = [
           "pending",
           "confirmed",
+          "preparing",
+          "ready",
+          "delivery",
           "completed",
           "cancelled",
         ];

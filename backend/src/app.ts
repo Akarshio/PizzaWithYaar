@@ -14,6 +14,7 @@ import counterRoutes from "./modules/counter/counter.routes.js";
 import cookieParser from "cookie-parser";
 import outletRoutes from "./modules/outlets/outlet.routes.js";
 import auditRoutes from "./modules/audit/audit.routes.js";
+import deviceRoutes from "./modules/devices/device.routes.js";
 
 const app = express();
 
@@ -158,6 +159,11 @@ app.use(
 app.use(
   "/api/audit",
   auditRoutes
+);
+
+app.use(
+  "/api/devices",
+  deviceRoutes,
 );
 
 export default app;
