@@ -85,3 +85,6 @@ Thumbs.db
 # ============================================================
 
 *.pem
+
+firebase-service-account.local.json
+*.local.json

@@ -9,6 +9,10 @@ import {
   requireCounterAuth,
 } from "../counter/counterAuth.middleware.js";
 
+import {
+  testFcmController,
+} from "./device.controller.js";
+
 const router =
   Router();
 
@@ -22,6 +26,12 @@ router.post(
   "/unregister",
   requireCounterAuth,
   unregisterDeviceController,
+);
+
+router.post(
+  "/test-fcm",
+  requireCounterAuth,
+  testFcmController,
 );
 
 export default router;

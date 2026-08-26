@@ -10,27 +10,35 @@ import {
   getMessaging,
 } from "firebase-admin/messaging";
 
-const SERVICE_ACCOUNT_PATH =
+const RENDER_SECRET_PATH =
   "/etc/secrets/pwyrestaurantapp-firebase-adminsdk-fbsvc-6493c28388.json";
 
-export const getFirebaseMessaging = () => {
-  if (
-    !fs.existsSync(
-      SERVICE_ACCOUNT_PATH,
-    )
-  ) {
+const LOCAL_SECRET_PATH =
+  "firebase-service-account.local.json";
+
+const getServiceAccount = () => {
+  const secretPath =
+    fs.existsSync(RENDER_SECRET_PATH)
+      ? RENDER_SECRET_PATH
+      : LOCAL_SECRET_PATH;
+
+  if (!fs.existsSync(secretPath)) {
     throw new Error(
-      `[Firebase] Service account file not found: ${SERVICE_ACCOUNT_PATH}`,
+      `[Firebase] Service account file not found: ${secretPath}`,
     );
   }
 
+  return JSON.parse(
+    fs.readFileSync(
+      secretPath,
+      "utf8",
+    ),
+  );
+};
+
+export const getFirebaseMessaging = () => {
   const serviceAccount =
-    JSON.parse(
-      fs.readFileSync(
-        SERVICE_ACCOUNT_PATH,
-        "utf8",
-      ),
-    );
+    getServiceAccount();
 
   const firebaseApp =
     getApps().length > 0
