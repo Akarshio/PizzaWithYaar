@@ -1,4 +1,7 @@
-import mongoose, { Document, Schema } from "mongoose";
+import mongoose, {
+  Document,
+  Schema,
+} from "mongoose";
 
 export interface IVariant {
   name: string;
@@ -7,6 +10,7 @@ export interface IVariant {
 
 export interface IAddOn {
   name: string;
+
   prices: {
     regular?: number;
     medium?: number;
@@ -14,107 +18,131 @@ export interface IAddOn {
   };
 }
 
-export interface IMenuItem extends Document {
+export interface IMenuItem
+  extends Document {
   outletId: mongoose.Types.ObjectId;
+
   name: string;
+
   category: string;
+
   description?: string;
+
   imageUrl?: string;
+
   variants: IVariant[];
+
   addOns: IAddOn[];
+
   active: boolean;
 }
 
-const variantSchema = new Schema<IVariant>(
-  {
-    name: {
-      type: String,
-      required: true,
-      trim: true,
-    },
+const variantSchema =
+  new Schema<IVariant>(
+    {
+      name: {
+        type: String,
+        required: true,
+        trim: true,
+      },
 
-    price: {
-      type: Number,
-      required: true,
+      price: {
+        type: Number,
+        required: true,
+      },
     },
+    {
+      _id: false,
+    }
+  );
+
+const addOnSchema =
+  new Schema<IAddOn>(
+    {
+      name: {
+        type: String,
+        required: true,
+        trim: true,
+      },
+
+      prices: {
+        regular: Number,
+        medium: Number,
+        big: Number,
+      },
+    },
+    {
+      _id: false,
+    }
+  );
+
+const menuItemSchema =
+  new Schema<IMenuItem>(
+    {
+      outletId: {
+        type: Schema.Types.ObjectId,
+        ref: "Outlet",
+        required: true,
+        index: true,
+      },
+
+      name: {
+        type: String,
+        required: true,
+        trim: true,
+      },
+
+      category: {
+        type: String,
+        required: true,
+        trim: true,
+      },
+
+      description: {
+        type: String,
+        trim: true,
+      },
+
+      imageUrl: {
+        type: String,
+        trim: true,
+      },
+
+      variants: {
+        type: [variantSchema],
+        default: [],
+      },
+
+      addOns: {
+        type: [addOnSchema],
+        default: [],
+      },
+
+      active: {
+        type: Boolean,
+        default: true,
+      },
+    },
+    {
+      timestamps: true,
+    }
+  );
+
+menuItemSchema.index(
+  {
+    outletId: 1,
+    category: 1,
+    name: 1,
   },
   {
-    _id: false,
+    unique: true,
+    name:
+      "outletId_category_name_unique",
   }
 );
 
-const addOnSchema = new Schema<IAddOn>(
-  {
-    name: {
-      type: String,
-      required: true,
-      trim: true,
-    },
-
-    prices: {
-      regular: Number,
-      medium: Number,
-      big: Number,
-    },
-  },
-  {
-    _id: false,
-  }
-);
-
-const menuItemSchema = new Schema<IMenuItem>(
-  {
-    outletId: {
-      type: Schema.Types.ObjectId,
-      ref: "Outlet",
-      required: true,
-      index: true,
-    },
-
-    name: {
-      type: String,
-      required: true,
-      trim: true,
-    },
-
-    category: {
-      type: String,
-      required: true,
-      trim: true,
-    },
-
-    description: {
-      type: String,
-      trim: true,
-    },
-
-    imageUrl: {
-      type: String,
-      trim: true,
-    },
-
-    variants: {
-      type: [variantSchema],
-      default: [],
-    },
-
-    addOns: {
-      type: [addOnSchema],
-      default: [],
-    },
-
-    active: {
-      type: Boolean,
-      default: true,
-    },
-  },
-  {
-    timestamps: true,
-  }
-);
-
-
-export const MenuItem = mongoose.model<IMenuItem>(
-  "MenuItem",
-  menuItemSchema
-);
+export const MenuItem =
+  mongoose.model<IMenuItem>(
+    "MenuItem",
+    menuItemSchema
+  );
