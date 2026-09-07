@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 
 import { MenuItem } from "./menu.model.js";
+import { Order } from "../orders/order.model.js";
 
 const toObjectId = (
   outletId: string | mongoose.Types.ObjectId
@@ -362,3 +363,125 @@ export const toggleMenuItemActive =
 
     return item;
   };
+
+
+/**
+ * CUSTOMER HOME - POPULAR MENU
+ *
+ * Read-only aggregation.
+ * Only completed + paid orders are used.
+ * Existing order/payment flows are untouched.
+ */
+export const getPopularMenuItems = async (
+  outletId: string | mongoose.Types.ObjectId,
+  limit = 6
+) => {
+  const outletObjectId = toObjectId(outletId);
+
+  const safeLimit = Math.min(
+    Math.max(Number(limit) || 6, 1),
+    12
+  );
+
+  const popularity = await Order.aggregate([
+    {
+      $match: {
+        outletId: outletObjectId,
+        orderStatus: "completed",
+        paymentStatus: "paid",
+      },
+    },
+    {
+      $unwind: "$items",
+    },
+    {
+      $group: {
+        _id: "$items.itemId",
+        totalQuantity: {
+          $sum: "$items.quantity",
+        },
+      },
+    },
+    {
+      $sort: {
+        totalQuantity: -1,
+      },
+    },
+    {
+      $limit: safeLimit,
+    },
+  ]);
+
+  if (popularity.length === 0) {
+    return [];
+  }
+
+  const itemIds = popularity.map(
+    (item) => item._id
+  );
+
+  const menuItems = await MenuItem.find({
+    _id: { $in: itemIds },
+    outletId: outletObjectId,
+    active: true,
+  });
+
+  const itemMap = new Map(
+    menuItems.map((item) => [
+      String(item._id),
+      item,
+    ])
+  );
+
+  return popularity
+    .map((entry) => {
+      const item = itemMap.get(
+        String(entry._id)
+      );
+
+      if (!item) {
+        return null;
+      }
+
+      return {
+        ...item.toObject(),
+        popularity: {
+          totalQuantity: entry.totalQuantity,
+        },
+      };
+    })
+    .filter(
+      (
+        item
+      ): item is NonNullable<typeof item> =>
+        item !== null
+    );
+};
+
+/**
+ * CUSTOMER HOME - RECENTLY ADDED
+ *
+ * Returns the newest active items for one outlet.
+ * Read-only; existing menu/order flows are untouched.
+ */
+export const getRecentMenuItems = async (
+  outletId: string | mongoose.Types.ObjectId,
+  limit = 6
+) => {
+  const outletObjectId = toObjectId(outletId);
+
+  const safeLimit = Math.min(
+    Math.max(Number(limit) || 6, 1),
+    12
+  );
+
+  return await MenuItem.find({
+    outletId: outletObjectId,
+    active: true,
+  })
+    .sort({
+      createdAt: -1,
+      _id: -1,
+    })
+    .limit(safeLimit);
+};

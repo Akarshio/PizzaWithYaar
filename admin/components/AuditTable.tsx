@@ -187,7 +187,7 @@ export default function AuditTable() {
 
   if (loading) {
     return (
-      <div className="rounded-2xl border border-zinc-200 bg-white p-8 text-center text-zinc-500 shadow-sm">
+      <div className="rounded-2xl border border-zinc-400 bg-white p-8 text-center text-zinc-600 shadow-sm">
         Loading audit logs...
       </div>
     );
@@ -199,13 +199,13 @@ export default function AuditTable() {
     logs.length === 0
   ) {
     return (
-      <div className="rounded-2xl border border-red-200 bg-red-50 p-6">
+      <div className="rounded-2xl border border-red-300 bg-red-100 p-6">
 
-        <p className="font-semibold text-red-700">
+        <p className="font-semibold text-red-900">
           Failed to load audit logs
         </p>
 
-        <p className="mt-1 text-sm text-red-600">
+        <p className="mt-1 text-sm text-red-900">
           {error}
         </p>
 
@@ -233,7 +233,7 @@ export default function AuditTable() {
 
       {/* FILTERS */}
 
-      <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
+      <div className="rounded-2xl border border-zinc-400 bg-white p-5 shadow-sm">
 
         <div className="grid gap-4 md:grid-cols-[1fr_1fr_auto]">
 
@@ -241,7 +241,7 @@ export default function AuditTable() {
 
             <label
               htmlFor="audit-action"
-              className="mb-2 block text-sm font-medium text-zinc-700"
+              className="mb-2 block text-sm font-medium text-zinc-800"
             >
               Action
             </label>
@@ -256,7 +256,7 @@ export default function AuditTable() {
                 );
               }}
               placeholder="PAYMENT_CONFIRMED"
-              className="w-full rounded-xl border border-zinc-300 px-4 py-3 text-sm outline-none transition focus:border-pink-500 focus:ring-2 focus:ring-pink-100"
+              className="w-full rounded-xl border border-zinc-400 px-4 py-3 text-sm outline-none transition focus:border-pink-600 focus:ring-2 focus:ring-pink-200"
             />
 
           </div>
@@ -266,7 +266,7 @@ export default function AuditTable() {
 
             <label
               htmlFor="audit-order"
-              className="mb-2 block text-sm font-medium text-zinc-700"
+              className="mb-2 block text-sm font-medium text-zinc-800"
             >
               Order ID
             </label>
@@ -281,7 +281,7 @@ export default function AuditTable() {
                 );
               }}
               placeholder="PWY-..."
-              className="w-full rounded-xl border border-zinc-300 px-4 py-3 text-sm outline-none transition focus:border-pink-500 focus:ring-2 focus:ring-pink-100"
+              className="w-full rounded-xl border border-zinc-400 px-4 py-3 text-sm outline-none transition focus:border-pink-600 focus:ring-2 focus:ring-pink-200"
             />
 
           </div>
@@ -309,7 +309,7 @@ export default function AuditTable() {
               onClick={() => {
                 void clearFilters();
               }}
-              className="rounded-xl border border-zinc-300 px-4 py-3 text-sm font-semibold text-zinc-700 hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-50"
+              className="rounded-xl border border-zinc-400 px-4 py-3 text-sm font-semibold text-zinc-800 hover:bg-zinc-200 disabled:cursor-not-allowed disabled:opacity-50"
             >
               Clear
             </button>
@@ -320,7 +320,7 @@ export default function AuditTable() {
 
 
         {error && logs.length > 0 && (
-          <div className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <div className="mt-4 rounded-xl border border-red-300 bg-red-100 px-4 py-3 text-sm text-red-900">
             {error}
           </div>
         )}
@@ -330,17 +330,17 @@ export default function AuditTable() {
 
       {/* TABLE */}
 
-      <div className="overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm">
+      <div className="overflow-hidden rounded-2xl border border-zinc-400 bg-white shadow-sm">
 
-        <div className="flex items-center justify-between border-b border-zinc-200 px-6 py-5">
+        <div className="flex items-center justify-between border-b border-zinc-400 px-6 py-5">
 
           <div>
 
-            <h2 className="text-lg font-bold text-zinc-900">
+            <h2 className="text-lg font-bold text-zinc-950">
               Audit Logs
             </h2>
 
-            <p className="mt-1 text-sm text-zinc-500">
+            <p className="mt-1 text-sm text-zinc-600">
               {logs.length} log entries
             </p>
 
@@ -353,7 +353,7 @@ export default function AuditTable() {
             onClick={() => {
               void applyFilters();
             }}
-            className="rounded-xl border border-zinc-300 px-4 py-2.5 text-sm font-semibold text-zinc-700 hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-50"
+            className="rounded-xl border border-zinc-400 px-4 py-2.5 text-sm font-semibold text-zinc-800 hover:bg-zinc-200 disabled:cursor-not-allowed disabled:opacity-50"
           >
             Refresh
           </button>
@@ -365,11 +365,11 @@ export default function AuditTable() {
 
           <div className="p-10 text-center">
 
-            <p className="font-semibold text-zinc-800">
+            <p className="font-semibold text-zinc-900">
               No audit logs found.
             </p>
 
-            <p className="mt-1 text-sm text-zinc-500">
+            <p className="mt-1 text-sm text-zinc-600">
               Try clearing your filters.
             </p>
 
@@ -381,31 +381,31 @@ export default function AuditTable() {
 
             <table className="w-full min-w-[1100px] text-left">
 
-              <thead className="bg-zinc-50">
+              <thead className="bg-zinc-200">
 
                 <tr>
 
-                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-600">
                     Action
                   </th>
 
-                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-600">
                     Order
                   </th>
 
-                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-600">
                     Payment
                   </th>
 
-                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-600">
                     Device
                   </th>
 
-                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-600">
                     Metadata
                   </th>
 
-                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-600">
                     Time
                   </th>
 
@@ -423,12 +423,12 @@ export default function AuditTable() {
                       key={
                         log._id
                       }
-                      className="hover:bg-zinc-50"
+                      className="hover:bg-zinc-200"
                     >
 
                       <td className="px-6 py-5">
 
-                        <span className="inline-flex rounded-full bg-zinc-100 px-3 py-1 text-xs font-semibold text-zinc-700">
+                        <span className="inline-flex rounded-full bg-zinc-200 px-3 py-1 text-xs font-semibold text-zinc-800">
                           {
                             log.action
                           }
@@ -437,7 +437,7 @@ export default function AuditTable() {
                       </td>
 
 
-                      <td className="px-6 py-5 text-sm text-zinc-700">
+                      <td className="px-6 py-5 text-sm text-zinc-800">
                         {
                           log.orderId ??
                           "—"
@@ -445,7 +445,7 @@ export default function AuditTable() {
                       </td>
 
 
-                      <td className="px-6 py-5 text-xs text-zinc-500">
+                      <td className="px-6 py-5 text-xs text-zinc-600">
                         {log.paymentId ? (
                           <span
                             title={
@@ -467,7 +467,7 @@ export default function AuditTable() {
                       </td>
 
 
-                      <td className="px-6 py-5 text-sm text-zinc-700">
+                      <td className="px-6 py-5 text-sm text-zinc-800">
                         {
                           log.deviceId ??
                           "—"
@@ -483,7 +483,7 @@ export default function AuditTable() {
                               log.metadata
                             )
                           }
-                          className="max-w-md truncate font-mono text-xs text-zinc-500"
+                          className="max-w-md truncate font-mono text-xs text-zinc-600"
                         >
                           {
                             formatMetadata(
@@ -495,7 +495,7 @@ export default function AuditTable() {
                       </td>
 
 
-                      <td className="whitespace-nowrap px-6 py-5 text-sm text-zinc-500">
+                      <td className="whitespace-nowrap px-6 py-5 text-sm text-zinc-600">
                         {
                           formatDate(
                             log.createdAt

@@ -2,7 +2,7 @@ import AdminUsersTable from "@/components/AdminUsersTable";
 
 export default function UsersPage() {
   return (
-    <div>
+    <div className="pwy-ui-polished-page">
 
       <div className="mb-8">
 

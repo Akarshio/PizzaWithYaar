@@ -1,5 +1,4 @@
-import {
-  Request,
+import type {
   Response,
 } from "express";
 
@@ -7,12 +6,17 @@ import type {
   AuthenticatedCounterRequest,
 } from "../counter/counterAuth.middleware.js";
 
+import type {
+  AuthenticatedAdminRequest,
+} from "../admin/adminAuth.middleware.js";
+
 import {
   createPayment,
   getAllPayments,
   getPaymentByOrder,
   markPaymentAsFailed,
   markPaymentAsPaid,
+  markCustomerCodAsPaid,
 } from "./payment.service.js";
 
 
@@ -25,7 +29,9 @@ export const createPaymentController =
     req: AuthenticatedCounterRequest,
     res: Response
   ): Promise<void> => {
+
     try {
+
       const {
         orderId,
         method,
@@ -71,7 +77,9 @@ export const createPaymentController =
         success: true,
         data: result,
       });
+
     } catch (error) {
+
       console.error(
         "Create payment error:",
         error
@@ -90,17 +98,24 @@ export const createPaymentController =
 
 // ============================================================
 // MARK PAYMENT AS PAID
+//
+// EXISTING PwyAgent / COUNTER FLOW
+//
+// DO NOT CHANGE THIS FLOW.
 // ============================================================
 
 export const markPaymentPaidController =
   async (
-    req: AuthenticatedCounterRequest &
-      Request<{
+    req: AuthenticatedCounterRequest & {
+      params: {
         id: string;
-      }>,
+      };
+    },
     res: Response
   ): Promise<void> => {
+
     try {
+
       const {
         transactionId,
       } = req.body ?? {};
@@ -129,7 +144,9 @@ export const markPaymentPaidController =
         success: true,
         data: payment,
       });
+
     } catch (error) {
+
       console.error(
         "Mark payment paid error:",
         error
@@ -147,18 +164,193 @@ export const markPaymentPaidController =
 
 
 // ============================================================
+// CUSTOMER COD - MARK CASH COLLECTED
+//
+// OWNER + MANAGER
+//
+// This is a completely separate flow from
+// markPaymentPaidController.
+//
+// PwyAgent / counter payment flow is untouched.
+// ============================================================
+
+export const markCustomerCodPaidController =
+  async (
+    req: AuthenticatedAdminRequest & {
+      params: {
+        orderId: string;
+      };
+    },
+    res: Response
+  ): Promise<void> => {
+
+    try {
+
+      const orderId =
+        Array.isArray(
+          req.params.orderId
+        )
+          ? req.params.orderId[0]
+          : req.params.orderId;
+
+      if (
+        typeof orderId !==
+          "string" ||
+        !orderId.trim()
+      ) {
+        res.status(400).json({
+          success: false,
+          message:
+            "Order ID is required",
+        });
+
+        return;
+      }
+
+      let outletId:
+        | string
+        | null = null;
+
+
+      // ------------------------------------------------------
+      // MANAGER
+      // ------------------------------------------------------
+
+      if (
+        req.admin?.role ===
+        "manager"
+      ) {
+
+        outletId =
+          req.admin.outletId ??
+          null;
+
+        if (!outletId) {
+          res.status(403).json({
+            success: false,
+            message:
+              "Manager is not assigned to an outlet",
+          });
+
+          return;
+        }
+
+      }
+
+
+      // ------------------------------------------------------
+      // OWNER
+      // ------------------------------------------------------
+
+      else if (
+        req.admin?.role ===
+        "owner"
+      ) {
+
+        const requestedOutletId =
+          typeof req.body?.outletId ===
+          "string"
+            ? req.body.outletId.trim()
+            : "";
+
+        if (!requestedOutletId) {
+          res.status(400).json({
+            success: false,
+            message:
+              "outletId is required for owner",
+          });
+
+          return;
+        }
+
+        outletId =
+          requestedOutletId;
+
+      }
+
+
+      // ------------------------------------------------------
+      // INVALID ROLE
+      // ------------------------------------------------------
+
+      else {
+
+        res.status(403).json({
+          success: false,
+          message:
+            "Insufficient permissions",
+        });
+
+        return;
+      }
+
+
+      // ------------------------------------------------------
+      // FINAL NULL SAFETY CHECK
+      //
+      // TypeScript now knows outletId is a string.
+      // ------------------------------------------------------
+
+      if (!outletId) {
+        res.status(403).json({
+          success: false,
+          message:
+            "Outlet could not be resolved",
+        });
+
+        return;
+      }
+
+
+      // ------------------------------------------------------
+      // CUSTOMER COD PAYMENT SETTLEMENT
+      // ------------------------------------------------------
+
+      const result =
+        await markCustomerCodAsPaid(
+          orderId.trim(),
+          outletId,
+        );
+
+      res.status(200).json({
+        success: true,
+        data: result,
+      });
+
+    } catch (error) {
+
+      console.error(
+        "Mark customer COD paid error:",
+        error
+      );
+
+      res.status(400).json({
+        success: false,
+        message:
+          error instanceof Error
+            ? error.message
+            : "Failed to mark customer COD as paid",
+      });
+    }
+  };
+
+
+// ============================================================
 // MARK PAYMENT AS FAILED
 // ============================================================
 
 export const markPaymentFailedController =
   async (
-    req: AuthenticatedCounterRequest &
-      Request<{
+    req: AuthenticatedCounterRequest & {
+      params: {
         id: string;
-      }>,
+      };
+    },
     res: Response
   ): Promise<void> => {
+
     try {
+
       const outletId =
         req.counter?.outletId;
 
@@ -182,7 +374,9 @@ export const markPaymentFailedController =
         success: true,
         data: payment,
       });
+
     } catch (error) {
+
       console.error(
         "Mark payment failed error:",
         error
@@ -205,13 +399,16 @@ export const markPaymentFailedController =
 
 export const getPaymentController =
   async (
-    req: AuthenticatedCounterRequest &
-      Request<{
+    req: AuthenticatedCounterRequest & {
+      params: {
         orderId: string;
-      }>,
+      };
+    },
     res: Response
   ): Promise<void> => {
+
     try {
+
       const {
         orderId,
       } = req.params;
@@ -262,7 +459,9 @@ export const getPaymentController =
         success: true,
         data: payment,
       });
+
     } catch (error) {
+
       console.error(
         "Get payment error:",
         error
@@ -278,7 +477,8 @@ export const getPaymentController =
     }
   };
 
-  // ============================================================
+
+// ============================================================
 // ADMIN - GET ALL PAYMENTS
 //
 // OWNER:
@@ -291,9 +491,7 @@ export const getPaymentController =
 
 export const getAdminPaymentsController =
   async (
-    req:
-      import("../admin/adminAuth.middleware.js")
-        .AuthenticatedAdminRequest,
+    req: AuthenticatedAdminRequest,
     res: Response
   ): Promise<void> => {
 
@@ -304,6 +502,7 @@ export const getAdminPaymentsController =
         "string"
           ? req.query.outletId.trim()
           : null;
+
 
       // --------------------------------------------------------
       // MANAGER
@@ -356,6 +555,7 @@ export const getAdminPaymentsController =
 
         return;
       }
+
 
       // --------------------------------------------------------
       // OWNER

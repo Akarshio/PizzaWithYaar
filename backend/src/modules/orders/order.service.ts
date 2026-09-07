@@ -1,8 +1,20 @@
+import mongoose from "mongoose";
 import { MenuItem } from "../menu/menu.model.js";
 import { AddOn } from "../menu/addon.model.js";
 import { findApplicableOffer } from "../offers/offer.service.js";
+import {
+  claimCouponForOrder,
+  validateCoupon,
+} from "../coupons/coupon.service.js";
+import Customer from "../customers/customer.model.js";
+import CustomerAddress from "../addresses/address.model.js";
+import {
+  checkCustomerServiceability,
+  getCustomerDeliveryCharge,
+} from "../serviceability/serviceability.service.js";
 import { Order } from "./order.model.js";
-
+import { Payment } from "../payments/payment.model.js";
+import { assertOrderStatusTransition } from "./orderStatus.service.js";
 
 // ============================================================
 // CREATE ORDER ITEM INPUT
@@ -19,6 +31,30 @@ export interface CreateOrderItemInput {
   }[];
 }
 
+// ============================================================
+// CUSTOMER ORDER INPUT
+// ============================================================
+
+export interface CreateCustomerOrderInput {
+  items: CreateOrderItemInput[];
+
+  outletId: string;
+
+  addressId: string;
+
+  paymentMethod:
+    | "upi"
+    | "cash";
+
+  couponCode?: string;
+}
+
+// ============================================================
+// CUSTOMER ORDER CANCELLATION
+// ============================================================
+
+const CUSTOMER_ORDER_CANCELLATION_WINDOW_MS =
+  60 * 1000;
 
 // ============================================================
 // CALCULATE ORDER
@@ -26,14 +62,18 @@ export interface CreateOrderItemInput {
 
 export const calculateOrder = async (
   items: CreateOrderItemInput[],
-  outletId: string
+  outletId: string,
+  customerId?: string,
+  couponCode?: string,
+  applyOffers = true,
+  deliveryDistanceKm?: number | null,
 ) => {
   if (
     !outletId ||
     !outletId.trim()
   ) {
     throw new Error(
-      "Outlet is required"
+      "Outlet is required",
     );
   }
 
@@ -42,7 +82,7 @@ export const calculateOrder = async (
     items.length === 0
   ) {
     throw new Error(
-      "At least one item is required"
+      "At least one item is required",
     );
   }
 
@@ -55,14 +95,13 @@ export const calculateOrder = async (
   // ==========================================================
 
   for (
-    const inputItem
-    of items
+    const inputItem of items
   ) {
     if (
       inputItem.quantity < 1
     ) {
       throw new Error(
-        "Quantity must be at least 1"
+        "Quantity must be at least 1",
       );
     }
 
@@ -83,7 +122,7 @@ export const calculateOrder = async (
 
     if (!menuItem) {
       throw new Error(
-        `Menu item "${inputItem.itemName}" not found`
+        `Menu item "${inputItem.itemName}" not found`,
       );
     }
 
@@ -95,12 +134,12 @@ export const calculateOrder = async (
       menuItem.variants.find(
         (v) =>
           v.name.toLowerCase() ===
-          inputItem.variant.toLowerCase()
+          inputItem.variant.toLowerCase(),
       );
 
     if (!variant) {
       throw new Error(
-        `Variant "${inputItem.variant}" not available for "${inputItem.itemName}"`
+        `Variant "${inputItem.variant}" not available for "${inputItem.itemName}"`,
       );
     }
 
@@ -113,13 +152,9 @@ export const calculateOrder = async (
     let addonsTotal = 0;
 
     for (
-      const inputAddon
-      of inputItem.addons ?? []
+      const inputAddon of
+        inputItem.addons ?? []
     ) {
-      // ------------------------------------------------------
-      // ADDON - SAME OUTLET ONLY
-      // ------------------------------------------------------
-
       const addon =
         await AddOn.findOne({
           outletId,
@@ -133,39 +168,36 @@ export const calculateOrder = async (
 
       if (!addon) {
         throw new Error(
-          `Add-on "${inputAddon.name}" not found`
+          `Add-on "${inputAddon.name}" not found`,
         );
       }
 
-      // ------------------------------------------------------
-      // ADDON PRICE
-      // ------------------------------------------------------
-
       const addonPrice =
         addon.prices[
-          inputItem.variant as
-            keyof typeof addon.prices
+          inputItem.variant as keyof typeof addon.prices
         ];
 
       if (
-        addonPrice === undefined
+        addonPrice ===
+        undefined
       ) {
         throw new Error(
-          `Add-on "${inputAddon.name}" is not available for variant "${inputItem.variant}"`
+          `Add-on "${inputAddon.name}" is not available for variant "${inputItem.variant}"`,
         );
       }
 
       const addonQuantity =
-        inputAddon.quantity ?? 1;
+        inputAddon.quantity ??
+        1;
 
       if (
         !Number.isInteger(
-          addonQuantity
+          addonQuantity,
         ) ||
         addonQuantity < 1
       ) {
         throw new Error(
-          `Invalid quantity for add-on "${inputAddon.name}"`
+          `Invalid quantity for add-on "${inputAddon.name}"`,
         );
       }
 
@@ -231,19 +263,87 @@ export const calculateOrder = async (
   // OFFER - SAME OUTLET ONLY
   // ==========================================================
 
-  const applicableOffer =
-    await findApplicableOffer(
+  const applicableOffer = applyOffers
+    ? await findApplicableOffer(
+        outletId,
+        subtotal,
+      )
+    : null;
+
+  let selectedOffer = applicableOffer;
+  let coupon: {
+    couponId: mongoose.Types.ObjectId;
+    code: string;
+    name: string;
+    type: "new_user" | "normal";
+    discountType: "flat" | "percentage";
+    discountValue: number;
+  } | null = null;
+  let couponDiscount = 0;
+  let offerDiscount = applicableOffer?.discount ?? 0;
+
+  if (couponCode?.trim()) {
+    if (!customerId) {
+      throw new Error("Customer is required to apply a coupon");
+    }
+
+    console.log(
+      "[COUPON DEBUG] runtime subtotal:",
+      subtotal,
+      "couponCode:",
+      couponCode,
+      "outletId:",
       outletId,
-      subtotal
+      "items:",
+      calculatedItems.map((item) => ({
+        name: item.name,
+        variant: item.variant,
+        quantity: item.quantity,
+        unitPrice: item.unitPrice,
+        itemTotal: item.itemTotal,
+      })),
     );
 
+    const couponResult = await validateCoupon(
+      customerId,
+      outletId,
+      subtotal,
+      couponCode,
+    );
+
+    selectedOffer = null;
+    offerDiscount = 0;
+    couponDiscount = couponResult.couponDiscount;
+
+    coupon = {
+      couponId: couponResult.coupon._id,
+      code: couponResult.coupon.code,
+      name: couponResult.coupon.name,
+      type: couponResult.coupon.type,
+      discountType: couponResult.coupon.discountType,
+      discountValue: couponResult.coupon.discountValue,
+    };
+  }
+
   const discount =
-    applicableOffer
-      ? applicableOffer.discount
-      : 0;
+    Math.min(
+      subtotal,
+      offerDiscount + couponDiscount,
+    );
+
+  const deliveryCharge =
+    deliveryDistanceKm === undefined
+      ? 0
+      : getCustomerDeliveryCharge(
+          deliveryDistanceKm,
+          subtotal,
+        );
 
   const total =
-    subtotal - discount;
+    Math.max(
+      0,
+      subtotal - discount + deliveryCharge,
+    );
 
   // ==========================================================
   // RESULT
@@ -256,45 +356,52 @@ export const calculateOrder = async (
     subtotal,
 
     offer:
-      applicableOffer
+      selectedOffer
         ? {
             offerId:
-              applicableOffer.offer._id,
+              selectedOffer
+                .offer._id,
 
             name:
-              applicableOffer.offer.name,
+              selectedOffer
+                .offer.name,
 
             discountType:
-              applicableOffer.offer
+              selectedOffer
+                .offer
                 .discountType,
 
             discountValue:
-              applicableOffer.offer
+              selectedOffer
+                .offer
                 .discountValue,
           }
         : null,
 
+    coupon,
+    couponDiscount,
     discount,
-
+    deliveryCharge,
     total,
   };
 };
 
+// ============================================================
+// CREATE COUNTER ORDER
+// ============================================================
 
-// ============================================================
-// CREATE ORDER
-// ============================================================
+
 
 export const createOrder = async (
   items: CreateOrderItemInput[],
-  outletId: string
+  outletId: string,
 ) => {
   if (
     !Array.isArray(items) ||
     items.length === 0
   ) {
     throw new Error(
-      "At least one item is required"
+      "At least one item is required",
     );
   }
 
@@ -303,14 +410,14 @@ export const createOrder = async (
     !outletId.trim()
   ) {
     throw new Error(
-      "Outlet is required"
+      "Outlet is required",
     );
   }
 
   const calculated =
     await calculateOrder(
       items,
-      outletId
+      outletId,
     );
 
   const orderId =
@@ -355,6 +462,9 @@ export const createOrder = async (
       total:
         calculated.total,
 
+      fulfillmentType:
+        "dine_in",
+
       paymentMethod:
         "pending",
 
@@ -367,149 +477,972 @@ export const createOrder = async (
 
   return order;
 };
+// ============================================================
+// CUSTOMER - CREATE ORDER
+// ============================================================
 
+export const createCustomerOrder =
+  async (
+    customerId: string,
+    input: CreateCustomerOrderInput,
+  ) => {
+    if (
+      !customerId ||
+      !customerId.trim()
+    ) {
+      throw new Error(
+        "Customer is required",
+      );
+    }
+
+    if (
+      !input ||
+      !Array.isArray(
+        input.items,
+      ) ||
+      input.items.length === 0
+    ) {
+      throw new Error(
+        "At least one item is required",
+      );
+    }
+
+    if (
+      !input.outletId ||
+      !input.outletId.trim()
+    ) {
+      throw new Error(
+        "Outlet is required",
+      );
+    }
+
+    if (
+      !input.addressId ||
+      !input.addressId.trim()
+    ) {
+      throw new Error(
+        "Delivery address is required",
+      );
+    }
+
+    if (
+      input.paymentMethod !==
+        "upi" &&
+      input.paymentMethod !==
+        "cash"
+    ) {
+      throw new Error(
+        "Invalid payment method",
+      );
+    }
+
+    // ========================================================
+    // CUSTOMER
+    // ========================================================
+
+    const customer =
+      await Customer.findById(
+        customerId,
+      );
+
+    if (!customer) {
+      throw new Error(
+        "Customer account not found",
+      );
+    }
+
+    if (!customer.active) {
+      throw new Error(
+        "Customer account is inactive",
+      );
+    }
+
+    // ========================================================
+    // ADDRESS
+    // ========================================================
+
+    const address =
+      await CustomerAddress.findOne(
+        {
+          _id:
+            input.addressId,
+          customerId:
+            customer._id,
+        },
+      );
+
+    if (!address) {
+      throw new Error(
+        "Delivery address not found",
+      );
+    }
+
+    // ========================================================
+    // SERVICEABILITY
+    // ========================================================
+
+    const serviceability =
+      await checkCustomerServiceability(
+        address.latitude,
+        address.longitude,
+      );
+
+    if (
+      !serviceability.available
+    ) {
+      throw new Error(
+        "This delivery address is outside the 7 km delivery range",
+      );
+    }
+
+    if (
+      !serviceability.outlet
+    ) {
+      throw new Error(
+        "No delivery outlet is available for this location",
+      );
+    }
+
+    // ========================================================
+    // OUTLET MUST MATCH SERVICEABILITY
+    // ========================================================
+
+    const resolvedOutletId =
+      serviceability.outlet.id;
+
+    if (
+      input.outletId !==
+      resolvedOutletId
+    ) {
+      throw new Error(
+        "Selected outlet does not serve this delivery address",
+      );
+    }
+
+    // ========================================================
+    // COD PERMISSION
+    // ========================================================
+
+    if (
+      input.paymentMethod ===
+        "cash" &&
+      !customer.cashOnDeliveryEnabled
+    ) {
+      throw new Error(
+        "Cash on Delivery is disabled for this customer",
+      );
+    }
+
+    // ========================================================
+    // CALCULATE
+    // ========================================================
+
+    const calculated =
+      await calculateOrder(
+        input.items,
+        resolvedOutletId,
+        customerId,
+        input.couponCode,
+        false,
+        serviceability.distanceKm,
+      );
+
+    const createdAt =
+      new Date();
+
+    const cancellationDeadline =
+      new Date(
+        createdAt.getTime() +
+          CUSTOMER_ORDER_CANCELLATION_WINDOW_MS,
+      );
+
+    // ========================================================
+    // ADDRESS SNAPSHOT
+    // ========================================================
+
+    const deliveryAddress =
+      {
+        receiverName:
+          address.receiverName,
+
+        receiverPhone:
+          address.receiverPhone,
+
+        addressLine1:
+          address.addressLine1,
+
+        addressLine2:
+          address.addressLine2,
+
+        landmark:
+          address.landmark,
+
+        city:
+          address.city,
+
+        state:
+          address.state,
+
+        pincode:
+          address.pincode,
+
+        latitude:
+          address.latitude,
+
+        longitude:
+          address.longitude,
+
+        deliveryLocationUrl:
+          `https://www.google.com/maps?q=${address.latitude},${address.longitude}`,
+      };
+
+    // ========================================================
+    // ORDER ID
+    // ========================================================
+
+    const orderId =
+      `PWY-${Date.now()}-${Math.floor(
+        Math.random() * 1000,
+      )
+        .toString()
+        .padStart(3, "0")}`;
+
+    // ========================================================
+    // ATOMIC ORDER + PAYMENT CREATION
+    // ========================================================
+
+    const session =
+      await mongoose.startSession();
+
+    try {
+      let createdOrder: InstanceType<typeof Order> | null = null;
+      let createdPayment: InstanceType<typeof Payment> | null = null;
+
+      await session.withTransaction(async () => {
+        const orders = await Order.create(
+          [
+            {
+              orderId,
+              outletId: new mongoose.Types.ObjectId(resolvedOutletId),
+              customerId: customer._id,
+              source: "customer_app",
+              fulfillmentType: "delivery",
+              deliveryAddress,
+              customerCancellationDeadlineAt: cancellationDeadline,
+              cancelledAt: null,
+              cancellationReason: null,
+              items: calculated.items,
+              subtotal: calculated.subtotal,
+              offer: calculated.offer
+                ? {
+                    offerId: calculated.offer.offerId,
+                    name: calculated.offer.name,
+                    discountType: calculated.offer.discountType,
+                    discountValue: calculated.offer.discountValue,
+                  }
+                : null,
+              coupon: calculated.coupon
+                ? {
+                    couponId: calculated.coupon.couponId,
+                    code: calculated.coupon.code,
+                    name: calculated.coupon.name,
+                    type: calculated.coupon.type,
+                    discountType: calculated.coupon.discountType,
+                    discountValue: calculated.coupon.discountValue,
+                    discount: calculated.couponDiscount,
+                  }
+                : null,
+              discount: calculated.discount,
+              deliveryCharge: calculated.deliveryCharge,
+              total: calculated.total,
+              paymentMethod: input.paymentMethod,
+              paymentStatus: "pending",
+              orderStatus: "pending",
+              acceptedBy: null,
+              acceptedAt: null,
+              createdAt,
+              updatedAt: createdAt,
+            },
+          ],
+          { session },
+        );
+
+        createdOrder = orders[0] ?? null;
+
+        if (!createdOrder) {
+          throw new Error("Failed to create customer order");
+        }
+
+        if (input.couponCode?.trim()) {
+          await claimCouponForOrder(
+            session,
+            {
+              customerId: customer._id,
+              outletId: new mongoose.Types.ObjectId(resolvedOutletId),
+              subtotal: calculated.subtotal,
+              couponCode: input.couponCode,
+              discount: calculated.couponDiscount,
+              orderId: createdOrder._id,
+              orderReference: createdOrder.orderId,
+            },
+          );
+        }
+
+        const payments = await Payment.create(
+          [
+            {
+              orderId: createdOrder._id,
+              orderReference: createdOrder.orderId,
+              outletId: new mongoose.Types.ObjectId(resolvedOutletId),
+              amount: createdOrder.total,
+              method: input.paymentMethod,
+              status: "pending",
+            },
+          ],
+          { session },
+        );
+
+        createdPayment = payments[0] ?? null;
+
+        if (!createdPayment) {
+          throw new Error("Failed to create customer payment");
+        }
+      });
+
+      if (!createdOrder || !createdPayment) {
+        throw new Error(
+          "Customer order transaction completed without order/payment",
+        );
+      }
+
+      return {
+        order: createdOrder,
+        payment: createdPayment,
+        alreadyPaid: false,
+      };
+    } catch (error) {
+      console.error(
+        "[CUSTOMER ORDER] ATOMIC CREATE FAILED:",
+        error,
+      );
+      throw error;
+    } finally {
+      await session.endSession();
+    }
+  };
 
 // ============================================================
 // GET ORDERS FOR ONE OUTLET
 //
-// PAID and CANCELLED orders are visible.
-// Pending/unpaid orders remain available to payment/cancellation
-// flows but are hidden from the admin list.
+// Restaurant/Admin visibility:
+//
+// 1. All paid orders.
+// 2. Cancelled orders.
+// 3. Customer COD orders that are still pending/unpaid.
+//
+// Customer COD orders are intentionally visible because the
+// restaurant must manually accept them before preparation.
+//
+// Existing counter/admin behavior remains outlet-scoped.
 // ============================================================
 
-export const getAllOrders = async (
-  outletId: string
+export const getAllOrders =
+  async (
+    outletId: string,
+  ) => {
+    if (!outletId || !outletId.trim()) {
+      throw new Error("Outlet is required");
+    }
+
+    return await Order.find({
+      outletId: outletId.trim(),
+      $or: [
+        {
+          orderStatus: {
+            $in: [
+              "confirmed",
+              "preparing",
+              "ready",
+              "delivery",
+              "completed",
+              "cancelled",
+            ],
+          },
+        },
+        {
+          source: "customer_app",
+          paymentMethod: "cash",
+          paymentStatus: "pending",
+          orderStatus: "pending",
+        },
+      ],
+    }).sort({
+      createdAt: -1,
+    });
+  };
+
+// ============================================================
+// CUSTOMER - GET ORDERS
+// ============================================================
+
+export const getCustomerOrders =
+  async (
+    customerId: string,
+  ) => {
+    if (
+      !customerId ||
+      !customerId.trim()
+    ) {
+      throw new Error(
+        "Customer is required",
+      );
+    }
+
+    return await Order.find({
+      customerId,
+
+      source:
+        "customer_app",
+    })
+      .sort({
+        createdAt: -1,
+      })
+      .lean();
+  };
+
+// ============================================================
+// CUSTOMER - GET SINGLE ORDER
+// ============================================================
+
+export const getCustomerOrderById =
+  async (
+    customerId: string,
+    orderId: string,
+  ) => {
+    if (
+      !customerId ||
+      !customerId.trim()
+    ) {
+      throw new Error(
+        "Customer is required",
+      );
+    }
+
+    if (
+      !orderId ||
+      !orderId.trim()
+    ) {
+      throw new Error(
+        "Order ID is required",
+      );
+    }
+
+    const order =
+      await Order.findOne({
+        orderId:
+          orderId.trim(),
+
+        customerId,
+
+        source:
+          "customer_app",
+      }).lean();
+
+    if (!order) {
+      throw new Error(
+        "Order not found",
+      );
+    }
+
+    return order;
+  };
+
+// ============================================================
+// CUSTOMER - CANCEL ORDER
+//
+// First 60 seconds only.
+// Paid + unpaid both allowed.
+// ============================================================
+
+export const cancelCustomerOrder = async (
+  customerId: string,
+  orderId: string,
+  cancellationReason?: string,
 ) => {
-  if (
-    !outletId ||
-    !outletId.trim()
-  ) {
+  if (!customerId || !customerId.trim()) {
+    throw new Error("Customer is required");
+  }
+
+  if (!orderId || !orderId.trim()) {
+    throw new Error("Order ID is required");
+  }
+
+  const cleanCustomerId = customerId.trim();
+  const cleanOrderId = orderId.trim();
+
+  const reason =
+    typeof cancellationReason === "string"
+      ? cancellationReason.trim()
+      : "";
+
+  if (reason.length > 200) {
     throw new Error(
-      "Outlet is required"
+      "Cancellation reason must be 200 characters or less",
     );
   }
 
-  return await Order.find({
-    outletId,
+  const finalReason =
+    reason || "Customer cancelled the order";
 
-    $or: [
-      {
-        paymentStatus:
-          "paid",
-      },
-      {
-        orderStatus:
-          "cancelled",
-      },
-    ],
-  }).sort({
-    createdAt: -1,
-  });
+  const now = new Date();
+
+  const session = await mongoose.startSession();
+
+  try {
+    let cancelledOrder:
+      | InstanceType<typeof Order>
+      | null = null;
+
+    let cleanedPayment:
+      | InstanceType<typeof Payment>
+      | null = null;
+
+    await session.withTransaction(async () => {
+      // ========================================================
+      // FIND CUSTOMER ORDER
+      // ========================================================
+
+      const order = await Order.findOne({
+        orderId: cleanOrderId,
+        customerId: cleanCustomerId,
+        source: "customer_app",
+      }).session(session);
+
+      if (!order) {
+        throw new Error("Order not found");
+      }
+
+      // ========================================================
+      // ALREADY CANCELLED
+      // ========================================================
+
+      if (order.orderStatus === "cancelled") {
+        throw new Error("Order is already cancelled");
+      }
+
+      // ========================================================
+      // ONLY CUSTOMER-CANCELLABLE PAYMENT STATES
+      // ========================================================
+
+      if (order.paymentStatus === "paid") {
+        throw new Error(
+          "Paid orders cannot be cancelled",
+        );
+      }
+
+      // ========================================================
+      // 60-SECOND CUSTOMER CANCELLATION WINDOW
+      // ========================================================
+
+      const deadline =
+        order.customerCancellationDeadlineAt;
+
+      if (
+        !deadline ||
+        deadline.getTime() < now.getTime()
+      ) {
+        throw new Error(
+          "Order cancellation window has expired",
+        );
+      }
+
+      // ========================================================
+      // FIND PAYMENT
+      //
+      // Payment is retained for audit/history.
+      // It is NEVER deleted during cancellation.
+      // ========================================================
+
+      const payment = await Payment.findOne({
+        orderReference: order.orderId,
+        outletId: order.outletId,
+        orderId: order._id,
+      }).session(session);
+
+      // A payment that is already paid means cancellation
+      // must not proceed, even if Order.paymentStatus is stale.
+      if (
+        payment &&
+        payment.status === "paid"
+      ) {
+        throw new Error(
+          "Paid payments cannot be cancelled",
+        );
+      }
+
+      // ========================================================
+      // CANCEL ORDER
+      // ========================================================
+
+      order.orderStatus = "cancelled";
+
+      order.paymentStatus = "failed";
+
+      order.cancelledAt = now;
+
+      order.cancellationReason =
+        finalReason;
+
+      await order.save({
+        session,
+      });
+
+      cancelledOrder = order;
+
+      // ========================================================
+      // PAYMENT CLEANUP
+      //
+      // Keep the payment document.
+      // Change only pending -> failed.
+      // ========================================================
+
+      if (
+        payment &&
+        payment.status === "pending"
+      ) {
+        payment.status = "failed";
+
+        await payment.save({
+          session,
+        });
+
+        cleanedPayment = payment;
+      }
+    });
+
+    // ==========================================================
+    // SUCCESS
+    // ==========================================================
+
+    if (!cancelledOrder) {
+      throw new Error(
+        "Order cancellation transaction failed",
+      );
+    }
+
+    return {
+      cancelled: true,
+      order: cancelledOrder,
+      payment: cleanedPayment,
+    };
+  } catch (error) {
+    console.error(
+      "[CUSTOMER ORDER] CANCELLATION FAILED:",
+      error,
+    );
+
+    throw error;
+  } finally {
+    await session.endSession();
+  }
 };
-
 
 // ============================================================
 // ACCEPT / CLAIM ORDER
 //
-// Exactly one owner/manager can claim a paid + confirmed order.
-// This is intentionally atomic at MongoDB level.
+// Existing paid flow:
+//   paid + confirmed -> preparing
+//
+// New customer COD flow:
+//   customer_app + cash + pending + pending
+//        -> preparing
+//
+// COD remains unpaid until payment is actually collected.
 // ============================================================
 
-export const acceptOrder = async (
-  orderId: string,
-  outletId: string,
-  acceptedBy: string,
-) => {
-  if (!orderId?.trim()) {
-    throw new Error("Order ID is required");
-  }
+// ============================================================
+// ACCEPT / CLAIM ORDER
+//
+// Allowed:
+//
+// A) Existing paid order
+//    paymentStatus = paid
+//    orderStatus = confirmed
+//
+// B) Customer COD order
+//    source = customer_app
+//    paymentMethod = cash
+//    paymentStatus = pending
+//    orderStatus = pending
+//
+// Both are atomically claimed.
+//
+// Exactly one manager/owner can accept.
+// ============================================================
 
-  if (!outletId?.trim()) {
-    throw new Error("Outlet is required");
-  }
+export const acceptOrder =
+  async (
+    orderId: string,
+    outletId: string,
+    acceptedBy: string,
+  ) => {
+    if (
+      !orderId?.trim()
+    ) {
+      throw new Error(
+        "Order ID is required",
+      );
+    }
 
-  if (!acceptedBy?.trim()) {
-    throw new Error("Accepting user is required");
-  }
+    if (
+      !outletId?.trim()
+    ) {
+      throw new Error(
+        "Outlet is required",
+      );
+    }
 
-  const order =
-    await Order.findOneAndUpdate(
-      {
-        orderId: orderId.trim(),
-        outletId: outletId.trim(),
-        paymentStatus: "paid",
-        orderStatus: "confirmed",
-        $or: [
-          { acceptedBy: { $exists: false } },
-          { acceptedBy: null },
-          { acceptedBy: "" },
-        ],
-      },
-      {
-        $set: {
-          acceptedBy: acceptedBy.trim(),
-          acceptedAt: new Date(),
-          orderStatus: "preparing",
-        },
-      },
-      {
-        returnDocument: "after",
-        runValidators: true,
-      },
-    );
+    if (
+      !acceptedBy?.trim()
+    ) {
+      throw new Error(
+        "Accepting user is required",
+      );
+    }
 
-  if (order) {
-    return {
-      accepted: true,
-      order,
-    };
-  }
-
-  const existing =
-    await Order.findOne({
+    const currentOrder = await Order.findOne({
       orderId: orderId.trim(),
       outletId: outletId.trim(),
-    }).select(
-      "orderId outletId paymentStatus orderStatus acceptedBy acceptedAt",
-    );
+    });
 
-  if (!existing) {
+    if (!currentOrder) {
+      throw new Error(`Order "${orderId}" not found in this outlet`);
+    }
+
+    const currentCustomerCod =
+      currentOrder.source === "customer_app" &&
+      currentOrder.paymentMethod === "cash" &&
+      currentOrder.paymentStatus === "pending" &&
+      currentOrder.orderStatus === "pending";
+
+    if (currentCustomerCod) {
+      const pendingPayment = await Payment.findOne({
+        orderId: currentOrder._id,
+        orderReference: currentOrder.orderId,
+        outletId: currentOrder.outletId,
+        method: "cash",
+        status: "pending",
+      });
+
+      if (!pendingPayment) {
+        throw new Error(
+          "Customer COD order cannot be accepted because its pending payment record is missing",
+        );
+      }
+
+      if (pendingPayment.amount !== currentOrder.total) {
+        throw new Error(
+          "Customer COD payment amount does not match order total",
+        );
+      }
+    }
+
+    const order =
+      await Order.findOneAndUpdate(
+        {
+          orderId:
+            orderId.trim(),
+
+          outletId:
+            outletId.trim(),
+
+          $and: [
+            {
+              $or: [
+                // ------------------------------------------------
+                // EXISTING PAID ORDER
+                // ------------------------------------------------
+
+                {
+                  paymentStatus:
+                    "paid",
+
+                  orderStatus:
+                    "confirmed",
+                },
+
+                // ------------------------------------------------
+                // CUSTOMER COD ORDER
+                // ------------------------------------------------
+
+                {
+                  source:
+                    "customer_app",
+
+                  paymentMethod:
+                    "cash",
+
+                  paymentStatus:
+                    "pending",
+
+                  orderStatus:
+                    "pending",
+                },
+              ],
+            },
+
+            // ----------------------------------------------------
+            // NOT ALREADY ACCEPTED
+            // ----------------------------------------------------
+
+            {
+              $or: [
+                {
+                  acceptedBy: {
+                    $exists: false,
+                  },
+                },
+
+                {
+                  acceptedBy:
+                    null,
+                },
+
+                {
+                  acceptedBy:
+                    "",
+                },
+              ],
+            },
+          ],
+        },
+
+        {
+          $set: {
+            acceptedBy:
+              acceptedBy.trim(),
+
+            acceptedAt:
+              new Date(),
+
+            orderStatus:
+              "preparing",
+          },
+        },
+
+        {
+          returnDocument:
+            "after",
+
+          runValidators:
+            true,
+        },
+      );
+
+    // ----------------------------------------------------------
+    // SUCCESS
+    // ----------------------------------------------------------
+
+    if (order) {
+      return {
+        accepted: true,
+        order,
+      };
+    }
+
+    // ----------------------------------------------------------
+    // FIND EXISTING ORDER TO PROVIDE CORRECT ERROR
+    // ----------------------------------------------------------
+
+    const existing =
+      await Order.findOne({
+        orderId:
+          orderId.trim(),
+
+        outletId:
+          outletId.trim(),
+      }).select(
+        "orderId outletId customerId source paymentMethod paymentStatus orderStatus acceptedBy acceptedAt",
+      );
+
+    if (!existing) {
+      throw new Error(
+        `Order "${orderId}" not found in this outlet`,
+      );
+    }
+
+    // ----------------------------------------------------------
+    // ALREADY ACCEPTED
+    // ----------------------------------------------------------
+
+    if (
+      existing.acceptedBy
+    ) {
+      return {
+        accepted: false,
+
+        order:
+          existing,
+
+        reason:
+          "already_accepted",
+      };
+    }
+
+    // ----------------------------------------------------------
+    // CUSTOMER COD
+    // ----------------------------------------------------------
+
+    const isCustomerCod =
+      existing.source ===
+        "customer_app" &&
+      existing.paymentMethod ===
+        "cash" &&
+      existing.paymentStatus ===
+        "pending" &&
+      existing.orderStatus ===
+        "pending";
+
+    if (
+      isCustomerCod
+    ) {
+      throw new Error(
+        "Customer COD order could not be accepted",
+      );
+    }
+
+    // ----------------------------------------------------------
+    // PAID ORDER
+    // ----------------------------------------------------------
+
+    if (
+      existing.paymentStatus !==
+      "paid"
+    ) {
+      throw new Error(
+        "Only paid orders or customer COD orders can be accepted",
+      );
+    }
+
+    if (
+      existing.orderStatus !==
+      "confirmed"
+    ) {
+      return {
+        accepted: false,
+
+        order:
+          existing,
+
+        reason:
+          "already_accepted",
+      };
+    }
+
     throw new Error(
-      `Order "${orderId}" not found in this outlet`,
+      "Order could not be accepted",
     );
-  }
-
-  if (
-    existing.paymentStatus !== "paid"
-  ) {
-    throw new Error(
-      "Only paid orders can be accepted",
-    );
-  }
-
-  if (
-    existing.orderStatus !== "confirmed"
-  ) {
-    return {
-      accepted: false,
-      order: existing,
-      reason: "already_accepted",
-    };
-  }
-
-  if (existing.acceptedBy) {
-    return {
-      accepted: false,
-      order: existing,
-      reason: "already_accepted",
-    };
-  }
-
-  throw new Error(
-    "Order could not be accepted",
-  );
-};
-
+  };
 // ============================================================
 // UPDATE ORDER STATUS
 // ============================================================
@@ -523,66 +1456,63 @@ export type OrderStatus =
   | "completed"
   | "cancelled";
 
-
 export const updateOrderStatus =
   async (
     orderId: string,
     status: OrderStatus,
-    outletId: string
+    outletId: string,
   ) => {
-    if (
-      !outletId ||
-      !outletId.trim()
-    ) {
-      throw new Error(
-        "Outlet is required"
-      );
+    if (!outletId?.trim()) {
+      throw new Error("Outlet is required");
     }
 
-    const order =
-      await Order.findOneAndUpdate(
-        {
-          orderId,
-          outletId,
-        },
-
-        {
-          $set: {
-            orderStatus:
-              status,
-          },
-        },
-
-        {
-          new: true,
-          runValidators: true,
-        }
-      );
+    const order = await Order.findOne({
+      orderId: orderId.trim(),
+      outletId: outletId.trim(),
+    });
 
     if (!order) {
       throw new Error(
-        `Order "${orderId}" not found in this outlet`
+        `Order "${orderId}" not found in this outlet`,
       );
     }
+
+    assertOrderStatusTransition(
+      order.orderStatus as OrderStatus,
+      status,
+    );
+
+    if (
+      status === "completed" &&
+      order.paymentMethod === "cash" &&
+      order.source === "customer_app" &&
+      order.paymentStatus !== "paid"
+    ) {
+      throw new Error(
+        "Customer COD payment must be collected before order completion",
+      );
+    }
+
+    order.orderStatus = status;
+    await order.save();
 
     return order;
   };
 
-
 // ============================================================
-// CANCEL CURRENT ORDER
+// CANCEL CURRENT COUNTER ORDER
 //
-// Only unpaid/pending orders can be cancelled.
+// Existing counter behavior preserved.
 // ============================================================
 
 export const cancelUnpaidOrder =
   async (
     orderId: string,
-    outletId: string
+    outletId: string,
   ) => {
     if (!orderId) {
       throw new Error(
-        "Order ID is required"
+        "Order ID is required",
       );
     }
 
@@ -591,18 +1521,15 @@ export const cancelUnpaidOrder =
       !outletId.trim()
     ) {
       throw new Error(
-        "Outlet is required"
+        "Outlet is required",
       );
     }
-
-    // --------------------------------------------------------
-    // TRY TO CANCEL ONLY PENDING UNPAID ORDER
-    // --------------------------------------------------------
 
     const order =
       await Order.findOneAndUpdate(
         {
           orderId,
+
           outletId,
 
           paymentStatus:
@@ -611,27 +1538,23 @@ export const cancelUnpaidOrder =
           orderStatus:
             "pending",
         },
-
         {
           $set: {
             orderStatus:
               "cancelled",
           },
         },
-
         {
           new: true,
-          runValidators: true,
-        }
+
+          runValidators:
+            true,
+        },
       );
 
     if (order) {
       return order;
     }
-
-    // --------------------------------------------------------
-    // FIND ORDER ONLY INSIDE SAME OUTLET
-    // --------------------------------------------------------
 
     const existingOrder =
       await Order.findOne({
@@ -641,7 +1564,7 @@ export const cancelUnpaidOrder =
 
     if (!existingOrder) {
       throw new Error(
-        `Order "${orderId}" not found in this outlet`
+        `Order "${orderId}" not found in this outlet`,
       );
     }
 
@@ -650,7 +1573,7 @@ export const cancelUnpaidOrder =
       "paid"
     ) {
       throw new Error(
-        "Paid orders cannot be cancelled"
+        "Paid orders cannot be cancelled",
       );
     }
 
@@ -659,11 +1582,11 @@ export const cancelUnpaidOrder =
       "cancelled"
     ) {
       throw new Error(
-        "Order is already cancelled"
+        "Order is already cancelled",
       );
     }
 
     throw new Error(
-      "Only pending unpaid orders can be cancelled"
+      "Only pending unpaid orders can be cancelled",
     );
   };

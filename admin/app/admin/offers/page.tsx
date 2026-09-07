@@ -3,7 +3,7 @@ import OffersTable from "@/components/OfferTable";
 
 export default function OffersPage() {
   return (
-    <div>
+    <div className="pwy-ui-polished-page">
 
       <div className="mb-8">
 

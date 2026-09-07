@@ -3,6 +3,10 @@ import mongoose, {
   Schema,
 } from "mongoose";
 
+// ============================================================
+// ORDER ITEM
+// ============================================================
+
 export interface IOrderItem {
   itemId: mongoose.Types.ObjectId;
   name: string;
@@ -20,12 +24,64 @@ export interface IOrderItem {
   itemTotal: number;
 }
 
+// ============================================================
+// ORDER OFFER
+// ============================================================
+
 export interface IOrderOffer {
   offerId: mongoose.Types.ObjectId;
   name: string;
-  discountType: "flat" | "percentage";
+  discountType:
+    | "flat"
+    | "percentage";
   discountValue: number;
 }
+
+export interface IOrderCoupon {
+  couponId: mongoose.Types.ObjectId;
+  code: string;
+  name: string;
+  type: "new_user" | "normal";
+  discountType:
+    | "flat"
+    | "percentage";
+  discountValue: number;
+  discount: number;
+}
+
+// ============================================================
+// ORDER SOURCE
+// ============================================================
+
+export type OrderSource =
+  | "pwy_agent"
+  | "counter"
+  | "customer_app";
+
+// ============================================================
+// DELIVERY ADDRESS SNAPSHOT
+// ============================================================
+
+export interface IOrderDeliveryAddress {
+  receiverName: string;
+  receiverPhone: string;
+
+  addressLine1: string;
+  addressLine2?: string;
+  landmark?: string;
+
+  city: string;
+  state: string;
+  pincode: string;
+
+  latitude: number;
+  longitude: number;
+  deliveryLocationUrl: string;
+}
+
+// ============================================================
+// ORDER STATUS
+// ============================================================
 
 export type OrderStatus =
   | "pending"
@@ -36,18 +92,63 @@ export type OrderStatus =
   | "completed"
   | "cancelled";
 
-export interface IOrder extends Document {
+// ============================================================
+// ORDER
+// ============================================================
+
+export interface IOrder
+  extends Document {
   orderId: string;
+
   outletId: mongoose.Types.ObjectId;
 
+  // ----------------------------------------------------------
+  // CUSTOMER ORDER FIELDS
+  // ----------------------------------------------------------
+
+  customerId?: mongoose.Types.ObjectId;
+
+  source?: OrderSource;
+
+  fulfillmentType?:
+    "dine_in" | "delivery";
+
+  deliveryAddress?:
+    IOrderDeliveryAddress;
+
+  customerCancellationDeadlineAt?:
+    Date | null;
+
+  cancelledAt?:
+    Date | null;
+
+  cancellationReason?:
+    string | null;
+
+  // ----------------------------------------------------------
+  // ORDER ITEMS
+  // ----------------------------------------------------------
+
   items: IOrderItem[];
+
+  // ----------------------------------------------------------
+  // PRICING
+  // ----------------------------------------------------------
 
   subtotal: number;
 
   offer?: IOrderOffer | null;
 
+  coupon?: IOrderCoupon | null;
+
   discount: number;
+  deliveryCharge: number;
+
   total: number;
+
+  // ----------------------------------------------------------
+  // PAYMENT
+  // ----------------------------------------------------------
 
   paymentMethod:
     | "upi"
@@ -59,15 +160,33 @@ export interface IOrder extends Document {
     | "paid"
     | "failed";
 
+  // ----------------------------------------------------------
+  // ORDER STATUS
+  // ----------------------------------------------------------
+
   orderStatus: OrderStatus;
 
-  // Exactly one staff member can accept an incoming order.
+  // ----------------------------------------------------------
+  // ACCEPTANCE
+  // ----------------------------------------------------------
+
+  // Exactly one staff member can accept
+  // an incoming order.
   acceptedBy?: string | null;
+
   acceptedAt?: Date | null;
+
+  // ----------------------------------------------------------
+  // TIMESTAMPS
+  // ----------------------------------------------------------
 
   createdAt: Date;
   updatedAt: Date;
 }
+
+// ============================================================
+// ORDER ITEM SCHEMA
+// ============================================================
 
 const orderItemSchema =
   new Schema<IOrderItem>(
@@ -138,6 +257,57 @@ const orderItemSchema =
     },
   );
 
+// ============================================================
+// ORDER OFFER SCHEMA
+// ============================================================
+
+const orderCouponSchema =
+  new Schema<IOrderCoupon>(
+    {
+      couponId: {
+        type: Schema.Types.ObjectId,
+        ref: "CustomerCoupon",
+        required: true,
+      },
+      code: {
+        type: String,
+        required: true,
+        trim: true,
+        uppercase: true,
+      },
+      name: {
+        type: String,
+        required: true,
+        trim: true,
+      },
+      type: {
+        type: String,
+        enum: ["new_user", "normal"],
+        required: true,
+      },
+      discountType: {
+        type: String,
+        enum: ["flat", "percentage"],
+        required: true,
+      },
+      discountValue: {
+        type: Number,
+        required: true,
+        min: 0,
+      },
+      discount: {
+        type: Number,
+        required: true,
+        min: 0,
+      },
+    },
+    { _id: false },
+  );
+
+// ============================================================
+// ORDER OFFER SCHEMA
+// ============================================================
+
 const orderOfferSchema =
   new Schema<IOrderOffer>(
     {
@@ -154,7 +324,10 @@ const orderOfferSchema =
 
       discountType: {
         type: String,
-        enum: ["flat", "percentage"],
+        enum: [
+          "flat",
+          "percentage",
+        ],
         required: true,
       },
 
@@ -169,15 +342,108 @@ const orderOfferSchema =
     },
   );
 
+// ============================================================
+// DELIVERY ADDRESS SNAPSHOT SCHEMA
+// ============================================================
+
+const orderDeliveryAddressSchema =
+  new Schema<IOrderDeliveryAddress>(
+    {
+      receiverName: {
+        type: String,
+        required: true,
+        trim: true,
+      },
+
+      receiverPhone: {
+        type: String,
+        required: true,
+        trim: true,
+      },
+
+      addressLine1: {
+        type: String,
+        required: true,
+        trim: true,
+      },
+
+      addressLine2: {
+        type: String,
+        trim: true,
+        default: undefined,
+      },
+
+      landmark: {
+        type: String,
+        trim: true,
+        default: undefined,
+      },
+
+      city: {
+        type: String,
+        required: true,
+        trim: true,
+      },
+
+      state: {
+        type: String,
+        required: true,
+        trim: true,
+      },
+
+      pincode: {
+        type: String,
+        required: true,
+        trim: true,
+        match: /^\d{6}$/,
+      },
+
+      latitude: {
+        type: Number,
+        required: true,
+        min: -90,
+        max: 90,
+      },
+
+      longitude: {
+        type: Number,
+        required: true,
+        min: -180,
+        max: 180,
+      },
+
+      deliveryLocationUrl: {
+        type: String,
+        required: true,
+        trim: true,
+      },
+    },
+    {
+      _id: false,
+    },
+  );
+
+// ============================================================
+// ORDER SCHEMA
+// ============================================================
+
 const orderSchema =
   new Schema<IOrder>(
     {
+      // --------------------------------------------------------
+      // ORDER ID
+      // --------------------------------------------------------
+
       orderId: {
         type: String,
         required: true,
         unique: true,
         index: true,
       },
+
+      // --------------------------------------------------------
+      // OUTLET
+      // --------------------------------------------------------
 
       outletId: {
         type: Schema.Types.ObjectId,
@@ -186,10 +452,88 @@ const orderSchema =
         index: true,
       },
 
+      // --------------------------------------------------------
+      // CUSTOMER
+      // --------------------------------------------------------
+
+      customerId: {
+        type: Schema.Types.ObjectId,
+        ref: "Customer",
+        default: undefined,
+        index: true,
+      },
+
+      // --------------------------------------------------------
+      // ORDER SOURCE
+      // --------------------------------------------------------
+
+      source: {
+        type: String,
+        enum: [
+          "pwy_agent",
+          "counter",
+          "customer_app",
+        ],
+        default: undefined,
+        index: true,
+      },
+
+      fulfillmentType: {
+        type: String,
+        enum: [
+          "dine_in",
+          "delivery",
+        ],
+        default: undefined,
+        index: true,
+      },
+
+      // --------------------------------------------------------
+      // DELIVERY ADDRESS SNAPSHOT
+      // --------------------------------------------------------
+
+      deliveryAddress: {
+        type:
+          orderDeliveryAddressSchema,
+        default: undefined,
+      },
+
+      // --------------------------------------------------------
+      // CUSTOMER CANCELLATION DEADLINE
+      // --------------------------------------------------------
+
+      customerCancellationDeadlineAt: {
+        type: Date,
+        default: null,
+        index: true,
+      },
+
+      cancelledAt: {
+        type: Date,
+        default: null,
+        index: true,
+      },
+
+      cancellationReason: {
+        type: String,
+        default: null,
+        trim: true,
+      },
+
+      // --------------------------------------------------------
+      // ITEMS
+      // --------------------------------------------------------
+
       items: {
-        type: [orderItemSchema],
+        type: [
+          orderItemSchema,
+        ],
         required: true,
       },
+
+      // --------------------------------------------------------
+      // PRICING
+      // --------------------------------------------------------
 
       subtotal: {
         type: Number,
@@ -202,7 +546,18 @@ const orderSchema =
         default: null,
       },
 
+      coupon: {
+        type: orderCouponSchema,
+        default: null,
+      },
+
       discount: {
+        type: Number,
+        default: 0,
+        min: 0,
+      },
+
+      deliveryCharge: {
         type: Number,
         default: 0,
         min: 0,
@@ -214,17 +569,37 @@ const orderSchema =
         min: 0,
       },
 
+      // --------------------------------------------------------
+      // PAYMENT METHOD
+      // --------------------------------------------------------
+
       paymentMethod: {
         type: String,
-        enum: ["upi", "cash", "pending"],
+        enum: [
+          "upi",
+          "cash",
+          "pending",
+        ],
         default: "pending",
       },
 
+      // --------------------------------------------------------
+      // PAYMENT STATUS
+      // --------------------------------------------------------
+
       paymentStatus: {
         type: String,
-        enum: ["pending", "paid", "failed"],
+        enum: [
+          "pending",
+          "paid",
+          "failed",
+        ],
         default: "pending",
       },
+
+      // --------------------------------------------------------
+      // ORDER STATUS
+      // --------------------------------------------------------
 
       orderStatus: {
         type: String,
@@ -240,6 +615,10 @@ const orderSchema =
         default: "pending",
       },
 
+      // --------------------------------------------------------
+      // ACCEPTANCE
+      // --------------------------------------------------------
+
       acceptedBy: {
         type: String,
         default: null,
@@ -254,6 +633,30 @@ const orderSchema =
       timestamps: true,
     },
   );
+
+// ============================================================
+// INDEXES
+// ============================================================
+
+orderSchema.index({
+  customerId: 1,
+  createdAt: -1,
+});
+
+orderSchema.index({
+  customerId: 1,
+  orderStatus: 1,
+  createdAt: -1,
+});
+
+orderSchema.index({
+  source: 1,
+  createdAt: -1,
+});
+
+// ============================================================
+// MODEL
+// ============================================================
 
 export const Order =
   mongoose.model<IOrder>(

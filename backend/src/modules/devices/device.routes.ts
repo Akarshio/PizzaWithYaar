@@ -1,37 +1,77 @@
-import { Router } from "express";
+import {
+  Router,
+} from "express";
+
+import {
+  requireAdminAuth,
+  requireAdminRole,
+} from "../admin/adminAuth.middleware.js";
 
 import {
   registerDeviceController,
   unregisterDeviceController,
-} from "./device.controller.js";
-
-import {
-  requireCounterAuth,
-} from "../counter/counterAuth.middleware.js";
-
-import {
   testFcmController,
 } from "./device.controller.js";
+
 
 const router =
   Router();
 
+
+// ============================================================
+// RESTAURANT DEVICE AUTH
+//
+// Restaurant App sends:
+// x-admin-session
+//
+// Allowed:
+// owner
+// manager
+// ============================================================
+
+router.use(
+  requireAdminAuth,
+);
+
+router.use(
+  requireAdminRole(
+    "owner",
+    "manager",
+  ),
+);
+
+
+// ============================================================
+// REGISTER
+// ============================================================
+
 router.post(
   "/register",
-  requireCounterAuth,
   registerDeviceController,
 );
 
+
+// ============================================================
+// UNREGISTER
+// ============================================================
+
 router.post(
   "/unregister",
-  requireCounterAuth,
   unregisterDeviceController,
 );
 
+
+// ============================================================
+// TEST FCM
+// ============================================================
+//
+// Development/testing only.
+// ============================================================
+
 router.post(
   "/test-fcm",
-  requireCounterAuth,
   testFcmController,
 );
+
 
 export default router;

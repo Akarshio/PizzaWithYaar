@@ -1,0 +1,137 @@
+import type { Response } from "express";
+import mongoose from "mongoose";
+import type { AuthenticatedAdminRequest } from "../admin/adminAuth.middleware.js";
+import { CustomerCoupon, type CustomerCouponType, type CustomerCouponDiscountType } from "./customerCoupon.model.js";
+
+const normalizeCode = (value: unknown) => String(value ?? "").trim().toUpperCase();
+const toObjectId = (value: unknown): mongoose.Types.ObjectId | null => {
+  if (value === null || value === undefined || value === "") return null;
+  const text = String(value).trim();
+  if (!mongoose.isValidObjectId(text)) throw new Error("Invalid outlet ID");
+  return new mongoose.Types.ObjectId(text);
+};
+
+const normalizePayload = (body: Record<string, unknown>): {
+  code: string;
+  name: string;
+  type: CustomerCouponType;
+  discountType: CustomerCouponDiscountType;
+  discountValue: number;
+  minOrderValue: number;
+  maxDiscount: number | null;
+  startAt: Date;
+  endAt: Date;
+  totalUsageLimit: number | null;
+  perCustomerLimit: number;
+  outletId: mongoose.Types.ObjectId | null;
+  active: boolean;
+  restoresOnCancellation: boolean;
+} => {
+  const code = normalizeCode(body.code);
+  const name = String(body.name ?? "").trim();
+  const type = body.type === "new_user" || body.type === "normal" ? body.type : null;
+  const discountType = body.discountType === "flat" || body.discountType === "percentage" ? body.discountType : null;
+  const discountValue = Number(body.discountValue);
+  const minOrderValue = Number(body.minOrderValue);
+  const maxDiscount = body.maxDiscount === null || body.maxDiscount === undefined || body.maxDiscount === "" ? null : Number(body.maxDiscount);
+  const startAt = new Date(String(body.startAt ?? ""));
+  const endAt = new Date(String(body.endAt ?? ""));
+  const totalUsageLimit = body.totalUsageLimit === null || body.totalUsageLimit === undefined || body.totalUsageLimit === "" ? null : Number(body.totalUsageLimit);
+  const perCustomerLimit = Number(body.perCustomerLimit ?? 1);
+
+  if (!code || !name) throw new Error("Coupon code and name are required");
+  if (!type || !discountType) throw new Error("Valid coupon type and discount type are required");
+  if (!Number.isFinite(discountValue) || discountValue <= 0) throw new Error("Discount value must be greater than 0");
+  if (discountType === "percentage" && discountValue > 100) throw new Error("Percentage discount cannot exceed 100");
+  if (!Number.isFinite(minOrderValue) || minOrderValue < 0) throw new Error("Minimum order value is invalid");
+  if (Number.isNaN(startAt.getTime()) || Number.isNaN(endAt.getTime()) || startAt >= endAt) throw new Error("Start and end dates are invalid");
+  if (!Number.isFinite(perCustomerLimit) || perCustomerLimit < 1) throw new Error("Per-customer limit must be at least 1");
+  if (type === "new_user" && perCustomerLimit !== 1) throw new Error("New-user coupons can only be used once per customer");
+  if (maxDiscount !== null && (!Number.isFinite(maxDiscount) || maxDiscount < 0)) throw new Error("Max discount is invalid");
+  if (totalUsageLimit !== null && (!Number.isFinite(totalUsageLimit) || totalUsageLimit < 1)) throw new Error("Total usage limit is invalid");
+
+  return {
+    code, name, type, discountType, discountValue, minOrderValue, maxDiscount, startAt, endAt,
+    totalUsageLimit, perCustomerLimit, outletId: toObjectId(body.outletId),
+    active: body.active === undefined ? true : Boolean(body.active),
+    restoresOnCancellation: Boolean(body.restoresOnCancellation),
+  };
+};
+
+const serialize = (coupon: InstanceType<typeof CustomerCoupon>) => ({
+  id: coupon._id.toString(),
+  code: coupon.code, name: coupon.name, type: coupon.type, outletId: coupon.outletId?.toString() ?? null,
+  discountType: coupon.discountType, discountValue: coupon.discountValue, minOrderValue: coupon.minOrderValue,
+  maxDiscount: coupon.maxDiscount ?? null, startAt: coupon.startAt, endAt: coupon.endAt, active: coupon.active,
+  totalUsageLimit: coupon.totalUsageLimit ?? null, usedCount: coupon.usedCount, perCustomerLimit: coupon.perCustomerLimit,
+  restoresOnCancellation: coupon.restoresOnCancellation,
+  createdAt: coupon.createdAt, updatedAt: coupon.updatedAt,
+});
+
+export const getAdminCustomerCouponsController = async (_req: AuthenticatedAdminRequest, res: Response) => {
+  try {
+    const coupons = await CustomerCoupon.find({}).sort({ createdAt: -1 });
+    res.json({ success: true, data: coupons.map(serialize) });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error instanceof Error ? error.message : "Failed to load customer coupons" });
+  }
+};
+
+export const getAdminCustomerCouponController = async (req: AuthenticatedAdminRequest, res: Response) => {
+  try {
+    if (!mongoose.isValidObjectId(String(req.params.id))) throw new Error("Invalid coupon ID");
+    const coupon = await CustomerCoupon.findById(req.params.id);
+    if (!coupon) { res.status(404).json({ success: false, message: "Customer coupon not found" }); return; }
+    res.json({ success: true, data: serialize(coupon) });
+  } catch (error) {
+    res.status(400).json({ success: false, message: error instanceof Error ? error.message : "Failed to load customer coupon" });
+  }
+};
+
+export const createAdminCustomerCouponController = async (req: AuthenticatedAdminRequest, res: Response) => {
+  try {
+    const coupon = await CustomerCoupon.create(normalizePayload(req.body ?? {}));
+    res.status(201).json({ success: true, data: serialize(coupon) });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Failed to create customer coupon";
+    res.status(400).json({ success: false, message });
+  }
+};
+
+export const updateAdminCustomerCouponController = async (req: AuthenticatedAdminRequest, res: Response) => {
+  try {
+    if (!mongoose.isValidObjectId(String(req.params.id))) throw new Error("Invalid coupon ID");
+    const existing = await CustomerCoupon.findById(req.params.id);
+    if (!existing) { res.status(404).json({ success: false, message: "Customer coupon not found" }); return; }
+    const payload = normalizePayload({ ...existing.toObject(), ...req.body });
+    Object.assign(existing, payload);
+    await existing.save();
+    res.json({ success: true, data: serialize(existing) });
+  } catch (error) {
+    res.status(400).json({ success: false, message: error instanceof Error ? error.message : "Failed to update customer coupon" });
+  }
+};
+
+export const toggleAdminCustomerCouponController = async (req: AuthenticatedAdminRequest, res: Response) => {
+  try {
+    if (!mongoose.isValidObjectId(String(req.params.id))) throw new Error("Invalid coupon ID");
+    const coupon = await CustomerCoupon.findById(req.params.id);
+    if (!coupon) { res.status(404).json({ success: false, message: "Customer coupon not found" }); return; }
+    coupon.active = req.body?.active === undefined ? !coupon.active : Boolean(req.body.active);
+    await coupon.save();
+    res.json({ success: true, data: serialize(coupon) });
+  } catch (error) {
+    res.status(400).json({ success: false, message: error instanceof Error ? error.message : "Failed to toggle customer coupon" });
+  }
+};
+
+export const deleteAdminCustomerCouponController = async (req: AuthenticatedAdminRequest, res: Response) => {
+  try {
+    if (!mongoose.isValidObjectId(String(req.params.id))) throw new Error("Invalid coupon ID");
+    const deleted = await CustomerCoupon.findByIdAndDelete(req.params.id);
+    if (!deleted) { res.status(404).json({ success: false, message: "Customer coupon not found" }); return; }
+    res.json({ success: true });
+  } catch (error) {
+    res.status(400).json({ success: false, message: error instanceof Error ? error.message : "Failed to delete customer coupon" });
+  }
+};

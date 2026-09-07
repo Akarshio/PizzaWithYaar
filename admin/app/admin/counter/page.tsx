@@ -2,7 +2,7 @@ import CounterStaffTable from "@/components/CounterStaffTable";
 
 export default function CounterStaffPage() {
   return (
-    <div>
+    <div className="pwy-ui-polished-page">
       <div className="mb-8">
         <p className="text-sm font-semibold text-pink-600">
           ADMINISTRATION

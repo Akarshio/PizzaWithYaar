@@ -19,6 +19,7 @@ export interface IMenuItem extends Document {
   name: string;
   category: string;
   description?: string;
+  imageUrl?: string;
   variants: IVariant[];
   addOns: IAddOn[];
   active: boolean;
@@ -83,6 +84,11 @@ const menuItemSchema = new Schema<IMenuItem>(
     },
 
     description: {
+      type: String,
+      trim: true,
+    },
+
+    imageUrl: {
       type: String,
       trim: true,
     },

@@ -208,7 +208,7 @@ export default function LoginPage() {
 
   return (
 
-    <main className="min-h-screen bg-zinc-950 px-6">
+    <main className="min-h-screen bg-[radial-gradient(circle_at_top,#4a244f_0%,#241735_46%,#17101f_100%)] px-6">
 
       <div className="flex min-h-screen items-center justify-center">
 
@@ -232,17 +232,17 @@ export default function LoginPage() {
             </div>
 
 
-            <p className="text-sm font-medium tracking-wide text-pink-400">
+            <p className="text-sm font-bold tracking-[0.16em] text-[#f4a6c6]">
               PIZZA WITH YAAR
             </p>
 
 
-            <h1 className="mt-2 text-center text-3xl font-bold text-white">
+            <h1 className="mt-2 text-center text-3xl font-black tracking-tight text-[#fffafd]">
               Admin Login
             </h1>
 
 
-            <p className="mt-2 text-center text-sm text-zinc-400">
+            <p className="mt-2 text-center text-sm text-[#d5c6d6]">
               Sign in to manage your counter.
             </p>
 
@@ -253,7 +253,7 @@ export default function LoginPage() {
               FORM
           ================================================== */}
 
-          <div className="rounded-2xl border border-zinc-800 bg-zinc-900 p-8 shadow-2xl">
+          <div className="rounded-3xl border border-[#654c70] bg-[#2c1d38]/95 p-8 shadow-[0_24px_80px_rgba(0,0,0,0.30)] backdrop-blur">
 
             <form
               onSubmit={
@@ -267,7 +267,7 @@ export default function LoginPage() {
 
               <div>
 
-                <label className="mb-2 block text-sm font-medium text-zinc-300">
+                <label className="mb-2 block text-sm font-semibold text-[#eadfeb]">
                   Email
                 </label>
 
@@ -285,7 +285,7 @@ export default function LoginPage() {
                     )
                   }
                   placeholder="admin@example.com"
-                  className="w-full rounded-xl border border-zinc-700 bg-zinc-800 px-4 py-3 text-white outline-none focus:border-pink-500"
+                  className="w-full rounded-xl border border-[#695572] bg-[#392741] px-4 py-3 text-[#fffafd] outline-none placeholder:text-[#bcaabe] focus:border-[#cf1f68]"
                   autoComplete="username"
                 />
 
@@ -296,7 +296,7 @@ export default function LoginPage() {
 
               <div>
 
-                <label className="mb-2 block text-sm font-medium text-zinc-300">
+                <label className="mb-2 block text-sm font-semibold text-[#eadfeb]">
                   Password
                 </label>
 
@@ -314,7 +314,7 @@ export default function LoginPage() {
                     )
                   }
                   placeholder="••••••••"
-                  className="w-full rounded-xl border border-zinc-700 bg-zinc-800 px-4 py-3 text-white outline-none focus:border-pink-500"
+                  className="w-full rounded-xl border border-[#695572] bg-[#392741] px-4 py-3 text-[#fffafd] outline-none placeholder:text-[#bcaabe] focus:border-[#cf1f68]"
                   autoComplete="current-password"
                 />
 
@@ -325,7 +325,7 @@ export default function LoginPage() {
 
               {error && (
 
-                <div className="rounded-xl border border-red-900 bg-red-950/50 px-4 py-3 text-sm text-red-300">
+                <div className="rounded-xl border border-[#8a3c4d] bg-[#4a2030]/70 px-4 py-3 text-sm text-[#ffd1d8]">
 
                   {error}
 
@@ -341,7 +341,7 @@ export default function LoginPage() {
                 disabled={
                   loading
                 }
-                className="w-full rounded-xl bg-pink-600 px-4 py-3 font-semibold text-white transition hover:bg-pink-500 disabled:cursor-not-allowed disabled:opacity-60"
+                className="w-full rounded-xl bg-[#cf1f68] px-4 py-3 font-bold text-white shadow-[0_10px_24px_rgba(207,31,104,0.24)] transition hover:bg-[#ae1555] disabled:cursor-not-allowed disabled:opacity-60"
               >
 
                 {loading
@@ -357,7 +357,7 @@ export default function LoginPage() {
 
           {/* FOOTER */}
 
-          <p className="mt-6 text-center text-xs text-zinc-600">
+          <p className="mt-6 text-center text-xs text-[#b9a6bc]">
             Pizza With Yaar · Admin Panel
           </p>
 

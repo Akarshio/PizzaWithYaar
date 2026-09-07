@@ -2,7 +2,7 @@ import MenuTable from "@/components/MenuTable";
 
 export default function MenuPage() {
   return (
-    <div>
+    <div className="pwy-ui-polished-page">
 
       <div className="mb-8">
 

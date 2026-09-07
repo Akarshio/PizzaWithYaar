@@ -1,0 +1,51 @@
+import mongoose, { Document, Model, Schema } from "mongoose";
+
+export type CustomerCouponType = "new_user" | "normal";
+export type CustomerCouponDiscountType = "flat" | "percentage";
+
+export interface ICustomerCoupon extends Document {
+  code: string;
+  name: string;
+  type: CustomerCouponType;
+  outletId?: mongoose.Types.ObjectId | null;
+  discountType: CustomerCouponDiscountType;
+  discountValue: number;
+  minOrderValue: number;
+  maxDiscount?: number | null;
+  startAt: Date;
+  endAt: Date;
+  active: boolean;
+  totalUsageLimit?: number | null;
+  usedCount: number;
+  perCustomerLimit: number;
+  restoresOnCancellation: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const customerCouponSchema = new Schema<ICustomerCoupon>(
+  {
+    code: { type: String, required: true, unique: true, index: true, trim: true, uppercase: true, maxlength: 40 },
+    name: { type: String, required: true, trim: true, maxlength: 120 },
+    type: { type: String, enum: ["new_user", "normal"], required: true, index: true },
+    outletId: { type: Schema.Types.ObjectId, ref: "Outlet", default: null, index: true },
+    discountType: { type: String, enum: ["flat", "percentage"], required: true },
+    discountValue: { type: Number, required: true, min: 0 },
+    minOrderValue: { type: Number, required: true, min: 0 },
+    maxDiscount: { type: Number, min: 0, default: null },
+    startAt: { type: Date, required: true },
+    endAt: { type: Date, required: true },
+    active: { type: Boolean, default: true, index: true },
+    totalUsageLimit: { type: Number, min: 1, default: null },
+    usedCount: { type: Number, min: 0, default: 0 },
+    perCustomerLimit: { type: Number, min: 1, default: 1 },
+    restoresOnCancellation: { type: Boolean, default: false },
+  },
+  { timestamps: true, collection: "customer_coupons" },
+);
+
+customerCouponSchema.index({ active: 1, startAt: 1, endAt: 1, outletId: 1 });
+
+export const CustomerCoupon: Model<ICustomerCoupon> =
+  mongoose.models.CustomerCoupon ??
+  mongoose.model<ICustomerCoupon>("CustomerCoupon", customerCouponSchema);

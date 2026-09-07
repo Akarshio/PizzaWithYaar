@@ -244,11 +244,11 @@ export function AdminOutletSelector() {
 
   if (isManager) {
     return (
-      <div className="rounded-xl border border-zinc-200 bg-white px-4 py-3 shadow-sm">
-        <p className="text-[11px] font-semibold uppercase tracking-wide text-zinc-400">
+      <div className="rounded-xl border border-zinc-400 bg-white px-4 py-3 shadow-sm">
+        <p className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
           Assigned Outlet
         </p>
-        <p className="mt-1 text-sm font-semibold text-zinc-900">
+        <p className="mt-1 text-sm font-semibold text-zinc-950">
           {selectedOutlet?.name ??
             "Assigned outlet"}
         </p>
@@ -261,10 +261,10 @@ export function AdminOutletSelector() {
   }
 
   return (
-    <div className="rounded-xl border border-zinc-200 bg-white px-4 py-3 shadow-sm">
+    <div className="rounded-xl border border-zinc-400 bg-white px-4 py-3 shadow-sm">
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-zinc-400">
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
             Current Outlet
           </p>
           <select
@@ -275,7 +275,7 @@ export function AdminOutletSelector() {
               )
             }
             disabled={loading || outlets.length === 0}
-            className="mt-1 w-full min-w-[220px] rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm font-semibold text-zinc-900 outline-none focus:border-pink-500 focus:ring-2 focus:ring-pink-100 disabled:bg-zinc-50"
+            className="mt-1 w-full min-w-[220px] rounded-lg border border-zinc-400 bg-white px-3 py-2 text-sm font-semibold text-zinc-950 outline-none focus:border-pink-600 focus:ring-2 focus:ring-pink-200 disabled:bg-zinc-200"
           >
             {outlets
               .filter(
@@ -294,7 +294,7 @@ export function AdminOutletSelector() {
       </div>
 
       {error && (
-        <p className="mt-2 text-xs text-red-600">
+        <p className="mt-2 text-xs text-red-900">
           {error}
         </p>
       )}

@@ -363,13 +363,13 @@ export default function MenuItemForm({
       />
 
       <div className="absolute right-0 top-0 h-full w-full max-w-2xl overflow-y-auto bg-white shadow-2xl">
-        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-zinc-200 bg-white px-6 py-5">
+        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-zinc-400 bg-white px-6 py-5">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-pink-600">
+            <p className="text-xs font-semibold uppercase tracking-wide text-pink-700">
               Menu Management
             </p>
 
-            <h2 className="mt-1 text-xl font-bold text-zinc-900">
+            <h2 className="mt-1 text-xl font-bold text-zinc-950">
               {isEdit
                 ? "Edit Menu Item"
                 : "Add Menu Item"}
@@ -379,7 +379,7 @@ export default function MenuItemForm({
           <button
             type="button"
             onClick={onCancel}
-            className="rounded-xl border border-zinc-300 px-3 py-2 text-sm font-semibold text-zinc-700 hover:bg-zinc-50"
+            className="rounded-xl border border-zinc-400 px-3 py-2 text-sm font-semibold text-zinc-800 hover:bg-zinc-200"
           >
             Close
           </button>
@@ -392,7 +392,7 @@ export default function MenuItemForm({
           {/* BASIC INFO */}
 
           <section>
-            <h3 className="text-sm font-bold uppercase tracking-wide text-zinc-500">
+            <h3 className="text-sm font-bold uppercase tracking-wide text-zinc-600">
               Basic Information
             </h3>
 
@@ -400,7 +400,7 @@ export default function MenuItemForm({
               <div>
                 <label
                   htmlFor="menu-name"
-                  className="mb-2 block text-sm font-medium text-zinc-700"
+                  className="mb-2 block text-sm font-medium text-zinc-800"
                 >
                   Name
                 </label>
@@ -414,14 +414,14 @@ export default function MenuItemForm({
                     )
                   }
                   placeholder="Fresh Veggie"
-                  className="w-full rounded-xl border border-zinc-300 px-4 py-3 text-sm outline-none focus:border-pink-500 focus:ring-2 focus:ring-pink-100"
+                  className="w-full rounded-xl border border-zinc-400 px-4 py-3 text-sm outline-none focus:border-pink-600 focus:ring-2 focus:ring-pink-200"
                 />
               </div>
 
               <div>
                 <label
                   htmlFor="menu-category"
-                  className="mb-2 block text-sm font-medium text-zinc-700"
+                  className="mb-2 block text-sm font-medium text-zinc-800"
                 >
                   Category
                 </label>
@@ -435,14 +435,14 @@ export default function MenuItemForm({
                     )
                   }
                   placeholder="Pizza"
-                  className="w-full rounded-xl border border-zinc-300 px-4 py-3 text-sm outline-none focus:border-pink-500 focus:ring-2 focus:ring-pink-100"
+                  className="w-full rounded-xl border border-zinc-400 px-4 py-3 text-sm outline-none focus:border-pink-600 focus:ring-2 focus:ring-pink-200"
                 />
               </div>
 
               <div>
                 <label
                   htmlFor="menu-description"
-                  className="mb-2 block text-sm font-medium text-zinc-700"
+                  className="mb-2 block text-sm font-medium text-zinc-800"
                 >
                   Description
                 </label>
@@ -457,7 +457,7 @@ export default function MenuItemForm({
                   }
                   rows={3}
                   placeholder="Describe the menu item..."
-                  className="w-full rounded-xl border border-zinc-300 px-4 py-3 text-sm outline-none focus:border-pink-500 focus:ring-2 focus:ring-pink-100"
+                  className="w-full rounded-xl border border-zinc-400 px-4 py-3 text-sm outline-none focus:border-pink-600 focus:ring-2 focus:ring-pink-200"
                 />
               </div>
             </div>
@@ -468,11 +468,11 @@ export default function MenuItemForm({
           <section>
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="text-sm font-bold uppercase tracking-wide text-zinc-500">
+                <h3 className="text-sm font-bold uppercase tracking-wide text-zinc-600">
                   Variants & Prices
                 </h3>
 
-                <p className="mt-1 text-xs text-zinc-400">
+                <p className="mt-1 text-xs text-zinc-500">
                   Example: regular, medium, big
                 </p>
               </div>
@@ -491,7 +491,7 @@ export default function MenuItemForm({
                 (variant, index) => (
                   <div
                     key={index}
-                    className="grid gap-3 rounded-2xl border border-zinc-200 p-4 md:grid-cols-[1fr_160px_auto]"
+                    className="grid gap-3 rounded-2xl border border-zinc-400 p-4 md:grid-cols-[1fr_160px_auto]"
                   >
                     <input
                       value={
@@ -506,7 +506,7 @@ export default function MenuItemForm({
                         )
                       }
                       placeholder="Regular"
-                      className="rounded-xl border border-zinc-300 px-4 py-3 text-sm outline-none focus:border-pink-500"
+                      className="rounded-xl border border-zinc-400 px-4 py-3 text-sm outline-none focus:border-pink-600"
                     />
 
                     <input
@@ -525,7 +525,7 @@ export default function MenuItemForm({
                         )
                       }
                       placeholder="0"
-                      className="rounded-xl border border-zinc-300 px-4 py-3 text-sm outline-none focus:border-pink-500"
+                      className="rounded-xl border border-zinc-400 px-4 py-3 text-sm outline-none focus:border-pink-600"
                     />
 
                     <button
@@ -539,7 +539,7 @@ export default function MenuItemForm({
                         variants.length ===
                         1
                       }
-                      className="rounded-xl border border-red-200 px-4 py-3 text-sm font-semibold text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40"
+                      className="rounded-xl border border-red-300 px-4 py-3 text-sm font-semibold text-red-900 hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       Remove
                     </button>
@@ -554,11 +554,11 @@ export default function MenuItemForm({
           <section>
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="text-sm font-bold uppercase tracking-wide text-zinc-500">
+                <h3 className="text-sm font-bold uppercase tracking-wide text-zinc-600">
                   Add-ons
                 </h3>
 
-                <p className="mt-1 text-xs text-zinc-400">
+                <p className="mt-1 text-xs text-zinc-500">
                   Leave a size blank when unavailable.
                 </p>
               </div>
@@ -574,7 +574,7 @@ export default function MenuItemForm({
 
             <div className="mt-3 space-y-3">
               {addOns.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-zinc-300 p-5 text-sm text-zinc-500">
+                <div className="rounded-2xl border border-dashed border-zinc-400 p-5 text-sm text-zinc-600">
                   No add-ons configured.
                 </div>
               ) : (
@@ -582,7 +582,7 @@ export default function MenuItemForm({
                   (addon, index) => (
                     <div
                       key={index}
-                      className="space-y-3 rounded-2xl border border-zinc-200 p-4"
+                      className="space-y-3 rounded-2xl border border-zinc-400 p-4"
                     >
                       <div className="flex gap-3">
                         <input
@@ -600,7 +600,7 @@ export default function MenuItemForm({
                             )
                           }
                           placeholder="Extra Cheese"
-                          className="flex-1 rounded-xl border border-zinc-300 px-4 py-3 text-sm outline-none focus:border-pink-500"
+                          className="flex-1 rounded-xl border border-zinc-400 px-4 py-3 text-sm outline-none focus:border-pink-600"
                         />
 
                         <button
@@ -610,7 +610,7 @@ export default function MenuItemForm({
                               index
                             )
                           }
-                          className="rounded-xl border border-red-200 px-4 py-3 text-sm font-semibold text-red-600 hover:bg-red-50"
+                          className="rounded-xl border border-red-300 px-4 py-3 text-sm font-semibold text-red-900 hover:bg-red-100"
                         >
                           Remove
                         </button>
@@ -618,7 +618,7 @@ export default function MenuItemForm({
 
                       <div className="grid gap-3 md:grid-cols-3">
                         <div>
-                          <label className="mb-1 block text-xs font-medium text-zinc-500">
+                          <label className="mb-1 block text-xs font-medium text-zinc-600">
                             Regular
                           </label>
 
@@ -641,12 +641,12 @@ export default function MenuItemForm({
                                   .value
                               )
                             }
-                            className="w-full rounded-xl border border-zinc-300 px-3 py-2.5 text-sm outline-none focus:border-pink-500"
+                            className="w-full rounded-xl border border-zinc-400 px-3 py-2.5 text-sm outline-none focus:border-pink-600"
                           />
                         </div>
 
                         <div>
-                          <label className="mb-1 block text-xs font-medium text-zinc-500">
+                          <label className="mb-1 block text-xs font-medium text-zinc-600">
                             Medium
                           </label>
 
@@ -669,12 +669,12 @@ export default function MenuItemForm({
                                   .value
                               )
                             }
-                            className="w-full rounded-xl border border-zinc-300 px-3 py-2.5 text-sm outline-none focus:border-pink-500"
+                            className="w-full rounded-xl border border-zinc-400 px-3 py-2.5 text-sm outline-none focus:border-pink-600"
                           />
                         </div>
 
                         <div>
-                          <label className="mb-1 block text-xs font-medium text-zinc-500">
+                          <label className="mb-1 block text-xs font-medium text-zinc-600">
                             Big
                           </label>
 
@@ -697,7 +697,7 @@ export default function MenuItemForm({
                                   .value
                               )
                             }
-                            className="w-full rounded-xl border border-zinc-300 px-3 py-2.5 text-sm outline-none focus:border-pink-500"
+                            className="w-full rounded-xl border border-zinc-400 px-3 py-2.5 text-sm outline-none focus:border-pink-600"
                           />
                         </div>
                       </div>
@@ -710,14 +710,14 @@ export default function MenuItemForm({
 
           {/* ACTIVE */}
 
-          <section className="rounded-2xl border border-zinc-200 p-4">
+          <section className="rounded-2xl border border-zinc-400 p-4">
             <label className="flex cursor-pointer items-center justify-between gap-4">
               <div>
-                <p className="font-semibold text-zinc-900">
+                <p className="font-semibold text-zinc-950">
                   Available in menu
                 </p>
 
-                <p className="mt-1 text-sm text-zinc-500">
+                <p className="mt-1 text-sm text-zinc-600">
                   Inactive items are hidden from the customer/agent menu.
                 </p>
               </div>
@@ -738,19 +738,19 @@ export default function MenuItemForm({
           {/* ERROR */}
 
           {error && (
-            <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+            <div className="rounded-xl border border-red-300 bg-red-100 px-4 py-3 text-sm text-red-900">
               {error}
             </div>
           )}
 
           {/* ACTIONS */}
 
-          <div className="flex justify-end gap-3 border-t border-zinc-200 pt-5">
+          <div className="flex justify-end gap-3 border-t border-zinc-400 pt-5">
             <button
               type="button"
               onClick={onCancel}
               disabled={saving}
-              className="rounded-xl border border-zinc-300 px-5 py-3 text-sm font-semibold text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
+              className="rounded-xl border border-zinc-400 px-5 py-3 text-sm font-semibold text-zinc-800 hover:bg-zinc-200 disabled:opacity-50"
             >
               Cancel
             </button>
@@ -758,7 +758,7 @@ export default function MenuItemForm({
             <button
               type="submit"
               disabled={saving}
-              className="rounded-xl bg-pink-600 px-5 py-3 text-sm font-semibold text-white hover:bg-pink-700 disabled:cursor-not-allowed disabled:opacity-50"
+              className="rounded-xl bg-pink-700 px-5 py-3 text-sm font-semibold text-white hover:bg-pink-800 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {saving
                 ? "Saving..."

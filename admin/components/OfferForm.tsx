@@ -493,13 +493,13 @@ export default function OfferForm({
       <div className="absolute right-0 top-0 h-full w-full max-w-xl overflow-y-auto bg-white shadow-2xl">
         {/* HEADER */}
 
-        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-zinc-200 bg-white px-6 py-5">
+        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-zinc-400 bg-white px-6 py-5">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-pink-600">
+            <p className="text-xs font-semibold uppercase tracking-wide text-pink-700">
               Offer Management
             </p>
 
-            <h2 className="mt-1 text-xl font-bold text-zinc-900">
+            <h2 className="mt-1 text-xl font-bold text-zinc-950">
               {title}
             </h2>
           </div>
@@ -508,7 +508,7 @@ export default function OfferForm({
             type="button"
             onClick={onCancel}
             disabled={saving}
-            className="rounded-xl border border-zinc-300 px-3 py-2 text-sm font-semibold text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
+            className="rounded-xl border border-zinc-400 px-3 py-2 text-sm font-semibold text-zinc-800 hover:bg-zinc-200 disabled:opacity-50"
           >
             Close
           </button>
@@ -539,7 +539,7 @@ export default function OfferForm({
 
             {!offer &&
               !selectedOutletId && (
-                <p className="mt-2 text-xs font-medium text-red-600">
+                <p className="mt-2 text-xs font-medium text-red-900">
                   No outlet selected.
                 </p>
               )}
@@ -550,7 +550,7 @@ export default function OfferForm({
           <div>
             <label
               htmlFor="offer-name"
-              className="mb-2 block text-sm font-medium text-zinc-700"
+              className="mb-2 block text-sm font-medium text-zinc-800"
             >
               Offer Name
             </label>
@@ -568,7 +568,7 @@ export default function OfferForm({
               }
               placeholder="MAIN Test Offer"
               disabled={saving}
-              className="w-full rounded-xl border border-zinc-300 px-4 py-3 text-sm outline-none focus:border-pink-500 focus:ring-2 focus:ring-pink-100 disabled:bg-zinc-50"
+              className="w-full rounded-xl border border-zinc-400 px-4 py-3 text-sm outline-none focus:border-pink-600 focus:ring-2 focus:ring-pink-200 disabled:bg-zinc-200"
             />
           </div>
 
@@ -577,7 +577,7 @@ export default function OfferForm({
           <div>
             <label
               htmlFor="discount-type"
-              className="mb-2 block text-sm font-medium text-zinc-700"
+              className="mb-2 block text-sm font-medium text-zinc-800"
             >
               Discount Type
             </label>
@@ -598,7 +598,7 @@ export default function OfferForm({
                 )
               }
               disabled={saving}
-              className="w-full rounded-xl border border-zinc-300 px-4 py-3 text-sm outline-none focus:border-pink-500 focus:ring-2 focus:ring-pink-100 disabled:bg-zinc-50"
+              className="w-full rounded-xl border border-zinc-400 px-4 py-3 text-sm outline-none focus:border-pink-600 focus:ring-2 focus:ring-pink-200 disabled:bg-zinc-200"
             >
               <option value="flat">
                 Flat
@@ -615,7 +615,7 @@ export default function OfferForm({
           <div>
             <label
               htmlFor="discount-value"
-              className="mb-2 block text-sm font-medium text-zinc-700"
+              className="mb-2 block text-sm font-medium text-zinc-800"
             >
               Discount Value
             </label>
@@ -644,10 +644,10 @@ export default function OfferForm({
                     : "50"
                 }
                 disabled={saving}
-                className="w-full rounded-xl border border-zinc-300 px-4 py-3 text-sm outline-none focus:border-pink-500 focus:ring-2 focus:ring-pink-100 disabled:bg-zinc-50"
+                className="w-full rounded-xl border border-zinc-400 px-4 py-3 text-sm outline-none focus:border-pink-600 focus:ring-2 focus:ring-pink-200 disabled:bg-zinc-200"
               />
 
-              <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-sm text-zinc-400">
+              <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-sm text-zinc-500">
                 {discountType ===
                 "percentage"
                   ? "%"
@@ -661,13 +661,13 @@ export default function OfferForm({
           <div>
             <label
               htmlFor="minimum-order"
-              className="mb-2 block text-sm font-medium text-zinc-700"
+              className="mb-2 block text-sm font-medium text-zinc-800"
             >
               Minimum Order Value
             </label>
 
             <div className="relative">
-              <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-sm text-zinc-400">
+              <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-sm text-zinc-500">
                 ₹
               </span>
 
@@ -689,7 +689,7 @@ export default function OfferForm({
                 }
                 placeholder="200"
                 disabled={saving}
-                className="w-full rounded-xl border border-zinc-300 px-8 py-3 text-sm outline-none focus:border-pink-500 focus:ring-2 focus:ring-pink-100 disabled:bg-zinc-50"
+                className="w-full rounded-xl border border-zinc-400 px-8 py-3 text-sm outline-none focus:border-pink-600 focus:ring-2 focus:ring-pink-200 disabled:bg-zinc-200"
               />
             </div>
           </div>
@@ -701,16 +701,16 @@ export default function OfferForm({
             <div>
               <label
                 htmlFor="max-discount"
-                className="mb-2 block text-sm font-medium text-zinc-700"
+                className="mb-2 block text-sm font-medium text-zinc-800"
               >
                 Maximum Discount
-                <span className="ml-1 text-xs font-normal text-zinc-400">
+                <span className="ml-1 text-xs font-normal text-zinc-500">
                   (optional)
                 </span>
               </label>
 
               <div className="relative">
-                <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-sm text-zinc-400">
+                <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-sm text-zinc-500">
                   ₹
                 </span>
 
@@ -732,7 +732,7 @@ export default function OfferForm({
                   }
                   placeholder="100"
                   disabled={saving}
-                  className="w-full rounded-xl border border-zinc-300 px-8 py-3 text-sm outline-none focus:border-pink-500 focus:ring-2 focus:ring-pink-100 disabled:bg-zinc-50"
+                  className="w-full rounded-xl border border-zinc-400 px-8 py-3 text-sm outline-none focus:border-pink-600 focus:ring-2 focus:ring-pink-200 disabled:bg-zinc-200"
                 />
               </div>
             </div>
@@ -744,7 +744,7 @@ export default function OfferForm({
             <div>
               <label
                 htmlFor="offer-start"
-                className="mb-2 block text-sm font-medium text-zinc-700"
+                className="mb-2 block text-sm font-medium text-zinc-800"
               >
                 Start
               </label>
@@ -764,14 +764,14 @@ export default function OfferForm({
                   )
                 }
                 disabled={saving}
-                className="w-full rounded-xl border border-zinc-300 px-4 py-3 text-sm outline-none focus:border-pink-500 focus:ring-2 focus:ring-pink-100 disabled:bg-zinc-50"
+                className="w-full rounded-xl border border-zinc-400 px-4 py-3 text-sm outline-none focus:border-pink-600 focus:ring-2 focus:ring-pink-200 disabled:bg-zinc-200"
               />
             </div>
 
             <div>
               <label
                 htmlFor="offer-end"
-                className="mb-2 block text-sm font-medium text-zinc-700"
+                className="mb-2 block text-sm font-medium text-zinc-800"
               >
                 End
               </label>
@@ -791,7 +791,7 @@ export default function OfferForm({
                   )
                 }
                 disabled={saving}
-                className="w-full rounded-xl border border-zinc-300 px-4 py-3 text-sm outline-none focus:border-pink-500 focus:ring-2 focus:ring-pink-100 disabled:bg-zinc-50"
+                className="w-full rounded-xl border border-zinc-400 px-4 py-3 text-sm outline-none focus:border-pink-600 focus:ring-2 focus:ring-pink-200 disabled:bg-zinc-200"
               />
             </div>
           </div>
@@ -799,13 +799,13 @@ export default function OfferForm({
           {/* ACTIVE */}
 
           {isEditing && (
-            <div className="flex items-center justify-between rounded-2xl border border-zinc-200 bg-zinc-50 p-4">
+            <div className="flex items-center justify-between rounded-2xl border border-zinc-400 bg-zinc-200 p-4">
               <div>
-                <p className="text-sm font-semibold text-zinc-900">
+                <p className="text-sm font-semibold text-zinc-950">
                   Active
                 </p>
 
-                <p className="mt-1 text-xs text-zinc-500">
+                <p className="mt-1 text-xs text-zinc-600">
                   Enable or disable this
                   offer.
                 </p>
@@ -824,7 +824,7 @@ export default function OfferForm({
                 disabled={saving}
                 className={`relative h-7 w-12 rounded-full transition ${
                   active
-                    ? "bg-pink-600"
+                    ? "bg-pink-700"
                     : "bg-zinc-300"
                 } disabled:opacity-50`}
               >
@@ -842,21 +842,21 @@ export default function OfferForm({
           {/* ERROR */}
 
           {error && (
-            <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+            <div className="rounded-xl border border-red-300 bg-red-100 px-4 py-3 text-sm text-red-900">
               {error}
             </div>
           )}
 
           {/* ACTIONS */}
 
-          <div className="flex justify-end gap-3 border-t border-zinc-200 pt-5">
+          <div className="flex justify-end gap-3 border-t border-zinc-400 pt-5">
             <button
               type="button"
               onClick={
                 onCancel
               }
               disabled={saving}
-              className="rounded-xl border border-zinc-300 px-5 py-3 text-sm font-semibold text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
+              className="rounded-xl border border-zinc-400 px-5 py-3 text-sm font-semibold text-zinc-800 hover:bg-zinc-200 disabled:opacity-50"
             >
               Cancel
             </button>
@@ -868,7 +868,7 @@ export default function OfferForm({
                 (!offer &&
                   !selectedOutletId)
               }
-              className="rounded-xl bg-pink-600 px-5 py-3 text-sm font-semibold text-white hover:bg-pink-700 disabled:cursor-not-allowed disabled:opacity-50"
+              className="rounded-xl bg-pink-700 px-5 py-3 text-sm font-semibold text-white hover:bg-pink-800 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {submitLabel}
             </button>

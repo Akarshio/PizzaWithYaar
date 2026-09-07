@@ -183,11 +183,11 @@ export default function CounterStaffTable() {
 
   if (accessDenied) {
     return (
-      <div className="rounded-2xl border border-red-200 bg-red-50 p-8">
-        <h2 className="text-lg font-bold text-red-800">
+      <div className="rounded-2xl border border-red-300 bg-red-100 p-8">
+        <h2 className="text-lg font-bold text-red-900">
           Owner access required
         </h2>
-        <p className="mt-1 text-sm text-red-700">
+        <p className="mt-1 text-sm text-red-900">
           Counter Staff management is available only to the owner.
         </p>
       </div>
@@ -196,7 +196,7 @@ export default function CounterStaffTable() {
 
   if (loading) {
     return (
-      <div className="rounded-2xl border border-zinc-200 bg-white p-8 text-center text-zinc-500 shadow-sm">
+      <div className="rounded-2xl border border-zinc-400 bg-white p-8 text-center text-zinc-600 shadow-sm">
         Loading counter staff...
       </div>
     );
@@ -204,25 +204,25 @@ export default function CounterStaffTable() {
 
   return (
     <>
-      <div className="rounded-2xl border border-zinc-200 bg-white shadow-sm">
-        <div className="border-b border-zinc-200 px-6 py-5">
-          <h2 className="text-lg font-bold text-zinc-900">
+      <div className="rounded-2xl border border-zinc-400 bg-white shadow-sm">
+        <div className="border-b border-zinc-400 px-6 py-5">
+          <h2 className="text-lg font-bold text-zinc-950">
             Counter Staff
           </h2>
-          <p className="mt-1 text-sm text-zinc-500">
+          <p className="mt-1 text-sm text-zinc-600">
             Manage counter access, passwords and active sessions.
           </p>
         </div>
 
         {error && (
-          <div className="mx-6 mt-5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+          <div className="mx-6 mt-5 rounded-xl border border-red-300 bg-red-100 p-4 text-sm text-red-900">
             {error}
           </div>
         )}
 
         <div className="divide-y divide-zinc-200">
           {users.length === 0 ? (
-            <div className="p-8 text-center text-zinc-500">
+            <div className="p-8 text-center text-zinc-600">
               No counter users found.
             </div>
           ) : (
@@ -233,7 +233,7 @@ export default function CounterStaffTable() {
               >
                 <div>
                   <div className="flex items-center gap-3">
-                    <h3 className="font-semibold text-zinc-900">
+                    <h3 className="font-semibold text-zinc-950">
                       {user.name}
                     </h3>
 
@@ -242,7 +242,7 @@ export default function CounterStaffTable() {
                         "rounded-full px-3 py-1 text-xs font-semibold",
                         user.active
                           ? "bg-emerald-100 text-emerald-700"
-                          : "bg-zinc-100 text-zinc-600",
+                          : "bg-zinc-200 text-zinc-700",
                       ].join(" ")}
                     >
                       {user.active
@@ -251,9 +251,9 @@ export default function CounterStaffTable() {
                     </span>
                   </div>
 
-                  <p className="mt-1 text-sm text-zinc-500">
+                  <p className="mt-1 text-sm text-zinc-600">
                     User ID:{" "}
-                    <span className="font-medium text-zinc-700">
+                    <span className="font-medium text-zinc-800">
                       {user.userId}
                     </span>
                   </p>
@@ -266,7 +266,7 @@ export default function CounterStaffTable() {
                       setPasswordUser(user)
                     }
                     disabled={busyId === user.id}
-                    className="rounded-xl border border-zinc-300 px-4 py-2.5 text-sm font-semibold text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
+                    className="rounded-xl border border-zinc-400 px-4 py-2.5 text-sm font-semibold text-zinc-800 hover:bg-zinc-200 disabled:opacity-50"
                   >
                     Change Password
                   </button>
@@ -291,7 +291,7 @@ export default function CounterStaffTable() {
                     className={[
                       "rounded-xl px-4 py-2.5 text-sm font-semibold disabled:opacity-50",
                       user.active
-                        ? "border border-red-200 bg-red-50 text-red-700 hover:bg-red-100"
+                        ? "border border-red-300 bg-red-100 text-red-900 hover:bg-red-100"
                         : "bg-emerald-600 text-white hover:bg-emerald-700",
                     ].join(" ")}
                   >

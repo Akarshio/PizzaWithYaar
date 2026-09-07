@@ -3,8 +3,8 @@ import type {
 } from "express";
 
 import type {
-  AuthenticatedCounterRequest,
-} from "../counter/counterAuth.middleware.js";
+  AuthenticatedAdminRequest,
+} from "../admin/adminAuth.middleware.js";
 
 import {
   getFirebaseMessaging,
@@ -15,123 +15,19 @@ import {
   unregisterRestaurantDevice,
 } from "./device.service.js";
 
+
+// ============================================================
+// REGISTER RESTAURANT DEVICE
+// ============================================================
+
 export const registerDeviceController =
   async (
-    req: AuthenticatedCounterRequest,
+    req: AuthenticatedAdminRequest,
     res: Response,
   ): Promise<void> => {
+
     try {
-      const { token } =
-        req.body ?? {};
 
-      if (
-        typeof token !== "string" ||
-        !token.trim()
-      ) {
-        res.status(400).json({
-          success: false,
-          message:
-            "FCM token is required",
-        });
-
-        return;
-      }
-
-      const outletId =
-        req.counter?.outletId;
-
-      if (!outletId) {
-        res.status(403).json({
-          success: false,
-          message:
-            "Counter is not assigned to an outlet",
-        });
-
-        return;
-      }
-
-      const device =
-        await registerRestaurantDevice(
-          token,
-          outletId.toString(),
-        );
-
-      res.status(200).json({
-        success: true,
-        data: {
-          deviceId:
-            device?._id?.toString(),
-          outletId:
-            device?.outletId?.toString(),
-          platform:
-            device?.platform,
-          active:
-            device?.active,
-        },
-      });
-    } catch (error) {
-      console.error(
-        "Register restaurant device error:",
-        error,
-      );
-
-      res.status(500).json({
-        success: false,
-        message:
-          "Failed to register device",
-      });
-    }
-  };
-
-export const unregisterDeviceController =
-  async (
-    req: AuthenticatedCounterRequest,
-    res: Response,
-  ): Promise<void> => {
-    try {
-      const { token } =
-        req.body ?? {};
-
-      if (
-        typeof token !== "string" ||
-        !token.trim()
-      ) {
-        res.status(400).json({
-          success: false,
-          message:
-            "FCM token is required",
-        });
-
-        return;
-      }
-
-      await unregisterRestaurantDevice(
-        token,
-      );
-
-      res.status(200).json({
-        success: true,
-      });
-    } catch (error) {
-      console.error(
-        "Unregister restaurant device error:",
-        error,
-      );
-
-      res.status(500).json({
-        success: false,
-        message:
-          "Failed to unregister device",
-      });
-    }
-  };
-
-  export const testFcmController =
-  async (
-    req: AuthenticatedCounterRequest,
-    res: Response,
-  ): Promise<void> => {
-    try {
       const {
         token,
       } = req.body ?? {};
@@ -140,6 +36,115 @@ export const unregisterDeviceController =
         typeof token !== "string" ||
         !token.trim()
       ) {
+
+        res.status(400).json({
+          success: false,
+          message:
+            "FCM token is required",
+        });
+
+        return;
+      }
+
+      if (
+        req.admin?.role !== "manager" &&
+        req.admin?.role !== "owner"
+      ) {
+
+        res.status(403).json({
+          success: false,
+          message:
+            "Only owner or manager can register a restaurant device",
+        });
+
+        return;
+      }
+
+      const outletId =
+        req.admin?.outletId;
+
+      if (
+        !outletId ||
+        !String(outletId).trim()
+      ) {
+
+        res.status(403).json({
+          success: false,
+          message:
+            "Admin is not assigned to an outlet",
+        });
+
+        return;
+      }
+
+      const device =
+        await registerRestaurantDevice(
+          token.trim(),
+          String(outletId),
+        );
+
+      res.status(200).json({
+        success: true,
+        data: {
+          deviceId:
+            device?._id?.toString(),
+
+          outletId:
+            device?.outletId?.toString(),
+
+          platform:
+            device?.platform,
+
+          active:
+            device?.active,
+
+          lastSeenAt:
+            device?.lastSeenAt,
+        },
+      });
+
+    } catch (error) {
+
+      console.error(
+        "Register restaurant device error:",
+        error,
+      );
+
+      res.status(500).json({
+        success: false,
+        message:
+          error instanceof Error
+            ? error.message
+            : "Failed to register device",
+      });
+    }
+  };
+
+
+// ============================================================
+// UNREGISTER RESTAURANT DEVICE
+//
+// The outlet is taken from the authenticated admin and is NOT
+// accepted from the client.
+// ============================================================
+
+export const unregisterDeviceController =
+  async (
+    req: AuthenticatedAdminRequest,
+    res: Response,
+  ): Promise<void> => {
+
+    try {
+
+      const {
+        token,
+      } = req.body ?? {};
+
+      if (
+        typeof token !== "string" ||
+        !token.trim()
+      ) {
+
         res.status(400).json({
           success: false,
           message:
@@ -150,13 +155,110 @@ export const unregisterDeviceController =
       }
 
       const outletId =
-        req.counter?.outletId;
+        req.admin?.outletId;
 
-      if (!outletId) {
+      if (
+        !outletId ||
+        !String(outletId).trim()
+      ) {
+
         res.status(403).json({
           success: false,
           message:
-            "Counter is not assigned to an outlet",
+            "Admin is not assigned to an outlet",
+        });
+
+        return;
+      }
+
+      const device =
+        await unregisterRestaurantDevice(
+          token.trim(),
+          String(outletId),
+        );
+
+      res.status(200).json({
+        success: true,
+        data: {
+          deactivated:
+            Boolean(device),
+        },
+      });
+
+    } catch (error) {
+
+      console.error(
+        "Unregister restaurant device error:",
+        error,
+      );
+
+      res.status(500).json({
+        success: false,
+        message:
+          error instanceof Error
+            ? error.message
+            : "Failed to unregister device",
+      });
+    }
+  };
+
+
+// ============================================================
+// TEST FCM
+// ============================================================
+
+export const testFcmController =
+  async (
+    req: AuthenticatedAdminRequest,
+    res: Response,
+  ): Promise<void> => {
+
+    try {
+
+      const {
+        token,
+      } = req.body ?? {};
+
+      if (
+        typeof token !== "string" ||
+        !token.trim()
+      ) {
+
+        res.status(400).json({
+          success: false,
+          message:
+            "FCM token is required",
+        });
+
+        return;
+      }
+
+      if (
+        req.admin?.role !== "manager" &&
+        req.admin?.role !== "owner"
+      ) {
+
+        res.status(403).json({
+          success: false,
+          message:
+            "Only owner or manager can send FCM test notifications",
+        });
+
+        return;
+      }
+
+      const outletId =
+        req.admin?.outletId;
+
+      if (
+        !outletId ||
+        !String(outletId).trim()
+      ) {
+
+        res.status(403).json({
+          success: false,
+          message:
+            "Admin is not assigned to an outlet",
         });
 
         return;
@@ -167,23 +269,48 @@ export const unregisterDeviceController =
 
       const messageId =
         await messaging.send({
-          token: token.trim(),
+          token:
+            token.trim(),
 
-         data: {
-  type: "NEW_ORDER",
-  orderId: "TEST-PWY-001",
-  outletId: outletId.toString(),
-  timestamp: Date.now().toString(),
-},
+          data: {
+            type:
+              "NEW_ORDER",
+
+            orderId:
+              `TEST-PWY-${Date.now()}`,
+
+            outletId:
+              String(outletId),
+
+            total:
+              "229",
+
+            paymentMethod:
+              "cash",
+
+            paymentStatus:
+              "pending",
+
+            source:
+              "customer_app",
+
+            timestamp:
+              Date.now().toString(),
+          },
 
           android: {
-            priority: "high",
+            priority:
+              "high",
           },
         });
 
       console.log(
         "[FCM TEST] SENT:",
-        messageId,
+        {
+          messageId,
+          outletId:
+            String(outletId),
+        },
       );
 
       res.status(200).json({
@@ -191,10 +318,12 @@ export const unregisterDeviceController =
         data: {
           messageId,
           outletId:
-            outletId.toString(),
+            String(outletId),
         },
       });
+
     } catch (error) {
+
       console.error(
         "[FCM TEST] ERROR:",
         error,
