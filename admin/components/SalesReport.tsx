@@ -110,7 +110,7 @@ export default function SalesReport() {
 
   if (outletLoading || loading) {
     return (
-      <div className="rounded-2xl border border-zinc-200 bg-white p-8 text-center text-zinc-500">
+      <div className="rounded-2xl border border-zinc-400 bg-white p-8 text-center text-zinc-600">
         Loading sales...
       </div>
     );
@@ -118,12 +118,12 @@ export default function SalesReport() {
 
   if (error) {
     return (
-      <div className="rounded-2xl border border-red-200 bg-red-50 p-6">
-        <p className="font-semibold text-red-700">
+      <div className="rounded-2xl border border-red-300 bg-red-100 p-6">
+        <p className="font-semibold text-red-900">
           Failed to load sales
         </p>
 
-        <p className="mt-1 text-sm text-red-600">
+        <p className="mt-1 text-sm text-red-900">
           {error}
         </p>
 
@@ -142,7 +142,7 @@ export default function SalesReport() {
 
   if (!report) {
     return (
-      <div className="rounded-2xl border border-zinc-200 bg-white p-8 text-center text-zinc-500">
+      <div className="rounded-2xl border border-zinc-400 bg-white p-8 text-center text-zinc-600">
         No sales data available.
       </div>
     );
@@ -154,13 +154,13 @@ export default function SalesReport() {
           FILTER
       ====================================================== */}
 
-      <div className="flex flex-col gap-4 rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm md:flex-row md:items-end md:justify-between">
+      <div className="flex flex-col gap-4 rounded-2xl border border-zinc-400 bg-white p-5 shadow-sm md:flex-row md:items-end md:justify-between">
         <div>
-          <p className="text-sm font-semibold text-zinc-700">
+          <p className="text-sm font-semibold text-zinc-800">
             Sales Period
           </p>
 
-          <p className="mt-1 text-sm text-zinc-500">
+          <p className="mt-1 text-sm text-zinc-600">
             Revenue is calculated from paid orders.
           </p>
         </div>
@@ -187,8 +187,8 @@ export default function SalesReport() {
                 className={[
                   "rounded-xl px-4 py-2.5 text-sm font-semibold transition",
                   filter === value
-                    ? "bg-pink-600 text-white"
-                    : "border border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50",
+                    ? "bg-pink-700 text-white"
+                    : "border border-zinc-400 bg-white text-zinc-800 hover:bg-zinc-200",
                 ].join(" ")}
               >
                 {label}
@@ -201,7 +201,7 @@ export default function SalesReport() {
             onClick={() => {
               void loadSales();
             }}
-            className="rounded-xl border border-zinc-300 bg-white px-4 py-2.5 text-sm font-semibold text-zinc-700 hover:bg-zinc-50"
+            className="rounded-xl border border-zinc-400 bg-white px-4 py-2.5 text-sm font-semibold text-zinc-800 hover:bg-zinc-200"
           >
             Refresh
           </button>
@@ -213,56 +213,56 @@ export default function SalesReport() {
       ====================================================== */}
 
       <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
-          <p className="text-sm text-zinc-500">
+        <div className="rounded-2xl border border-zinc-400 bg-white p-6 shadow-sm">
+          <p className="text-sm text-zinc-600">
             Revenue
           </p>
 
-          <p className="mt-3 text-3xl font-bold text-zinc-900">
+          <p className="mt-3 text-3xl font-bold text-zinc-950">
             {formatCurrency(
               report.revenue
             )}
           </p>
 
-          <p className="mt-2 text-xs text-zinc-400">
+          <p className="mt-2 text-xs text-zinc-500">
             Paid orders only
           </p>
         </div>
 
-        <div className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
-          <p className="text-sm text-zinc-500">
+        <div className="rounded-2xl border border-zinc-400 bg-white p-6 shadow-sm">
+          <p className="text-sm text-zinc-600">
             Total Orders
           </p>
 
-          <p className="mt-3 text-3xl font-bold text-zinc-900">
+          <p className="mt-3 text-3xl font-bold text-zinc-950">
             {report.totalOrders}
           </p>
 
-          <p className="mt-2 text-xs text-zinc-400">
+          <p className="mt-2 text-xs text-zinc-500">
             Orders in selected period
           </p>
         </div>
 
-        <div className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
-          <p className="text-sm text-zinc-500">
+        <div className="rounded-2xl border border-zinc-400 bg-white p-6 shadow-sm">
+          <p className="text-sm text-zinc-600">
             Paid Orders
           </p>
 
-          <p className="mt-3 text-3xl font-bold text-zinc-900">
+          <p className="mt-3 text-3xl font-bold text-zinc-950">
             {report.paidOrders}
           </p>
 
-          <p className="mt-2 text-xs text-zinc-400">
+          <p className="mt-2 text-xs text-zinc-500">
             Successfully paid
           </p>
         </div>
 
-        <div className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
-          <p className="text-sm text-zinc-500">
+        <div className="rounded-2xl border border-zinc-400 bg-white p-6 shadow-sm">
+          <p className="text-sm text-zinc-600">
             Average Order Value
           </p>
 
-          <p className="mt-3 text-3xl font-bold text-zinc-900">
+          <p className="mt-3 text-3xl font-bold text-zinc-950">
             {formatCurrency(
               Math.round(
                 report.averageOrderValue
@@ -270,7 +270,7 @@ export default function SalesReport() {
             )}
           </p>
 
-          <p className="mt-2 text-xs text-zinc-400">
+          <p className="mt-2 text-xs text-zinc-500">
             Average paid order
           </p>
         </div>
@@ -293,8 +293,8 @@ export default function SalesReport() {
           </p>
         </div>
 
-        <div className="rounded-2xl border border-red-200 bg-red-50 p-5">
-          <p className="text-sm font-medium text-red-700">
+        <div className="rounded-2xl border border-red-300 bg-red-100 p-5">
+          <p className="text-sm font-medium text-red-900">
             Cancelled Orders
           </p>
 
@@ -322,31 +322,31 @@ export default function SalesReport() {
           DAILY SALES
       ====================================================== */}
 
-      <div className="overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm">
-        <div className="border-b border-zinc-200 px-6 py-5">
-          <h2 className="text-lg font-bold text-zinc-900">
+      <div className="overflow-hidden rounded-2xl border border-zinc-400 bg-white shadow-sm">
+        <div className="border-b border-zinc-400 px-6 py-5">
+          <h2 className="text-lg font-bold text-zinc-950">
             Sales Breakdown
           </h2>
 
-          <p className="mt-1 text-sm text-zinc-500">
+          <p className="mt-1 text-sm text-zinc-600">
             Paid sales grouped by day.
           </p>
         </div>
 
         {report.dailySales.length === 0 ? (
-          <div className="p-10 text-center text-zinc-500">
+          <div className="p-10 text-center text-zinc-600">
             No paid sales found for this period.
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[600px] text-left">
-              <thead className="bg-zinc-50">
+              <thead className="bg-zinc-200">
                 <tr>
-                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-600">
                     Date
                   </th>
 
-                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-600">
                     Sales
                   </th>
                 </tr>
@@ -357,15 +357,15 @@ export default function SalesReport() {
                   (item) => (
                     <tr
                       key={item.date}
-                      className="hover:bg-zinc-50"
+                      className="hover:bg-zinc-200"
                     >
-                      <td className="px-6 py-5 text-sm font-medium text-zinc-800">
+                      <td className="px-6 py-5 text-sm font-medium text-zinc-900">
                         {formatDate(
                           item.date
                         )}
                       </td>
 
-                      <td className="px-6 py-5 text-sm font-bold text-zinc-900">
+                      <td className="px-6 py-5 text-sm font-bold text-zinc-950">
                         {formatCurrency(
                           item.sales
                         )}

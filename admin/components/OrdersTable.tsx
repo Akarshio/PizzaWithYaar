@@ -112,7 +112,7 @@ const paymentClass = (
   }
 
   if (status === "failed") {
-    return "bg-red-100 text-red-700";
+    return "bg-red-100 text-red-900";
   }
 
   return "bg-amber-100 text-amber-700";
@@ -130,7 +130,7 @@ const orderClass = (
   }
 
   if (status === "cancelled") {
-    return "bg-red-100 text-red-700";
+    return "bg-red-100 text-red-900";
   }
 
   return "bg-amber-100 text-amber-700";
@@ -685,7 +685,7 @@ export default function OrdersTable() {
 
   if (loading) {
     return (
-      <div className="rounded-2xl border border-zinc-200 bg-white p-8 text-center text-zinc-500">
+      <div className="rounded-2xl border border-zinc-400 bg-white p-8 text-center text-zinc-600">
         Loading orders...
       </div>
     );
@@ -698,13 +698,13 @@ export default function OrdersTable() {
 
   if (error) {
     return (
-      <div className="rounded-2xl border border-red-200 bg-red-50 p-6">
+      <div className="rounded-2xl border border-red-300 bg-red-100 p-6">
 
-        <p className="font-semibold text-red-700">
+        <p className="font-semibold text-red-900">
           Failed to load orders
         </p>
 
-        <p className="mt-1 text-sm text-red-600">
+        <p className="mt-1 text-sm text-red-900">
           {error}
         </p>
 
@@ -727,16 +727,16 @@ export default function OrdersTable() {
     <>
       {newOrderAlertActive && (
         <div
-          className="mb-5 rounded-2xl border border-red-300 bg-red-50 px-5 py-4 shadow-sm"
+          className="mb-5 rounded-2xl border border-red-300 bg-red-100 px-5 py-4 shadow-sm"
           role="alert"
           aria-live="assertive"
         >
           <div className="flex items-center justify-between gap-4">
             <div>
-              <p className="font-bold text-red-800">
+              <p className="font-bold text-red-900">
                 🔔 New order received
               </p>
-              <p className="mt-1 text-sm text-red-700">
+              <p className="mt-1 text-sm text-red-900">
                 Alert will stop when the new order is confirmed, or automatically after 30 seconds.
               </p>
             </div>
@@ -744,7 +744,7 @@ export default function OrdersTable() {
             <button
               type="button"
               onClick={stopNewOrderAlert}
-              className="rounded-xl border border-red-300 bg-white px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-100"
+              className="rounded-xl border border-red-300 bg-white px-3 py-2 text-sm font-semibold text-red-900 hover:bg-red-100"
             >
               Stop Alert
             </button>
@@ -758,7 +758,7 @@ export default function OrdersTable() {
 
       <div className="space-y-5">
 
-        <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
+        <div className="rounded-2xl border border-zinc-400 bg-white p-5 shadow-sm">
 
           <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
 
@@ -766,7 +766,7 @@ export default function OrdersTable() {
 
               <label
                 htmlFor="order-search"
-                className="mb-2 block text-sm font-medium text-zinc-700"
+                className="mb-2 block text-sm font-medium text-zinc-800"
               >
                 Search order
               </label>
@@ -781,7 +781,7 @@ export default function OrdersTable() {
                   );
                 }}
                 placeholder="Search by Order ID..."
-                className="w-full rounded-xl border border-zinc-300 bg-white px-4 py-3 text-sm text-zinc-900 outline-none transition focus:border-pink-500 focus:ring-2 focus:ring-pink-100"
+                className="w-full rounded-xl border border-zinc-400 bg-white px-4 py-3 text-sm text-zinc-950 outline-none transition focus:border-pink-600 focus:ring-2 focus:ring-pink-200"
               />
 
             </div>
@@ -812,8 +812,8 @@ export default function OrdersTable() {
                     className={[
                       "rounded-xl px-4 py-2.5 text-sm font-semibold transition",
                       filter === value
-                        ? "bg-pink-600 text-white"
-                        : "border border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50",
+                        ? "bg-pink-700 text-white"
+                        : "border border-zinc-400 bg-white text-zinc-800 hover:bg-zinc-200",
                     ].join(" ")}
                   >
                     {label}
@@ -828,7 +828,7 @@ export default function OrdersTable() {
                 onClick={() => {
                   void loadOrders();
                 }}
-                className="rounded-xl border border-zinc-300 bg-white px-4 py-2.5 text-sm font-semibold text-zinc-700 hover:bg-zinc-50"
+                className="rounded-xl border border-zinc-400 bg-white px-4 py-2.5 text-sm font-semibold text-zinc-800 hover:bg-zinc-200"
               >
                 Refresh
               </button>
@@ -838,15 +838,15 @@ export default function OrdersTable() {
           </div>
 
 
-          <div className="mt-4 flex items-center justify-between text-sm text-zinc-500">
+          <div className="mt-4 flex items-center justify-between text-sm text-zinc-600">
 
             <span>
               Showing{" "}
-              <span className="font-semibold text-zinc-800">
+              <span className="font-semibold text-zinc-900">
                 {filteredOrders.length}
               </span>{" "}
               of{" "}
-              <span className="font-semibold text-zinc-800">
+              <span className="font-semibold text-zinc-900">
                 {orders.length}
               </span>{" "}
               orders
@@ -862,7 +862,7 @@ export default function OrdersTable() {
                   setSearch("");
                   setFilter("all");
                 }}
-                className="font-semibold text-pink-600 hover:text-pink-700"
+                className="font-semibold text-pink-700 hover:text-pink-800"
               >
                 Clear filters
               </button>
@@ -878,17 +878,17 @@ export default function OrdersTable() {
             ORDERS TABLE
         ====================================================== */}
 
-        <div className="overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm">
+        <div className="overflow-hidden rounded-2xl border border-zinc-400 bg-white shadow-sm">
 
-          <div className="flex items-center justify-between border-b border-zinc-200 px-6 py-5">
+          <div className="flex items-center justify-between border-b border-zinc-400 px-6 py-5">
 
             <div>
 
-              <h2 className="text-lg font-bold text-zinc-900">
+              <h2 className="text-lg font-bold text-zinc-950">
                 Orders
               </h2>
 
-              <p className="mt-1 text-sm text-zinc-500">
+              <p className="mt-1 text-sm text-zinc-600">
                 Click an order to view full details.
               </p>
 
@@ -901,11 +901,11 @@ export default function OrdersTable() {
 
             <div className="p-10 text-center">
 
-              <p className="font-semibold text-zinc-800">
+              <p className="font-semibold text-zinc-900">
                 No matching orders
               </p>
 
-              <p className="mt-1 text-sm text-zinc-500">
+              <p className="mt-1 text-sm text-zinc-600">
                 Try another search or filter.
               </p>
 
@@ -917,31 +917,31 @@ export default function OrdersTable() {
 
               <table className="w-full min-w-[1050px] text-left">
 
-                <thead className="bg-zinc-50">
+                <thead className="bg-zinc-200">
 
                   <tr>
 
-                    <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                    <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-600">
                       Order
                     </th>
 
-                    <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                    <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-600">
                       Items
                     </th>
 
-                    <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                    <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-600">
                       Total
                     </th>
 
-                    <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                    <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-600">
                       Payment
                     </th>
 
-                    <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                    <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-600">
                       Status
                     </th>
 
-                    <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                    <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-600">
                       Created
                     </th>
 
@@ -963,12 +963,12 @@ export default function OrdersTable() {
                             order
                           );
                         }}
-                        className="cursor-pointer transition hover:bg-zinc-50"
+                        className="cursor-pointer transition hover:bg-zinc-200"
                       >
 
                         <td className="px-6 py-5">
 
-                          <p className="font-semibold text-zinc-900">
+                          <p className="font-semibold text-zinc-950">
                             {order.orderId}
                           </p>
 
@@ -987,11 +987,11 @@ export default function OrdersTable() {
 
                                 <p
                                   key={`${order._id}-${index}`}
-                                  className="text-sm text-zinc-700"
+                                  className="text-sm text-zinc-800"
                                 >
                                   {item.quantity}×{" "}
                                   {item.name}{" "}
-                                  <span className="text-zinc-400">
+                                  <span className="text-zinc-500">
                                     (
                                     {
                                       item.variant
@@ -1010,7 +1010,7 @@ export default function OrdersTable() {
 
                         <td className="px-6 py-5">
 
-                          <p className="font-bold text-zinc-900">
+                          <p className="font-bold text-zinc-950">
                             ₹
                             {order.total.toLocaleString(
                               "en-IN"
@@ -1037,7 +1037,7 @@ export default function OrdersTable() {
 
                           <div className="space-y-2">
 
-                            <p className="text-sm font-medium uppercase text-zinc-700">
+                            <p className="text-sm font-medium uppercase text-zinc-800">
 
                               {order.paymentMethod ===
                               "upi"
@@ -1076,7 +1076,7 @@ export default function OrdersTable() {
                         </td>
 
 
-                        <td className="whitespace-nowrap px-6 py-5 text-sm text-zinc-500">
+                        <td className="whitespace-nowrap px-6 py-5 text-sm text-zinc-600">
                           {formatDate(
                             order.createdAt
                           )}
@@ -1129,15 +1129,15 @@ export default function OrdersTable() {
 
           <aside className="absolute right-0 top-0 h-full w-full max-w-xl overflow-y-auto bg-white shadow-2xl">
 
-            <div className="sticky top-0 z-10 flex items-center justify-between border-b border-zinc-200 bg-white px-6 py-5">
+            <div className="sticky top-0 z-10 flex items-center justify-between border-b border-zinc-400 bg-white px-6 py-5">
 
               <div>
 
-                <p className="text-xs font-semibold uppercase tracking-wide text-pink-600">
+                <p className="text-xs font-semibold uppercase tracking-wide text-pink-700">
                   Order Details
                 </p>
 
-                <h3 className="mt-1 text-xl font-bold text-zinc-900">
+                <h3 className="mt-1 text-xl font-bold text-zinc-950">
                   {selectedOrder.orderId}
                 </h3>
 
@@ -1154,7 +1154,7 @@ export default function OrdersTable() {
                     null
                   );
                 }}
-                className="rounded-xl border border-zinc-300 px-3 py-2 text-sm font-semibold text-zinc-700 hover:bg-zinc-50"
+                className="rounded-xl border border-zinc-400 px-3 py-2 text-sm font-semibold text-zinc-800 hover:bg-zinc-200"
               >
                 Close
               </button>
@@ -1170,13 +1170,13 @@ export default function OrdersTable() {
 
               <div className="grid grid-cols-2 gap-4">
 
-                <div className="rounded-2xl border border-zinc-200 p-4">
+                <div className="rounded-2xl border border-zinc-400 p-4">
 
-                  <p className="text-xs font-medium uppercase text-zinc-500">
+                  <p className="text-xs font-medium uppercase text-zinc-600">
                     Payment
                   </p>
 
-                  <p className="mt-2 text-sm font-bold uppercase text-zinc-900">
+                  <p className="mt-2 text-sm font-bold uppercase text-zinc-950">
 
                     {selectedOrder.paymentMethod ===
                     "upi"
@@ -1200,9 +1200,9 @@ export default function OrdersTable() {
 
                 {/* ORDER STATUS */}
 
-                <div className="rounded-2xl border border-zinc-200 p-4">
+                <div className="rounded-2xl border border-zinc-400 p-4">
 
-                  <p className="text-xs font-medium uppercase text-zinc-500">
+                  <p className="text-xs font-medium uppercase text-zinc-600">
                     Order Status
                   </p>
 
@@ -1221,7 +1221,7 @@ export default function OrdersTable() {
                       );
 
                     }}
-                    className="mt-3 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2.5 text-sm font-semibold capitalize text-zinc-900 outline-none focus:border-pink-500 focus:ring-2 focus:ring-pink-100"
+                    className="mt-3 w-full rounded-xl border border-zinc-400 bg-white px-3 py-2.5 text-sm font-semibold capitalize text-zinc-950 outline-none focus:border-pink-600 focus:ring-2 focus:ring-pink-200"
                   >
 
                     <option value="pending">
@@ -1244,14 +1244,14 @@ export default function OrdersTable() {
 
 
                   {statusSaving && (
-                    <p className="mt-2 text-xs text-zinc-500">
+                    <p className="mt-2 text-xs text-zinc-600">
                       Saving status...
                     </p>
                   )}
 
 
                   {statusError && (
-                    <p className="mt-2 text-xs text-red-600">
+                    <p className="mt-2 text-xs text-red-900">
                       {statusError}
                     </p>
                   )}
@@ -1267,12 +1267,12 @@ export default function OrdersTable() {
 
               <section>
 
-                <h4 className="text-sm font-bold uppercase tracking-wide text-zinc-500">
+                <h4 className="text-sm font-bold uppercase tracking-wide text-zinc-600">
                   Items
                 </h4>
 
 
-                <div className="mt-3 overflow-hidden rounded-2xl border border-zinc-200">
+                <div className="mt-3 overflow-hidden rounded-2xl border border-zinc-400">
 
                   {selectedOrder.items.map(
                     (
@@ -1289,12 +1289,12 @@ export default function OrdersTable() {
 
                           <div>
 
-                            <p className="font-semibold text-zinc-900">
+                            <p className="font-semibold text-zinc-950">
                               {item.quantity}×{" "}
                               {item.name}
                             </p>
 
-                            <p className="mt-1 text-sm text-zinc-500">
+                            <p className="mt-1 text-sm text-zinc-600">
                               Variant:{" "}
                               {item.variant}
                             </p>
@@ -1312,7 +1312,7 @@ export default function OrdersTable() {
                                       key={
                                         addon.addonId
                                       }
-                                      className="text-sm text-zinc-600"
+                                      className="text-sm text-zinc-700"
                                     >
                                       +{" "}
                                       {
@@ -1334,7 +1334,7 @@ export default function OrdersTable() {
                           </div>
 
 
-                          <p className="whitespace-nowrap font-semibold text-zinc-900">
+                          <p className="whitespace-nowrap font-semibold text-zinc-950">
                             ₹
                             {item.itemTotal.toLocaleString(
                               "en-IN"
@@ -1359,20 +1359,20 @@ export default function OrdersTable() {
 
               <section>
 
-                <h4 className="text-sm font-bold uppercase tracking-wide text-zinc-500">
+                <h4 className="text-sm font-bold uppercase tracking-wide text-zinc-600">
                   Bill Summary
                 </h4>
 
 
-                <div className="mt-3 space-y-3 rounded-2xl border border-zinc-200 p-5">
+                <div className="mt-3 space-y-3 rounded-2xl border border-zinc-400 p-5">
 
                   <div className="flex justify-between text-sm">
 
-                    <span className="text-zinc-500">
+                    <span className="text-zinc-600">
                       Subtotal
                     </span>
 
-                    <span className="font-medium text-zinc-900">
+                    <span className="font-medium text-zinc-950">
                       ₹
                       {selectedOrder.subtotal.toLocaleString(
                         "en-IN"
@@ -1386,7 +1386,7 @@ export default function OrdersTable() {
 
                     <div className="flex justify-between text-sm">
 
-                      <span className="text-zinc-500">
+                      <span className="text-zinc-600">
                         Offer
                       </span>
 
@@ -1408,7 +1408,7 @@ export default function OrdersTable() {
 
                     <div className="flex justify-between text-sm">
 
-                      <span className="text-zinc-500">
+                      <span className="text-zinc-600">
                         Discount
                       </span>
 
@@ -1424,15 +1424,15 @@ export default function OrdersTable() {
                   )}
 
 
-                  <div className="border-t border-zinc-200 pt-3">
+                  <div className="border-t border-zinc-400 pt-3">
 
                     <div className="flex justify-between">
 
-                      <span className="font-bold text-zinc-900">
+                      <span className="font-bold text-zinc-950">
                         Total
                       </span>
 
-                      <span className="text-xl font-bold text-zinc-900">
+                      <span className="text-xl font-bold text-zinc-950">
                         ₹
                         {selectedOrder.total.toLocaleString(
                           "en-IN"
@@ -1454,20 +1454,20 @@ export default function OrdersTable() {
 
               <section>
 
-                <h4 className="text-sm font-bold uppercase tracking-wide text-zinc-500">
+                <h4 className="text-sm font-bold uppercase tracking-wide text-zinc-600">
                   Timing
                 </h4>
 
 
-                <div className="mt-3 rounded-2xl border border-zinc-200 p-5">
+                <div className="mt-3 rounded-2xl border border-zinc-400 p-5">
 
                   <div className="flex justify-between text-sm">
 
-                    <span className="text-zinc-500">
+                    <span className="text-zinc-600">
                       Created
                     </span>
 
-                    <span className="font-medium text-zinc-900">
+                    <span className="font-medium text-zinc-950">
                       {formatDate(
                         selectedOrder.createdAt
                       )}
@@ -1478,11 +1478,11 @@ export default function OrdersTable() {
 
                   <div className="mt-3 flex justify-between text-sm">
 
-                    <span className="text-zinc-500">
+                    <span className="text-zinc-600">
                       Updated
                     </span>
 
-                    <span className="font-medium text-zinc-900">
+                    <span className="font-medium text-zinc-950">
                       {formatDate(
                         selectedOrder.updatedAt
                       )}

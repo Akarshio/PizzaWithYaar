@@ -30,12 +30,8 @@ import {
 } from "../../agent/agentSession.service.js";
 
 import {
-  getFirebaseMessaging,
-} from "../../config/firebaseAdmin.js";
-
-import {
-  RestaurantDevice,
-} from "../devices/device.model.js";
+  sendRestaurantNewOrderFcm,
+} from "../devices/restaurantOrderNotification.service.js";
 
 
 // ============================================================
@@ -44,9 +40,14 @@ import {
 
 export const createPayment =
   async (
-    orderReference: string,
-    method: PaymentMethod,
-    outletId: string
+    orderReference:
+      string,
+
+    method:
+      PaymentMethod,
+
+    outletId:
+      string,
   ) => {
 
     if (
@@ -54,13 +55,10 @@ export const createPayment =
       !outletId.trim()
     ) {
       throw new Error(
-        "Outlet is required"
+        "Outlet is required",
       );
     }
 
-    // --------------------------------------------------------
-    // FIND ORDER ONLY IN AUTHENTICATED OUTLET
-    // --------------------------------------------------------
 
     const order =
       await Order.findOne({
@@ -70,29 +68,33 @@ export const createPayment =
         outletId,
       });
 
+
     if (!order) {
       throw new Error(
-        "Order not found"
+        "Order not found",
       );
     }
+
 
     if (
       order.orderStatus ===
       "cancelled"
     ) {
       throw new Error(
-        "Cancelled orders cannot receive payment"
+        "Cancelled orders cannot receive payment",
       );
     }
+
 
     if (
       order.paymentStatus ===
       "paid"
     ) {
       throw new Error(
-        "Order is already paid"
+        "Order is already paid",
       );
     }
+
 
     // --------------------------------------------------------
     // EXISTING PENDING PAYMENT
@@ -108,6 +110,7 @@ export const createPayment =
           "pending",
       });
 
+
     if (existingPayment) {
 
       if (
@@ -115,16 +118,18 @@ export const createPayment =
         method
       ) {
         throw new Error(
-          `A ${existingPayment.method} payment is already pending for this order`
+          `A ${existingPayment.method} payment is already pending for this order`,
         );
       }
+
 
       return {
         payment:
           existingPayment,
 
         qr:
-          method === "upi"
+          method ===
+          "upi"
             ? await generateUpiQr({
                 amount:
                   existingPayment.amount,
@@ -135,6 +140,7 @@ export const createPayment =
             : null,
       };
     }
+
 
     // --------------------------------------------------------
     // CREATE PAYMENT
@@ -159,14 +165,18 @@ export const createPayment =
           "pending",
       });
 
+
     // --------------------------------------------------------
     // UPI QR
     // --------------------------------------------------------
 
-    let qr = null;
+    let qr =
+      null;
+
 
     if (
-      method === "upi"
+      method ===
+      "upi"
     ) {
       qr =
         await generateUpiQr({
@@ -178,6 +188,7 @@ export const createPayment =
         });
     }
 
+
     return {
       payment,
 
@@ -187,263 +198,49 @@ export const createPayment =
 
 
 // ============================================================
-// SEND NEW ORDER FCM
-// ============================================================
-
-const sendNewOrderFcm = async (
-  order: {
-    orderId: string;
-    outletId: string;
-    total: number;
-  }
-): Promise<void> => {
-
-  try {
-
-    const devices =
-      await RestaurantDevice.find({
-        outletId:
-          order.outletId,
-
-        active:
-          true,
-
-        token: {
-          $exists: true,
-          $ne: "",
-        },
-      }).select(
-        "_id token"
-      );
-
-    if (
-      devices.length ===
-      0
-    ) {
-      console.log(
-        "[FCM ORDER] No active restaurant devices:",
-        order.outletId,
-      );
-
-      return;
-    }
-
-    const tokens =
-      devices
-        .map(
-          (device) =>
-            device.token?.trim()
-        )
-        .filter(
-          (
-            token
-          ): token is string =>
-            Boolean(token)
-        );
-
-    if (
-      tokens.length ===
-      0
-    ) {
-      console.log(
-        "[FCM ORDER] No valid FCM tokens:",
-        order.outletId,
-      );
-
-      return;
-    }
-
-    const messaging =
-      getFirebaseMessaging();
-
-    /*
-     * FCM multicast limit is 500 tokens.
-     * Send in chunks so a larger outlet/device
-     * list does not fail.
-     */
-    const CHUNK_SIZE =
-      500;
-
-    for (
-      let index = 0;
-      index < tokens.length;
-      index += CHUNK_SIZE
-    ) {
-
-      const chunk =
-        tokens.slice(
-          index,
-          index + CHUNK_SIZE
-        );
-
-      const response =
-        await messaging.sendEachForMulticast({
-          tokens:
-            chunk,
-
-          data: {
-            type:
-              "NEW_ORDER",
-
-            orderId:
-              order.orderId,
-
-            outletId:
-              order.outletId,
-
-            total:
-              String(order.total),
-
-            timestamp:
-              Date.now().toString(),
-          },
-
-          android: {
-            priority:
-              "high",
-          },
-        });
-
-      console.log(
-        "[FCM ORDER] SENT:",
-        {
-          orderId:
-            order.orderId,
-
-          outletId:
-            order.outletId,
-
-          successCount:
-            response.successCount,
-
-          failureCount:
-            response.failureCount,
-
-          totalTokens:
-            chunk.length,
-        }
-      );
-
-      /*
-       * Disable invalid/unregistered tokens.
-       *
-       * Do not delete on arbitrary errors;
-       * only mark known invalid-token errors
-       * inactive.
-       */
-      const invalidTokenIndexes =
-        response.responses
-          .map(
-            (
-              result,
-              responseIndex
-            ) => {
-              if (
-                result.success
-              ) {
-                return null;
-              }
-
-              const errorCode =
-                result.error?.code;
-
-              if (
-                errorCode ===
-                  "messaging/registration-token-not-registered" ||
-                errorCode ===
-                  "messaging/invalid-registration-token"
-              ) {
-                return responseIndex;
-              }
-
-              return null;
-            }
-          )
-          .filter(
-            (
-              value
-            ): value is number =>
-              value !== null
-          );
-
-      for (
-        const responseIndex
-        of invalidTokenIndexes
-      ) {
-
-        const token =
-          chunk[
-            responseIndex
-          ];
-
-        await RestaurantDevice.updateOne(
-          {
-            token,
-            outletId:
-              order.outletId,
-          },
-          {
-            $set: {
-              active:
-                false,
-            },
-          }
-        );
-      }
-    }
-
-  } catch (error) {
-
-    /*
-     * IMPORTANT:
-     *
-     * Payment/order confirmation must NOT
-     * become a failed request simply because
-     * FCM is temporarily unavailable.
-     *
-     * Log the FCM failure and allow the
-     * payment flow to remain successful.
-     */
-    console.error(
-      "[FCM ORDER] SEND ERROR:",
-      error,
-    );
-  }
-};
-
-
-// ============================================================
 // MARK PAYMENT AS PAID
+//
+// EXISTING PwyAgent / COUNTER FLOW
+//
+// DO NOT CHANGE BUSINESS BEHAVIOR.
 // ============================================================
 
 export const markPaymentAsPaid =
   async (
-    paymentId: string,
-    transactionId: string | undefined,
-    outletId: string
+    paymentId:
+      string,
+
+    transactionId:
+      string |
+      undefined,
+
+    outletId:
+      string,
   ) => {
 
     if (
       !mongoose.Types.ObjectId.isValid(
-        paymentId
+        paymentId,
       )
     ) {
       throw new Error(
-        "Invalid payment ID"
+        "Invalid payment ID",
       );
     }
+
 
     if (
       !outletId ||
       !outletId.trim()
     ) {
       throw new Error(
-        "Outlet is required"
+        "Outlet is required",
       );
     }
 
+
     // --------------------------------------------------------
-    // PAYMENT MUST BELONG TO OUTLET
+    // PAYMENT
     // --------------------------------------------------------
 
     const payment =
@@ -454,11 +251,13 @@ export const markPaymentAsPaid =
         outletId,
       });
 
+
     if (!payment) {
       throw new Error(
-        "Payment not found"
+        "Payment not found",
       );
     }
+
 
     // --------------------------------------------------------
     // ALREADY PAID
@@ -482,8 +281,9 @@ export const markPaymentAsPaid =
       };
     }
 
+
     // --------------------------------------------------------
-    // FAILED PAYMENT
+    // FAILED
     // --------------------------------------------------------
 
     if (
@@ -491,12 +291,13 @@ export const markPaymentAsPaid =
       "failed"
     ) {
       throw new Error(
-        "Failed payment cannot be marked as paid"
+        "Failed payment cannot be marked as paid",
       );
     }
 
+
     // --------------------------------------------------------
-    // ASSOCIATED ORDER
+    // ORDER
     // --------------------------------------------------------
 
     const order =
@@ -507,23 +308,26 @@ export const markPaymentAsPaid =
         outletId,
       });
 
+
     if (!order) {
       throw new Error(
-        "Associated order not found"
+        "Associated order not found",
       );
     }
+
 
     if (
       order.orderStatus ===
       "cancelled"
     ) {
       throw new Error(
-        "Cancelled orders cannot be marked as paid"
+        "Cancelled orders cannot be marked as paid",
       );
     }
 
+
     // --------------------------------------------------------
-    // MARK PAYMENT PAID
+    // PAYMENT = PAID
     // --------------------------------------------------------
 
     payment.status =
@@ -535,10 +339,12 @@ export const markPaymentAsPaid =
     payment.paidAt =
       new Date();
 
+
     await payment.save();
 
+
     // --------------------------------------------------------
-    // UPDATE ORDER
+    // ORDER = CONFIRMED
     // --------------------------------------------------------
 
     order.paymentMethod =
@@ -550,29 +356,43 @@ export const markPaymentAsPaid =
     order.orderStatus =
       "confirmed";
 
+
     await order.save();
 
+
     // --------------------------------------------------------
-    // NEW ORDER FCM
+    // RESTAURANT FCM
     //
-    // IMPORTANT:
-    // FCM is sent AFTER the order is actually
-    // paid + confirmed.
+    // Existing PwyAgent behavior remains:
+    // payment paid → confirmed → FCM
     // --------------------------------------------------------
 
-    await sendNewOrderFcm({
+    await sendRestaurantNewOrderFcm({
       orderId:
         order.orderId,
 
       outletId:
+
         outletId,
 
       total:
         order.total,
+
+      paymentMethod:
+        payment.method,
+
+      paymentStatus:
+        payment.status,
+
+      source:
+        "counter",
     });
 
+
     // --------------------------------------------------------
-    // FIND AGENT SESSION
+    // AGENT SESSION
+    //
+    // PwyAgent-only existing behavior.
     // --------------------------------------------------------
 
     const session =
@@ -583,41 +403,47 @@ export const markPaymentAsPaid =
         outletId,
       });
 
+
     if (!session) {
       throw new Error(
-        "Associated agent session not found"
+        "Associated agent session not found",
       );
     }
 
+
     // --------------------------------------------------------
-    // COMPLETE CURRENT SESSION
+    // COMPLETE SESSION
     // --------------------------------------------------------
 
     session.status =
       "completed";
 
+
     await session.save();
 
+
     // --------------------------------------------------------
-    // GENERATE RECEIPT
+    // RECEIPT
     // --------------------------------------------------------
 
     const receipt =
       generateReceipt(
-        order
+        order,
       );
 
+
     // --------------------------------------------------------
-    // CREATE NEXT SESSION IN SAME OUTLET
+    // NEXT SESSION
     // --------------------------------------------------------
 
     const nextSession =
       await createSession(
-        outletId
+        outletId,
       );
 
+
     // --------------------------------------------------------
-    // AUDIT LOG
+    // AUDIT
     // --------------------------------------------------------
 
     await createAuditLog({
@@ -651,6 +477,7 @@ export const markPaymentAsPaid =
       },
     });
 
+
     return {
       payment,
 
@@ -666,33 +493,258 @@ export const markPaymentAsPaid =
 
 
 // ============================================================
-// MARK PAYMENT AS FAILED
+// CUSTOMER COD - MARK CASH COLLECTED
+//
+// SEPARATE FROM PwyAgent.
+//
+// Does NOT:
+// - use AgentSession
+// - rotate AgentSession
+// - call markPaymentAsPaid()
+// - generate PwyAgent receipt
 // ============================================================
 
-export const markPaymentAsFailed =
+export const markCustomerCodAsPaid =
   async (
-    paymentId: string,
-    outletId: string
+    orderReference:
+      string,
+
+    outletId:
+      string,
   ) => {
 
     if (
-      !mongoose.Types.ObjectId.isValid(
-        paymentId
-      )
+      !orderReference ||
+      !orderReference.trim()
     ) {
       throw new Error(
-        "Invalid payment ID"
+        "Order ID is required",
       );
     }
+
 
     if (
       !outletId ||
       !outletId.trim()
     ) {
       throw new Error(
-        "Outlet is required"
+        "Outlet is required",
       );
     }
+
+
+    // --------------------------------------------------------
+    // CUSTOMER COD ORDER
+    // --------------------------------------------------------
+
+    const order =
+      await Order.findOne({
+        orderId:
+          orderReference.trim(),
+
+        outletId:
+          outletId.trim(),
+
+        source:
+          "customer_app",
+
+        paymentMethod:
+          "cash",
+      });
+
+
+    if (!order) {
+      throw new Error(
+        "Customer COD order not found",
+      );
+    }
+
+
+    // --------------------------------------------------------
+    // ALREADY PAID
+    // --------------------------------------------------------
+
+    if (
+      order.paymentStatus ===
+      "paid"
+    ) {
+      return {
+        order,
+
+        payment:
+          null,
+
+        alreadyPaid:
+          true,
+      };
+    }
+
+
+    // --------------------------------------------------------
+    // MUST BE DELIVERY
+    // --------------------------------------------------------
+
+    if (
+      order.orderStatus !==
+      "delivery"
+    ) {
+      throw new Error(
+        "Customer COD payment can only be collected when the order is in delivery",
+      );
+    }
+
+
+    // --------------------------------------------------------
+    // PENDING PAYMENT
+    // --------------------------------------------------------
+
+    const payment =
+      await Payment.findOne({
+        orderReference:
+          order.orderId,
+
+        outletId:
+          outletId.trim(),
+
+        method:
+          "cash",
+
+        status:
+          "pending",
+      });
+
+
+    if (!payment) {
+      throw new Error(
+        "Pending customer COD payment not found",
+      );
+    }
+
+
+    // --------------------------------------------------------
+    // AMOUNT CHECK
+    // --------------------------------------------------------
+
+    if (
+      payment.amount !==
+      order.total
+    ) {
+      throw new Error(
+        "Payment amount does not match order total",
+      );
+    }
+
+
+    // --------------------------------------------------------
+    // PAYMENT PAID
+    // --------------------------------------------------------
+
+    payment.status =
+      "paid";
+
+    payment.paidAt =
+      new Date();
+
+
+    await payment.save();
+
+
+    // --------------------------------------------------------
+    // ORDER COMPLETED
+    // --------------------------------------------------------
+
+    order.paymentStatus =
+      "paid";
+
+    order.orderStatus =
+      "completed";
+
+
+    await order.save();
+
+
+    // --------------------------------------------------------
+    // AUDIT
+    //
+    // No AgentSession.
+    // --------------------------------------------------------
+
+    await createAuditLog({
+      action:
+        "PAYMENT_CONFIRMED",
+
+      orderId:
+        order.orderId,
+
+      paymentId:
+        payment._id,
+
+      deviceId:
+        "RESTAURANT-COD",
+
+      metadata: {
+        method:
+          payment.method,
+
+        amount:
+          payment.amount,
+
+        transactionId:
+          null,
+
+        customerCod:
+          true,
+
+        outletId:
+          outletId.trim(),
+      },
+    });
+
+
+    return {
+      order,
+
+      payment,
+
+      alreadyPaid:
+        false,
+    };
+  };
+
+
+// ============================================================
+// MARK PAYMENT AS FAILED
+// ============================================================
+
+export const markPaymentAsFailed =
+  async (
+    paymentId:
+      string,
+
+    outletId:
+      string,
+  ) => {
+
+    if (
+      !mongoose.Types.ObjectId.isValid(
+        paymentId,
+      )
+    ) {
+      throw new Error(
+        "Invalid payment ID",
+      );
+    }
+
+
+    if (
+      !outletId ||
+      !outletId.trim()
+    ) {
+      throw new Error(
+        "Outlet is required",
+      );
+    }
+
 
     const payment =
       await Payment.findOne({
@@ -702,25 +754,30 @@ export const markPaymentAsFailed =
         outletId,
       });
 
+
     if (!payment) {
       throw new Error(
-        "Payment not found"
+        "Payment not found",
       );
     }
+
 
     if (
       payment.status ===
       "paid"
     ) {
       throw new Error(
-        "Paid payment cannot be marked as failed"
+        "Paid payment cannot be marked as failed",
       );
     }
+
 
     payment.status =
       "failed";
 
+
     await payment.save();
+
 
     const order =
       await Order.findOne({
@@ -730,12 +787,15 @@ export const markPaymentAsFailed =
         outletId,
       });
 
+
     if (order) {
 
       order.paymentStatus =
         "failed";
 
+
       await order.save();
+
 
       await createAuditLog({
         action:
@@ -762,6 +822,7 @@ export const markPaymentAsFailed =
       });
     }
 
+
     return payment;
   };
 
@@ -772,8 +833,11 @@ export const markPaymentAsFailed =
 
 export const getPaymentByOrder =
   async (
-    orderReference: string,
-    outletId: string
+    orderReference:
+      string,
+
+    outletId:
+      string,
   ) => {
 
     if (
@@ -781,47 +845,48 @@ export const getPaymentByOrder =
       !outletId.trim()
     ) {
       throw new Error(
-        "Outlet is required"
+        "Outlet is required",
       );
     }
+
 
     return await Payment.findOne({
       orderReference,
 
       outletId,
     }).sort({
-      createdAt: -1,
+      createdAt:
+        -1,
     });
   };
 
 
 // ============================================================
-// GET PAYMENTS
-//
-// OWNER:
-//   outletId omitted -> all outlets
-//
-// MANAGER:
-//   controller always passes assigned outletId
+// GET ALL PAYMENTS
 // ============================================================
 
 export const getAllPayments =
   async (
-    outletId?: string
+    outletId?:
+      string,
   ) => {
 
     const filter: {
-      outletId?: string;
+      outletId?:
+        string;
     } = {};
+
 
     if (outletId) {
       filter.outletId =
         outletId;
     }
 
+
     return await Payment.find(
-      filter
+      filter,
     ).sort({
-      createdAt: -1,
+      createdAt:
+        -1,
     });
   };

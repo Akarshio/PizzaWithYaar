@@ -20,6 +20,9 @@ import {
   requireAdminRole,
 } from "./adminAuth.middleware.js";
 
+import appConfigAdminRoutes from "./app-config.admin.routes.js";
+import couponAdminRoutes from "../coupons/coupon.admin.routes.js";
+
 import {
   changeCounterPasswordController,
   getCounterUsersController,
@@ -32,6 +35,9 @@ import {
 
 const router =
   Router();
+
+router.use("/app-config", appConfigAdminRoutes);
+router.use("/customer-coupons", couponAdminRoutes);
 
 
 // ============================================================

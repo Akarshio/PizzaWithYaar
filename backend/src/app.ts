@@ -12,16 +12,53 @@ import agentRoutes from "./agent/agent.routes.js";
 import adminRoutes from "./modules/admin/admin.routes.js";
 import counterRoutes from "./modules/counter/counter.routes.js";
 import cookieParser from "cookie-parser";
+import { createRateLimiter } from "./middleware/rateLimit.middleware.js";
 import outletRoutes from "./modules/outlets/outlet.routes.js";
 import auditRoutes from "./modules/audit/audit.routes.js";
 import deviceRoutes from "./modules/devices/device.routes.js";
+import customerRoutes from "./modules/customers/customer.routes.js";
+import addressRoutes from "./modules/addresses/address.routes.js";
+import serviceabilityRoutes from "./modules/serviceability/serviceability.routes.js";
+import locationRoutes from "./modules/location/location.routes.js";
+import appConfigRoutes from "./modules/app-config/app-config.routes.js";
+import couponRoutes from "./modules/coupons/coupon.routes.js";
+import customerHomeRoutes from "./modules/customerHome/customerHome.routes.js";
+import appConfigAdminRoutes from "./modules/admin/app-config.admin.routes.js";
 
 const app = express();
 
+app.use(
+  "/api/app-config",
+  appConfigRoutes
+);
+
 app.use(helmet());
 app.use(cors());
-app.use(express.json());
+app.use(
+  express.json({
+    limit: "64kb",
+  }),
+);
 app.use(cookieParser());
+
+// Global API throttle: protects all /api endpoints from accidental or abusive
+// request floods. Route-specific limiters add tighter controls for OTP and
+// external Google Maps proxy calls below.
+app.use(
+  "/api",
+  createRateLimiter({
+    windowMs: Number(
+      process.env.GLOBAL_API_RATE_WINDOW_MS ??
+        60_000,
+    ),
+    max: Number(
+      process.env.GLOBAL_API_RATE_MAX ??
+        240,
+    ),
+    message:
+      "Too many API requests. Please try again later.",
+  }),
+);
 
 // ============================================================
 // HEALTH
@@ -89,6 +126,11 @@ app.use(
 app.use(
   "/api/admin",
   adminRoutes
+);
+
+app.use(
+  "/api/admin/app-config",
+  appConfigAdminRoutes
 );
 
 app.get(
@@ -166,4 +208,36 @@ app.use(
   deviceRoutes,
 );
 
+app.use(
+  "/api/customer",
+  customerRoutes,
+);
+
+app.use(
+  "/api/customer/home",
+  customerHomeRoutes,
+);
+
+app.use(
+  "/api/customer/coupons",
+  couponRoutes,
+);
+
+app.use(
+  "/api/customer/addresses",
+  addressRoutes,
+);
+
+app.use(
+  "/api/customer/serviceability",
+  serviceabilityRoutes,
+);
+
+app.use(
+  "/api/customer/location",
+  locationRoutes,
+);
+
 export default app;
+
+

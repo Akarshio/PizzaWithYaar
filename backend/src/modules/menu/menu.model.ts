@@ -28,6 +28,8 @@ export interface IMenuItem
 
   description?: string;
 
+  imageUrl?: string;
+
   variants: IVariant[];
 
   addOns: IAddOn[];
@@ -101,6 +103,11 @@ const menuItemSchema =
         trim: true,
       },
 
+      imageUrl: {
+        type: String,
+        trim: true,
+      },
+
       variants: {
         type: [variantSchema],
         default: [],
@@ -120,20 +127,6 @@ const menuItemSchema =
       timestamps: true,
     }
   );
-
-// ============================================================
-// UNIQUE MENU ITEM PER OUTLET + CATEGORY
-//
-// Allows:
-// CHANDMARI + Veg Pizza + Peppy Paneer
-// DHAKA     + Veg Pizza + Peppy Paneer
-//
-// Also allows:
-// CHANDMARI + Veg Pizza + Peppy Paneer
-// CHANDMARI + Volcano Pizza + Peppy Paneer
-//
-// But prevents exact duplicates.
-// ============================================================
 
 menuItemSchema.index(
   {

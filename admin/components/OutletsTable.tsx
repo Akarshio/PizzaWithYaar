@@ -100,7 +100,7 @@ export default function OutletsTable() {
 
   if (loading) {
     return (
-      <div className="rounded-2xl border border-zinc-200 bg-white p-8 text-center text-zinc-500">
+      <div className="rounded-2xl border border-zinc-400 bg-white p-8 text-center text-zinc-600">
         Loading outlets...
       </div>
     );
@@ -115,14 +115,14 @@ export default function OutletsTable() {
             setShowForm(true);
             setError(null);
           }}
-          className="rounded-xl bg-pink-600 px-5 py-3 text-sm font-semibold text-white hover:bg-pink-700"
+          className="rounded-xl bg-pink-700 px-5 py-3 text-sm font-semibold text-white hover:bg-pink-800"
         >
           + Create Outlet
         </button>
       </div>
 
       {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+        <div className="rounded-xl border border-red-300 bg-red-100 p-4 text-sm text-red-900">
           {error}
         </div>
       )}
@@ -130,15 +130,15 @@ export default function OutletsTable() {
       {showForm && (
         <form
           onSubmit={handleCreate}
-          className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm"
+          className="rounded-2xl border border-zinc-400 bg-white p-6 shadow-sm"
         >
-          <h2 className="text-lg font-bold text-zinc-900">
+          <h2 className="text-lg font-bold text-zinc-950">
             Create Outlet
           </h2>
 
           <div className="mt-4 grid gap-4 md:grid-cols-2">
             <div>
-              <label className="mb-2 block text-sm font-medium text-zinc-700">
+              <label className="mb-2 block text-sm font-medium text-zinc-800">
                 Outlet Code
               </label>
               <input
@@ -146,12 +146,12 @@ export default function OutletsTable() {
                 onChange={(event) => setCode(event.target.value)}
                 placeholder="DHAKA"
                 disabled={saving}
-                className="w-full rounded-xl border border-zinc-300 px-4 py-3 outline-none focus:border-pink-500"
+                className="w-full rounded-xl border border-zinc-400 px-4 py-3 outline-none focus:border-pink-600"
               />
             </div>
 
             <div>
-              <label className="mb-2 block text-sm font-medium text-zinc-700">
+              <label className="mb-2 block text-sm font-medium text-zinc-800">
                 Outlet Name
               </label>
               <input
@@ -159,7 +159,7 @@ export default function OutletsTable() {
                 onChange={(event) => setName(event.target.value)}
                 placeholder="Pizza With Yaar - Dhaka Branch"
                 disabled={saving}
-                className="w-full rounded-xl border border-zinc-300 px-4 py-3 outline-none focus:border-pink-500"
+                className="w-full rounded-xl border border-zinc-400 px-4 py-3 outline-none focus:border-pink-600"
               />
             </div>
           </div>
@@ -173,7 +173,7 @@ export default function OutletsTable() {
                 setName("");
               }}
               disabled={saving}
-              className="rounded-xl border border-zinc-300 px-4 py-2.5 text-sm font-semibold"
+              className="rounded-xl border border-zinc-400 px-4 py-2.5 text-sm font-semibold"
             >
               Cancel
             </button>
@@ -181,7 +181,7 @@ export default function OutletsTable() {
             <button
               type="submit"
               disabled={saving}
-              className="rounded-xl bg-pink-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
+              className="rounded-xl bg-pink-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
             >
               {saving ? "Creating..." : "Create Outlet"}
             </button>
@@ -189,20 +189,20 @@ export default function OutletsTable() {
         </form>
       )}
 
-      <div className="overflow-x-auto rounded-2xl border border-zinc-200 bg-white shadow-sm">
+      <div className="overflow-x-auto rounded-2xl border border-zinc-400 bg-white shadow-sm">
         <table className="w-full min-w-[700px] text-left">
-          <thead className="bg-zinc-50">
+          <thead className="bg-zinc-200">
             <tr>
-              <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+              <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-600">
                 Code
               </th>
-              <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+              <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-600">
                 Outlet
               </th>
-              <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+              <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-600">
                 Status
               </th>
-              <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+              <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-600">
                 Action
               </th>
             </tr>
@@ -211,11 +211,11 @@ export default function OutletsTable() {
           <tbody className="divide-y divide-zinc-100">
             {outlets.map((outlet) => (
               <tr key={outlet._id}>
-                <td className="px-6 py-5 font-semibold text-zinc-900">
+                <td className="px-6 py-5 font-semibold text-zinc-950">
                   {outlet.code}
                 </td>
 
-                <td className="px-6 py-5 text-zinc-700">
+                <td className="px-6 py-5 text-zinc-800">
                   {outlet.name}
                 </td>
 
@@ -224,7 +224,7 @@ export default function OutletsTable() {
                     className={
                       outlet.active
                         ? "rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-700"
-                        : "rounded-full bg-red-100 px-3 py-1 text-xs font-semibold text-red-700"
+                        : "rounded-full bg-red-100 px-3 py-1 text-xs font-semibold text-red-900"
                     }
                   >
                     {outlet.active ? "Active" : "Inactive"}
@@ -237,7 +237,7 @@ export default function OutletsTable() {
                     onClick={() => {
                       void handleStatus(outlet);
                     }}
-                    className="rounded-xl border border-zinc-300 px-4 py-2 text-sm font-semibold text-zinc-700 hover:bg-zinc-50"
+                    className="rounded-xl border border-zinc-400 px-4 py-2 text-sm font-semibold text-zinc-800 hover:bg-zinc-200"
                   >
                     {outlet.active ? "Deactivate" : "Activate"}
                   </button>

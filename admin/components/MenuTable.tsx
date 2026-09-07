@@ -254,7 +254,7 @@ export default function MenuTable() {
 
   if (outletLoading || loading) {
     return (
-      <div className="rounded-2xl border border-zinc-200 bg-white p-8 text-center text-zinc-500">
+      <div className="rounded-2xl border border-zinc-400 bg-white p-8 text-center text-zinc-600">
         Loading menu...
       </div>
     );
@@ -270,13 +270,13 @@ export default function MenuTable() {
     menu.length === 0
   ) {
     return (
-      <div className="rounded-2xl border border-red-200 bg-red-50 p-6">
+      <div className="rounded-2xl border border-red-300 bg-red-100 p-6">
 
-        <p className="font-semibold text-red-700">
+        <p className="font-semibold text-red-900">
           Failed to load menu
         </p>
 
-        <p className="mt-1 text-sm text-red-600">
+        <p className="mt-1 text-sm text-red-900">
           {error}
         </p>
 
@@ -302,7 +302,7 @@ export default function MenuTable() {
           FILTERS + ADD BUTTON
       ======================================================= */}
 
-      <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
+      <div className="rounded-2xl border border-zinc-400 bg-white p-5 shadow-sm">
 
         <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
 
@@ -314,7 +314,7 @@ export default function MenuTable() {
 
               <label
                 htmlFor="menu-search"
-                className="mb-2 block text-sm font-medium text-zinc-700"
+                className="mb-2 block text-sm font-medium text-zinc-800"
               >
                 Search
               </label>
@@ -329,7 +329,7 @@ export default function MenuTable() {
                   );
                 }}
                 placeholder="Search menu item..."
-                className="w-full rounded-xl border border-zinc-300 px-4 py-3 text-sm text-zinc-900 outline-none focus:border-pink-500 focus:ring-2 focus:ring-pink-100"
+                className="w-full rounded-xl border border-zinc-400 px-4 py-3 text-sm text-zinc-950 outline-none focus:border-pink-600 focus:ring-2 focus:ring-pink-200"
               />
 
             </div>
@@ -341,7 +341,7 @@ export default function MenuTable() {
 
               <label
                 htmlFor="menu-category"
-                className="mb-2 block text-sm font-medium text-zinc-700"
+                className="mb-2 block text-sm font-medium text-zinc-800"
               >
                 Category
               </label>
@@ -354,7 +354,7 @@ export default function MenuTable() {
                     event.target.value
                   );
                 }}
-                className="w-full rounded-xl border border-zinc-300 bg-white px-4 py-3 text-sm text-zinc-900 outline-none focus:border-pink-500 focus:ring-2 focus:ring-pink-100"
+                className="w-full rounded-xl border border-zinc-400 bg-white px-4 py-3 text-sm text-zinc-950 outline-none focus:border-pink-600 focus:ring-2 focus:ring-pink-200"
               >
 
                 <option value="all">
@@ -386,7 +386,7 @@ export default function MenuTable() {
               onClick={() => {
                 void loadMenu();
               }}
-              className="rounded-xl border border-zinc-300 bg-white px-4 py-3 text-sm font-semibold text-zinc-700 hover:bg-zinc-50"
+              className="rounded-xl border border-zinc-400 bg-white px-4 py-3 text-sm font-semibold text-zinc-800 hover:bg-zinc-200"
             >
               Refresh
             </button>
@@ -396,7 +396,7 @@ export default function MenuTable() {
               onClick={
                 openAddForm
               }
-              className="rounded-xl bg-pink-600 px-5 py-3 text-sm font-semibold text-white hover:bg-pink-700"
+              className="rounded-xl bg-pink-700 px-5 py-3 text-sm font-semibold text-white hover:bg-pink-800"
             >
               + Add Item
             </button>
@@ -406,17 +406,17 @@ export default function MenuTable() {
         </div>
 
 
-        <div className="mt-4 flex items-center justify-between text-sm text-zinc-500">
+        <div className="mt-4 flex items-center justify-between text-sm text-zinc-600">
 
           <span>
             Showing{" "}
-            <span className="font-semibold text-zinc-800">
+            <span className="font-semibold text-zinc-900">
               {
                 filteredMenu.length
               }
             </span>{" "}
             of{" "}
-            <span className="font-semibold text-zinc-800">
+            <span className="font-semibold text-zinc-900">
               {menu.length}
             </span>{" "}
             items
@@ -435,7 +435,7 @@ export default function MenuTable() {
                   "all"
                 );
               }}
-              className="font-semibold text-pink-600 hover:text-pink-700"
+              className="font-semibold text-pink-700 hover:text-pink-800"
             >
               Clear filters
             </button>
@@ -451,15 +451,15 @@ export default function MenuTable() {
           TABLE
       ======================================================= */}
 
-      <div className="overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm">
+      <div className="overflow-hidden rounded-2xl border border-zinc-400 bg-white shadow-sm">
 
-        <div className="border-b border-zinc-200 px-6 py-5">
+        <div className="border-b border-zinc-400 px-6 py-5">
 
-          <h2 className="text-lg font-bold text-zinc-900">
+          <h2 className="text-lg font-bold text-zinc-950">
             Menu Items
           </h2>
 
-          <p className="mt-1 text-sm text-zinc-500">
+          <p className="mt-1 text-sm text-zinc-600">
             Add, edit and manage menu availability.
           </p>
 
@@ -470,11 +470,11 @@ export default function MenuTable() {
 
           <div className="p-10 text-center">
 
-            <p className="font-semibold text-zinc-800">
+            <p className="font-semibold text-zinc-900">
               No menu items found.
             </p>
 
-            <p className="mt-1 text-sm text-zinc-500">
+            <p className="mt-1 text-sm text-zinc-600">
               Try another search or add a new item.
             </p>
 
@@ -486,31 +486,31 @@ export default function MenuTable() {
 
             <table className="w-full min-w-[1100px] text-left">
 
-              <thead className="bg-zinc-50">
+              <thead className="bg-zinc-200">
 
                 <tr>
 
-                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-600">
                     Item
                   </th>
 
-                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-600">
                     Category
                   </th>
 
-                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-600">
                     Variants
                   </th>
 
-                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-600">
                     Add-ons
                   </th>
 
-                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-600">
                     Status
                   </th>
 
-                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-600">
                     Actions
                   </th>
 
@@ -528,20 +528,20 @@ export default function MenuTable() {
                       key={
                         item._id
                       }
-                      className="hover:bg-zinc-50"
+                      className="hover:bg-zinc-200"
                     >
 
                       {/* ITEM */}
 
                       <td className="px-6 py-5">
 
-                        <p className="font-semibold text-zinc-900">
+                        <p className="font-semibold text-zinc-950">
                           {item.name}
                         </p>
 
                         {item.description && (
 
-                          <p className="mt-1 max-w-xs text-sm text-zinc-500">
+                          <p className="mt-1 max-w-xs text-sm text-zinc-600">
                             {
                               item.description
                             }
@@ -556,7 +556,7 @@ export default function MenuTable() {
 
                       <td className="px-6 py-5">
 
-                        <span className="rounded-full bg-zinc-100 px-3 py-1 text-xs font-semibold capitalize text-zinc-700">
+                        <span className="rounded-full bg-zinc-200 px-3 py-1 text-xs font-semibold capitalize text-zinc-800">
                           {
                             item.category
                           }
@@ -580,7 +580,7 @@ export default function MenuTable() {
                                 key={
                                   variant.name
                                 }
-                                className="text-sm text-zinc-700"
+                                className="text-sm text-zinc-800"
                               >
                                 <span className="capitalize font-medium">
                                   {
@@ -607,7 +607,7 @@ export default function MenuTable() {
 
                       <td className="px-6 py-5">
 
-                        <span className="text-sm font-medium text-zinc-700">
+                        <span className="text-sm font-medium text-zinc-800">
                           {
                             item.addOns
                               .length
@@ -629,7 +629,7 @@ export default function MenuTable() {
 
                         ) : (
 
-                          <span className="inline-flex rounded-full bg-red-100 px-3 py-1 text-xs font-semibold text-red-700">
+                          <span className="inline-flex rounded-full bg-red-100 px-3 py-1 text-xs font-semibold text-red-900">
                             Inactive
                           </span>
 
@@ -651,7 +651,7 @@ export default function MenuTable() {
                                 item
                               );
                             }}
-                            className="rounded-xl border border-zinc-300 px-4 py-2 text-sm font-semibold text-zinc-700 hover:bg-zinc-50"
+                            className="rounded-xl border border-zinc-400 px-4 py-2 text-sm font-semibold text-zinc-800 hover:bg-zinc-200"
                           >
                             Edit
                           </button>
@@ -671,7 +671,7 @@ export default function MenuTable() {
                             className={[
                               "rounded-xl px-4 py-2 text-sm font-semibold transition",
                               item.active
-                                ? "border border-red-200 text-red-600 hover:bg-red-50"
+                                ? "border border-red-300 text-red-900 hover:bg-red-100"
                                 : "bg-emerald-600 text-white hover:bg-emerald-700",
                               statusSaving ===
                               item._id

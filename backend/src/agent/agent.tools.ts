@@ -305,6 +305,10 @@ export const calculateCurrentCartTool =
 // CREATE CURRENT ORDER
 // ============================================================
 
+// ============================================================
+// CREATE CURRENT ORDER
+// ============================================================
+
 export const createCurrentOrderTool =
   async (
     sessionId: string
@@ -348,17 +352,34 @@ export const createCurrentOrderTool =
 
     const order =
       await createOrder(
-  session.items.map((item) => ({
-    itemName: item.itemName,
-    variant: item.variant,
-    quantity: item.quantity,
-    addons: item.addons ?? [],
-  })),
-  session.outletId.toString()
-);
+        session.items.map(
+          (item) => ({
+            itemName:
+              item.itemName,
 
-    // Keep session active
-    // until payment is completed.
+            variant:
+              item.variant,
+
+            quantity:
+              item.quantity,
+
+            addons:
+              item.addons ??
+              [],
+          })
+        ),
+
+        session.outletId.toString()
+      );
+
+    if (!order) {
+      throw new Error(
+        "Order could not be created"
+      );
+    }
+
+    // Keep session active until
+    // payment is completed.
 
     session.orderId =
       order.orderId;
@@ -383,10 +404,12 @@ export const createCurrentOrderTool =
                 order.offer.name,
 
               discountType:
-                order.offer.discountType,
+                order.offer
+                  .discountType,
 
               discountValue:
-                order.offer.discountValue,
+                order.offer
+                  .discountValue,
             }
           : null,
 

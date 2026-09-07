@@ -10,6 +10,11 @@ import {
   getAdminOrdersController,
   updateAdminOrderStatusController,
   acceptAdminOrderController,
+
+  createCustomerOrderController,
+  getCustomerOrdersController,
+  getCustomerOrderController,
+  cancelCustomerOrderController,
 } from "./order.controller.js";
 
 import {
@@ -21,67 +26,101 @@ import {
   requireAdminRole,
 } from "../admin/adminAuth.middleware.js";
 
+import {
+  requireCustomerAuth,
+} from "../customers/customerAuth.middleware.js";
 
 const router =
   Router();
 
+// ============================================================
+// CUSTOMER
+// ============================================================
+
+// ------------------------------------------------------------
+// CREATE CUSTOMER ORDER
+// ------------------------------------------------------------
+
+router.post(
+  "/customer",
+  requireCustomerAuth,
+  createCustomerOrderController,
+);
+
+// ------------------------------------------------------------
+// GET CUSTOMER ORDERS
+// ------------------------------------------------------------
+
+router.get(
+  "/customer",
+  requireCustomerAuth,
+  getCustomerOrdersController,
+);
+
+// ------------------------------------------------------------
+// GET SINGLE CUSTOMER ORDER
+// ------------------------------------------------------------
+
+router.get(
+  "/customer/:orderId",
+  requireCustomerAuth,
+  getCustomerOrderController,
+);
+
+// ------------------------------------------------------------
+// CANCEL CUSTOMER ORDER
+// ------------------------------------------------------------
+
+router.post(
+  "/customer/:orderId/cancel",
+  requireCustomerAuth,
+  cancelCustomerOrderController,
+);
 
 // ============================================================
 // ADMIN - GET ALL ORDERS
-//
 // OWNER + MANAGER
 // ============================================================
 
 router.get(
   "/admin",
   requireAdminAuth,
-
   requireAdminRole(
     "owner",
-    "manager"
+    "manager",
   ),
-
-  getAdminOrdersController
+  getAdminOrdersController,
 );
-
 
 // ============================================================
 // ADMIN - UPDATE ORDER STATUS
-//
 // OWNER + MANAGER
 // ============================================================
 
 router.patch(
   "/admin/:orderId/status",
   requireAdminAuth,
-
   requireAdminRole(
     "owner",
-    "manager"
+    "manager",
   ),
-
-  updateAdminOrderStatusController
+  updateAdminOrderStatusController,
 );
-
 
 // ============================================================
 // ADMIN - ACCEPT / CLAIM INCOMING ORDER
-//
 // OWNER + MANAGER
 // ============================================================
 
 router.post(
   "/admin/:orderId/accept",
   requireAdminAuth,
-
   requireAdminRole(
     "owner",
-    "manager"
+    "manager",
   ),
-
-  acceptAdminOrderController
+  acceptAdminOrderController,
 );
-
 
 // ============================================================
 // COUNTER - GET ALL ORDERS
@@ -90,9 +129,8 @@ router.post(
 router.get(
   "/",
   requireCounterAuth,
-  getAllOrdersController
+  getAllOrdersController,
 );
-
 
 // ============================================================
 // COUNTER - UPDATE ORDER STATUS
@@ -101,9 +139,8 @@ router.get(
 router.patch(
   "/:orderId/status",
   requireCounterAuth,
-  updateOrderStatusController
+  updateOrderStatusController,
 );
-
 
 // ============================================================
 // COUNTER - CALCULATE ORDER
@@ -112,9 +149,8 @@ router.patch(
 router.post(
   "/calculate",
   requireCounterAuth,
-  calculateOrderController
+  calculateOrderController,
 );
-
 
 // ============================================================
 // COUNTER - CREATE ORDER
@@ -123,8 +159,7 @@ router.post(
 router.post(
   "/",
   requireCounterAuth,
-  createOrderController
+  createOrderController,
 );
-
 
 export default router;

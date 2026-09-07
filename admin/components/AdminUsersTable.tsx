@@ -165,7 +165,7 @@ export default function AdminUsersTable() {
 
   if (loading) {
     return (
-      <div className="rounded-2xl border border-zinc-200 bg-white p-8 text-center text-zinc-500">
+      <div className="rounded-2xl border border-zinc-400 bg-white p-8 text-center text-zinc-600">
         Loading staff...
       </div>
     );
@@ -180,41 +180,41 @@ export default function AdminUsersTable() {
             setShowForm(true);
             setError(null);
           }}
-          className="rounded-xl bg-pink-600 px-5 py-3 text-sm font-semibold text-white hover:bg-pink-700"
+          className="rounded-xl bg-pink-700 px-5 py-3 text-sm font-semibold text-white hover:bg-pink-800"
         >
           + Add Manager
         </button>
       </div>
 
       {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+        <div className="rounded-xl border border-red-300 bg-red-100 p-4 text-sm text-red-900">
           {error}
         </div>
       )}
 
-      <div className="overflow-x-auto rounded-2xl border border-zinc-200 bg-white shadow-sm">
+      <div className="overflow-x-auto rounded-2xl border border-zinc-400 bg-white shadow-sm">
         <table className="w-full min-w-[1000px] text-left">
-          <thead className="bg-zinc-50">
+          <thead className="bg-zinc-200">
             <tr>
-              <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+              <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-600">
                 Name
               </th>
-              <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+              <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-600">
                 Email
               </th>
-              <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+              <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-600">
                 Role
               </th>
-              <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+              <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-600">
                 Outlet
               </th>
-              <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+              <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-600">
                 Status
               </th>
-              <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+              <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-600">
                 Created
               </th>
-              <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+              <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-600">
                 Actions
               </th>
             </tr>
@@ -229,17 +229,17 @@ export default function AdminUsersTable() {
               return (
                 <tr key={user._id}>
                   <td className="px-6 py-5">
-                    <p className="font-semibold text-zinc-900">
+                    <p className="font-semibold text-zinc-950">
                       {user.name}
                     </p>
                   </td>
 
-                  <td className="px-6 py-5 text-sm text-zinc-600">
+                  <td className="px-6 py-5 text-sm text-zinc-700">
                     {user.email}
                   </td>
 
                   <td className="px-6 py-5">
-                    <span className="rounded-full bg-zinc-100 px-3 py-1 text-xs font-semibold capitalize text-zinc-700">
+                    <span className="rounded-full bg-zinc-200 px-3 py-1 text-xs font-semibold capitalize text-zinc-800">
                       {user.role}
                     </span>
                   </td>
@@ -256,7 +256,7 @@ export default function AdminUsersTable() {
                             event.target.value
                           );
                         }}
-                        className="rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm outline-none focus:border-pink-500"
+                        className="rounded-xl border border-zinc-400 bg-white px-3 py-2 text-sm outline-none focus:border-pink-600"
                       >
                         <option value="">
                           Select outlet
@@ -274,7 +274,7 @@ export default function AdminUsersTable() {
                           ))}
                       </select>
                     ) : (
-                      <span className="text-sm text-zinc-400">
+                      <span className="text-sm text-zinc-500">
                         All outlets
                       </span>
                     )}
@@ -282,7 +282,7 @@ export default function AdminUsersTable() {
                     {user.role === "manager" &&
                       outlet &&
                       outlet.active === false && (
-                        <p className="mt-1 text-xs text-red-600">
+                        <p className="mt-1 text-xs text-red-900">
                           Assigned outlet is inactive
                         </p>
                       )}
@@ -293,14 +293,14 @@ export default function AdminUsersTable() {
                       className={
                         user.active
                           ? "rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-700"
-                          : "rounded-full bg-red-100 px-3 py-1 text-xs font-semibold text-red-700"
+                          : "rounded-full bg-red-100 px-3 py-1 text-xs font-semibold text-red-900"
                       }
                     >
                       {user.active ? "Active" : "Inactive"}
                     </span>
                   </td>
 
-                  <td className="whitespace-nowrap px-6 py-5 text-sm text-zinc-500">
+                  <td className="whitespace-nowrap px-6 py-5 text-sm text-zinc-600">
                     {formatDate(user.createdAt)}
                   </td>
 
@@ -311,7 +311,7 @@ export default function AdminUsersTable() {
                       onClick={() => {
                         void handleStatus(user);
                       }}
-                      className="rounded-xl border border-zinc-300 px-3 py-2 text-sm font-semibold text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
+                      className="rounded-xl border border-zinc-400 px-3 py-2 text-sm font-semibold text-zinc-800 hover:bg-zinc-200 disabled:opacity-50"
                     >
                       {statusSaving === user._id
                         ? "Saving..."

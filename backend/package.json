@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "seed": "tsx src/seedMenu.ts",
     "seed:addons": "tsx src/seedAddons.ts",
-    "seed:orders": "tsx src/seedOrders.ts"
+    "seed:orders": "tsx src/seedOrders.ts",
+    "migrate:customer-coupons": "tsx src/scripts/migrateCustomerCoupons.ts"
   },
   "keywords": [],
   "author": "",
@@ -31,7 +32,9 @@
     "openai": "^7.4.0",
     "pino": "^10.3.1",
     "qrcode": "^1.5.4",
-    "zod": "^4.4.3"
+    "zod": "^4.4.3",
+    "@aws-sdk/client-s3": "^3.912.0",
+    "@aws-sdk/s3-request-presigner": "^3.912.0"
   },
   "devDependencies": {
     "@types/bcryptjs": "^2.4.6",

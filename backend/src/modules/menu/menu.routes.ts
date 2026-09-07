@@ -4,6 +4,8 @@ import {
 
 import {
   getMenu,
+  getPopularMenu,
+  getRecentMenu,
   getPrice,
   getAdminMenu,
   createMenuItemController,
@@ -33,6 +35,18 @@ router.get(
 );
 
 
+
+// Public popular menu for Customer Home
+router.get(
+  "/popular",
+  getPopularMenu
+);
+
+// Public recently added menu for Customer Home
+router.get(
+  "/recent",
+  getRecentMenu
+);
 // Public price lookup
 router.get(
   "/price",

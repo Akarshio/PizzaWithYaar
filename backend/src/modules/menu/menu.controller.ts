@@ -9,6 +9,8 @@ import type {
 
 import {
   getAllMenuItems,
+  getPopularMenuItems,
+  getRecentMenuItems,
   getAllMenuItemsAdmin,
   getItemPrice,
   createMenuItem,
@@ -101,6 +103,103 @@ export const getMenu =
     }
   };
 
+
+
+/**
+ * CUSTOMER HOME - POPULAR MENU
+ *
+ * Public endpoint.
+ * Outlet ID is supplied by the customer app.
+ */
+export const getPopularMenu =
+  async (
+    req: Request,
+    res: Response
+  ): Promise<void> => {
+    try {
+      const outletId =
+        requireOutletId(
+          req.query.outletId
+        );
+
+      const rawLimit =
+        typeof req.query.limit === "string"
+          ? Number(req.query.limit)
+          : 6;
+
+      const menu =
+        await getPopularMenuItems(
+          outletId,
+          rawLimit
+        );
+
+      res.status(200).json({
+        success: true,
+        count: menu.length,
+        data: menu,
+      });
+    } catch (error) {
+      console.error(
+        "Get popular menu error:",
+        error
+      );
+
+      res.status(400).json({
+        success: false,
+        message:
+          error instanceof Error
+            ? error.message
+            : "Failed to fetch popular menu",
+      });
+    }
+  };
+/**
+ * CUSTOMER HOME - RECENTLY ADDED
+ *
+ * Public endpoint.
+ */
+export const getRecentMenu =
+  async (
+    req: Request,
+    res: Response
+  ): Promise<void> => {
+    try {
+      const outletId =
+        requireOutletId(
+          req.query.outletId
+        );
+
+      const rawLimit =
+        typeof req.query.limit === "string"
+          ? Number(req.query.limit)
+          : 6;
+
+      const menu =
+        await getRecentMenuItems(
+          outletId,
+          rawLimit
+        );
+
+      res.status(200).json({
+        success: true,
+        count: menu.length,
+        data: menu,
+      });
+    } catch (error) {
+      console.error(
+        "Get recent menu error:",
+        error
+      );
+
+      res.status(400).json({
+        success: false,
+        message:
+          error instanceof Error
+            ? error.message
+            : "Failed to fetch recently added menu",
+      });
+    }
+  };
 
 // ============================================================
 // ADMIN - GET ALL MENU

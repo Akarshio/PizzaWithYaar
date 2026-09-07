@@ -2,7 +2,7 @@
 
 export default function AuditPage() {
   return (
-    <div>
+    <div className="pwy-ui-polished-page">
 
       <div className="mb-8">
 

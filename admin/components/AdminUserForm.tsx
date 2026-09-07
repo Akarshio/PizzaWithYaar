@@ -122,12 +122,12 @@ export default function AdminUserForm({
       />
 
       <div className="absolute right-0 top-0 h-full w-full max-w-lg overflow-y-auto bg-white shadow-2xl">
-        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-zinc-200 bg-white px-6 py-5">
+        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-zinc-400 bg-white px-6 py-5">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-pink-600">
+            <p className="text-xs font-semibold uppercase tracking-wide text-pink-700">
               Staff Management
             </p>
-            <h2 className="mt-1 text-xl font-bold text-zinc-900">
+            <h2 className="mt-1 text-xl font-bold text-zinc-950">
               Add Manager
             </h2>
           </div>
@@ -135,7 +135,7 @@ export default function AdminUserForm({
           <button
             type="button"
             onClick={onCancel}
-            className="rounded-xl border border-zinc-300 px-3 py-2 text-sm font-semibold text-zinc-700 hover:bg-zinc-50"
+            className="rounded-xl border border-zinc-400 px-3 py-2 text-sm font-semibold text-zinc-800 hover:bg-zinc-200"
           >
             Close
           </button>
@@ -148,7 +148,7 @@ export default function AdminUserForm({
           <div>
             <label
               htmlFor="manager-name"
-              className="mb-2 block text-sm font-medium text-zinc-700"
+              className="mb-2 block text-sm font-medium text-zinc-800"
             >
               Manager Name
             </label>
@@ -159,14 +159,14 @@ export default function AdminUserForm({
               onChange={(event) => setName(event.target.value)}
               placeholder="Counter Manager"
               disabled={saving}
-              className="w-full rounded-xl border border-zinc-300 px-4 py-3 outline-none focus:border-pink-500 focus:ring-2 focus:ring-pink-100"
+              className="w-full rounded-xl border border-zinc-400 px-4 py-3 outline-none focus:border-pink-600 focus:ring-2 focus:ring-pink-200"
             />
           </div>
 
           <div>
             <label
               htmlFor="manager-email"
-              className="mb-2 block text-sm font-medium text-zinc-700"
+              className="mb-2 block text-sm font-medium text-zinc-800"
             >
               Email
             </label>
@@ -178,14 +178,14 @@ export default function AdminUserForm({
               onChange={(event) => setEmail(event.target.value)}
               placeholder="manager@pizzawithyaar.com"
               disabled={saving}
-              className="w-full rounded-xl border border-zinc-300 px-4 py-3 outline-none focus:border-pink-500 focus:ring-2 focus:ring-pink-100"
+              className="w-full rounded-xl border border-zinc-400 px-4 py-3 outline-none focus:border-pink-600 focus:ring-2 focus:ring-pink-200"
             />
           </div>
 
           <div>
             <label
               htmlFor="manager-password"
-              className="mb-2 block text-sm font-medium text-zinc-700"
+              className="mb-2 block text-sm font-medium text-zinc-800"
             >
               Password
             </label>
@@ -196,14 +196,14 @@ export default function AdminUserForm({
               value={password}
               onChange={(event) => setPassword(event.target.value)}
               disabled={saving}
-              className="w-full rounded-xl border border-zinc-300 px-4 py-3 outline-none focus:border-pink-500 focus:ring-2 focus:ring-pink-100"
+              className="w-full rounded-xl border border-zinc-400 px-4 py-3 outline-none focus:border-pink-600 focus:ring-2 focus:ring-pink-200"
             />
           </div>
 
           <div>
             <label
               htmlFor="manager-outlet"
-              className="mb-2 block text-sm font-medium text-zinc-700"
+              className="mb-2 block text-sm font-medium text-zinc-800"
             >
               Assign Outlet
             </label>
@@ -213,7 +213,7 @@ export default function AdminUserForm({
               value={outletId}
               onChange={(event) => setOutletId(event.target.value)}
               disabled={saving || loadingOutlets}
-              className="w-full rounded-xl border border-zinc-300 px-4 py-3 outline-none focus:border-pink-500 focus:ring-2 focus:ring-pink-100"
+              className="w-full rounded-xl border border-zinc-400 px-4 py-3 outline-none focus:border-pink-600 focus:ring-2 focus:ring-pink-200"
             >
               <option value="">
                 {loadingOutlets
@@ -233,17 +233,17 @@ export default function AdminUserForm({
           </div>
 
           {error && (
-            <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+            <div className="rounded-xl border border-red-300 bg-red-100 p-4 text-sm text-red-900">
               {error}
             </div>
           )}
 
-          <div className="flex justify-end gap-3 border-t border-zinc-200 pt-5">
+          <div className="flex justify-end gap-3 border-t border-zinc-400 pt-5">
             <button
               type="button"
               onClick={onCancel}
               disabled={saving}
-              className="rounded-xl border border-zinc-300 px-5 py-3 text-sm font-semibold text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
+              className="rounded-xl border border-zinc-400 px-5 py-3 text-sm font-semibold text-zinc-800 hover:bg-zinc-200 disabled:opacity-50"
             >
               Cancel
             </button>
@@ -251,7 +251,7 @@ export default function AdminUserForm({
             <button
               type="submit"
               disabled={saving || loadingOutlets}
-              className="rounded-xl bg-pink-600 px-5 py-3 text-sm font-semibold text-white hover:bg-pink-700 disabled:cursor-not-allowed disabled:opacity-50"
+              className="rounded-xl bg-pink-700 px-5 py-3 text-sm font-semibold text-white hover:bg-pink-800 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {saving ? "Creating..." : "Create Manager"}
             </button>

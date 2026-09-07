@@ -11,6 +11,10 @@ import {
 } from "./payment.controller.js";
 
 import {
+  markCustomerCodPaidController,
+} from "./customerCodPayment.controller.js";
+
+import {
   requireCounterAuth,
 } from "../counter/counterAuth.middleware.js";
 
@@ -36,10 +40,33 @@ router.get(
 
   requireAdminRole(
     "owner",
-    "manager"
+    "manager",
   ),
 
-  getAdminPaymentsController
+  getAdminPaymentsController,
+);
+
+
+// ============================================================
+// ADMIN - CUSTOMER COD PAYMENT COLLECTION
+//
+// OWNER + MANAGER
+//
+// IMPORTANT:
+// This route is deliberately above router.use(requireCounterAuth)
+// so the Restaurant App can use the admin session.
+// ============================================================
+
+router.patch(
+  "/admin/customer-cod/:orderId/paid",
+  requireAdminAuth,
+
+  requireAdminRole(
+    "owner",
+    "manager",
+  ),
+
+  markCustomerCodPaidController,
 );
 
 
@@ -48,7 +75,7 @@ router.get(
 // ============================================================
 
 router.use(
-  requireCounterAuth
+  requireCounterAuth,
 );
 
 
@@ -58,7 +85,7 @@ router.use(
 
 router.post(
   "/",
-  createPaymentController
+  createPaymentController,
 );
 
 
@@ -68,7 +95,7 @@ router.post(
 
 router.get(
   "/order/:orderId",
-  getPaymentController
+  getPaymentController,
 );
 
 
@@ -78,7 +105,7 @@ router.get(
 
 router.patch(
   "/:id/paid",
-  markPaymentPaidController
+  markPaymentPaidController,
 );
 
 
@@ -88,7 +115,7 @@ router.patch(
 
 router.patch(
   "/:id/failed",
-  markPaymentFailedController
+  markPaymentFailedController,
 );
 
 

@@ -2,7 +2,7 @@ import SalesReport from "@/components/SalesReport";
 
 export default function SalesPage() {
   return (
-    <div>
+    <div className="pwy-ui-polished-page">
 
       <div className="mb-8">
 
