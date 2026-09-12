@@ -119,6 +119,41 @@ const getCustomerResponse = (
     customer.cashOnDeliveryEnabled,
 });
 
+/*
+ * ============================================================
+ * ADMIN - UPDATE CUSTOMER COD ELIGIBILITY
+ * ============================================================
+ *
+ * This only changes the existing
+ * cashOnDeliveryEnabled field.
+ *
+ * true  -> COD allowed
+ * false -> COD blocked
+ * ============================================================
+ */
+export const setCustomerCodEligibility = async (
+  customerId: string,
+  enabled: boolean,
+) => {
+  const customer =
+    await Customer.findById(customerId);
+
+  if (!customer) {
+    throw new Error(
+      "Customer account not found",
+    );
+  }
+
+  customer.cashOnDeliveryEnabled =
+    enabled;
+
+  await customer.save();
+
+  return getCustomerResponse(
+    customer,
+  );
+};
+
 export const getCustomerById = async (
   customerId: string,
 ) => {
@@ -220,9 +255,12 @@ export const sendOtp = async (
 
   const previousOtpState = {
     otpHash: customer.otpHash,
-    otpExpiresAt: customer.otpExpiresAt,
-    otpLastSentAt: customer.otpLastSentAt,
-    otpAttempts: customer.otpAttempts,
+    otpExpiresAt:
+      customer.otpExpiresAt,
+    otpLastSentAt:
+      customer.otpLastSentAt,
+    otpAttempts:
+      customer.otpAttempts,
   };
 
   customer.otpHash =
@@ -261,14 +299,19 @@ export const sendOtp = async (
   } catch (error) {
     customer.otpHash =
       previousOtpState.otpHash;
+
     customer.otpExpiresAt =
       previousOtpState.otpExpiresAt;
+
     customer.otpLastSentAt =
       previousOtpState.otpLastSentAt;
+
     customer.otpAttempts =
       previousOtpState.otpAttempts;
 
-    await customer.save().catch(() => undefined);
+    await customer.save().catch(
+      () => undefined,
+    );
 
     if (axios.isAxiosError(error)) {
       const providerMessage =

@@ -6,6 +6,8 @@ import {
 import {
   createOutlet,
   getAllOutlets,
+  setOutletDeliveryStatus,
+  setOutletDeliverySchedule,
   setOutletStatus,
   updateOutlet,
 } from "./outlet.service.js";
@@ -276,6 +278,57 @@ export const updateOutletController =
 
 
 // ============================================================
+// UPDATE DELIVERY SCHEDULE
+// OWNER ONLY
+// ============================================================
+
+export const updateOutletDeliveryScheduleController =
+  async (
+    req: Request<{ id: string }>,
+    res: Response,
+  ): Promise<void> => {
+    try {
+      const { id } = req.params;
+      const { deliverySchedule } = req.body ?? {};
+
+      if (
+        typeof id !== "string" ||
+        !id.trim()
+      ) {
+        res.status(400).json({
+          success: false,
+          message: "Outlet ID is required",
+        });
+        return;
+      }
+
+      const outlet =
+        await setOutletDeliverySchedule(
+          id.trim(),
+          deliverySchedule,
+        );
+
+      res.status(200).json({
+        success: true,
+        data: outlet,
+      });
+    } catch (error) {
+      console.error(
+        "Update outlet delivery schedule error:",
+        error,
+      );
+
+      res.status(400).json({
+        success: false,
+        message:
+          error instanceof Error
+            ? error.message
+            : "Failed to update delivery schedule",
+      });
+    }
+  };
+
+// ============================================================
 // UPDATE OUTLET STATUS
 // OWNER ONLY
 // ============================================================
@@ -340,6 +393,73 @@ export const updateOutletStatusController =
           error instanceof Error
             ? error.message
             : "Failed to update outlet status",
+      });
+    }
+  };
+
+// ============================================================
+// UPDATE OUTLET DELIVERY STATUS
+// OWNER ONLY
+// ============================================================
+
+export const updateOutletDeliveryStatusController =
+  async (
+    req: Request<{
+      id: string;
+    }>,
+    res: Response
+  ): Promise<void> => {
+
+    try {
+
+      const {
+        id,
+      } =
+        req.params;
+
+      const {
+        deliveryEnabled,
+      } =
+        req.body ?? {};
+
+      if (
+        typeof deliveryEnabled !==
+        "boolean"
+      ) {
+        res.status(400).json({
+          success: false,
+          message:
+            "deliveryEnabled must be boolean",
+        });
+
+        return;
+      }
+
+      const outlet =
+        await setOutletDeliveryStatus(
+          id,
+          deliveryEnabled
+        );
+
+      res.status(200).json({
+        success: true,
+        data:
+          outlet,
+      });
+
+    } catch (error) {
+
+      console.error(
+        "Update outlet delivery status error:",
+        error
+      );
+
+      res.status(400).json({
+        success: false,
+        message:
+          error instanceof Error
+            ? error.message
+            : "Failed to update outlet delivery status",
       });
     }
   };
