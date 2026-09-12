@@ -272,6 +272,14 @@ export const testFcmController =
           token:
             token.trim(),
 
+          notification: {
+            title:
+              "New Order",
+
+            body:
+              "Test order waiting for confirmation",
+          },
+
           data: {
             type:
               "NEW_ORDER",
@@ -301,6 +309,15 @@ export const testFcmController =
           android: {
             priority:
               "high",
+
+            notification: {
+              channelId:
+                "pwy_order_alert_v2",
+
+              sound:
+                "new_order",
+
+            },
           },
         });
 

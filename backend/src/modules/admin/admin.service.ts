@@ -5,6 +5,10 @@ import {
 } from "../orders/order.model.js";
 
 import {
+  Payment,
+} from "../payments/payment.model.js";
+
+import {
   AdminUser,
   type AdminRole,
 } from "./adminUser.model.js";
@@ -592,16 +596,25 @@ const getSalesStartDate =
 // ============================================================
 // GET SALES REPORT
 // ============================================================
+//
+// SALES PERIOD BASIS
+// ------------------
+// Financial sales are dated by Payment.paidAt, i.e. the exact
+// moment the payment was confirmed as paid. Order.createdAt is
+// still used for pending/cancelled operational counters because
+// those payments do not have a paidAt timestamp.
+// ============================================================
 
 export const getSalesReport =
   async (
     period: SalesPeriod,
-    outletId?: string | null,
+    outletId?: string | null
   ) => {
+
     const startDate =
       getSalesStartDate(period);
 
-    const query: {
+    const orderQuery: {
       createdAt?: {
         $gte: Date;
       };
@@ -610,116 +623,198 @@ export const getSalesReport =
     } = {};
 
     if (startDate) {
-      query.createdAt = {
+      orderQuery.createdAt = {
         $gte: startDate,
       };
     }
 
     if (outletId) {
-      query.outletId = outletId;
+      orderQuery.outletId = outletId;
     }
 
+    // --------------------------------------------------------
+    // OPERATIONAL ORDER COUNTERS
+    // --------------------------------------------------------
+    // These remain based on order creation time for pending /
+    // cancelled orders because there is no payment-confirmation
+    // timestamp for them.
+    // --------------------------------------------------------
+
     const orders =
-      await Order.find(query).sort({
+      await Order.find(
+        orderQuery
+      ).sort({
         createdAt: -1,
       });
-
-    const paidOrders =
-      orders.filter(
-        (order) =>
-          order.paymentStatus === "paid",
-      );
 
     const pendingPayments =
       orders.filter(
         (order) =>
-          order.paymentStatus === "pending",
+          order.paymentStatus ===
+          "pending"
       );
 
     const cancelledOrders =
       orders.filter(
         (order) =>
-          order.orderStatus === "cancelled",
+          order.orderStatus ===
+          "cancelled"
+      );
+
+    // --------------------------------------------------------
+    // PAID SALES — PAYMENT CONFIRMATION TIME
+    // --------------------------------------------------------
+
+    const paymentQuery: {
+      status: "paid";
+      paidAt?: {
+        $gte: Date;
+      };
+      outletId?: string | null;
+    } = {
+      status: "paid",
+    };
+
+    if (startDate) {
+      paymentQuery.paidAt = {
+        $gte: startDate,
+      };
+    }
+
+    if (outletId) {
+      paymentQuery.outletId = outletId;
+    }
+
+    const paidPayments =
+      await Payment.find(
+        paymentQuery
+      ).sort({
+        paidAt: -1,
+      });
+
+    const paidOrderIds =
+      paidPayments.map(
+        (payment) => payment.orderId
+      );
+
+    const paidOrders =
+      paidOrderIds.length > 0
+        ? await Order.find({
+            _id: {
+              $in: paidOrderIds,
+            },
+            ...(outletId
+              ? { outletId }
+              : {}),
+          })
+        : [];
+
+    const paidOrderById =
+      new Map(
+        paidOrders.map(
+          (order) => [
+            order._id.toString(),
+            order,
+          ]
+        )
       );
 
     const revenue =
-      paidOrders.reduce(
-        (total, order) =>
-          total + order.total,
-        0,
-      );
-
-    const discountGiven =
-      orders.reduce(
-        (total, order) =>
-          total + order.discount,
-        0,
+      paidPayments.reduce(
+        (total, payment) =>
+          total + payment.amount,
+        0
       );
 
     const averageOrderValue =
-      paidOrders.length > 0
-        ? revenue / paidOrders.length
+      paidPayments.length > 0
+        ? revenue /
+          paidPayments.length
         : 0;
 
-    // ========================================================
-    // PAYMENT BREAKDOWN
-    // ========================================================
+    const discountGiven =
+      paidPayments.reduce(
+        (total, payment) => {
+          const order =
+            paidOrderById.get(
+              payment.orderId.toString()
+            );
 
-    const cashOrders =
-      paidOrders.filter(
-        (order) =>
-          order.paymentMethod === "cash",
+          return total +
+            (order?.discount ?? 0);
+        },
+        0
       );
 
-    const upiOrders =
-      paidOrders.filter(
-        (order) =>
-          order.paymentMethod === "upi",
+    // --------------------------------------------------------
+    // PAYMENT BREAKDOWN — ALSO BASED ON paidAt
+    // --------------------------------------------------------
+
+    const cashPayments =
+      paidPayments.filter(
+        (payment) =>
+          payment.method === "cash"
+      );
+
+    const upiPayments =
+      paidPayments.filter(
+        (payment) =>
+          payment.method === "upi"
       );
 
     const cashSales =
-      cashOrders.reduce(
-        (total, order) =>
-          total + order.total,
-        0,
+      cashPayments.reduce(
+        (total, payment) =>
+          total + payment.amount,
+        0
       );
 
     const upiSales =
-      upiOrders.reduce(
-        (total, order) =>
-          total + order.total,
-        0,
+      upiPayments.reduce(
+        (total, payment) =>
+          total + payment.amount,
+        0
       );
 
-    // ========================================================
-    // DAILY SALES
-    // ========================================================
+    // --------------------------------------------------------
+    // DAILY SALES — PAYMENT CONFIRMATION DATE
+    // --------------------------------------------------------
 
     const dailySales =
       new Map<string, number>();
 
-    for (const order of paidOrders) {
+    for (
+      const payment of paidPayments
+    ) {
+      if (!payment.paidAt) {
+        continue;
+      }
+
       const date =
-        new Date(order.createdAt);
+        new Date(payment.paidAt);
 
       const key =
-        date.toISOString().slice(0, 10);
+        date
+          .toISOString()
+          .slice(0, 10);
 
       dailySales.set(
         key,
         (dailySales.get(key) ?? 0) +
-          order.total,
+          payment.amount
       );
     }
 
     return {
       period,
 
+      // Historical operational count remains based on orders
+      // created in the selected range.
       totalOrders:
         orders.length,
 
       paidOrders:
-        paidOrders.length,
+        paidPayments.length,
 
       pendingPayments:
         pendingPayments.length,
@@ -738,24 +833,29 @@ export const getSalesReport =
       upiSales,
 
       cashOrders:
-        cashOrders.length,
+        cashPayments.length,
 
       upiOrders:
-        upiOrders.length,
+        upiPayments.length,
 
       dailySales:
         Array.from(
-          dailySales.entries(),
+          dailySales.entries()
         )
           .sort(
-            ([a], [b]) =>
-              b.localeCompare(a),
+            (
+              [a],
+              [b]
+            ) =>
+              b.localeCompare(a)
           )
           .map(
-            ([date, sales]) => ({
+            (
+              [date, sales]
+            ) => ({
               date,
               sales,
-            }),
+            })
           ),
     };
   };

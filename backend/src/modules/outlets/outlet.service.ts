@@ -6,6 +6,246 @@ import {
 
 
 // ============================================================
+// DELIVERY SCHEDULE
+// ============================================================
+
+export interface OutletDeliverySlotInput {
+  startTime: string;
+  endTime: string;
+  deliveryRangeKm?: number;
+}
+
+export type OutletDeliveryDay =
+  | "monday"
+  | "tuesday"
+  | "wednesday"
+  | "thursday"
+  | "friday"
+  | "saturday"
+  | "sunday";
+
+export type OutletDeliveryScheduleInput = Record<
+  OutletDeliveryDay,
+  OutletDeliverySlotInput[]
+>;
+
+const DELIVERY_DAYS: OutletDeliveryDay[] = [
+  "monday",
+  "tuesday",
+  "wednesday",
+  "thursday",
+  "friday",
+  "saturday",
+  "sunday",
+];
+
+const TIME_PATTERN =
+  /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+
+const timeToMinutes = (time: string): number => {
+  const [hours, minutes] =
+    time.split(":").map(Number);
+
+  return hours * 60 + minutes;
+};
+
+const normalizeDeliverySchedule = (
+  schedule: unknown,
+): OutletDeliveryScheduleInput => {
+  if (
+    !schedule ||
+    typeof schedule !== "object" ||
+    Array.isArray(schedule)
+  ) {
+    throw new Error(
+      "deliverySchedule must be an object",
+    );
+  }
+
+  const source =
+    schedule as Record<string, unknown>;
+
+  const unknownDay =
+    Object.keys(source).find(
+      (key) =>
+        !DELIVERY_DAYS.includes(
+          key as OutletDeliveryDay,
+        ),
+    );
+
+  if (unknownDay) {
+    throw new Error(
+      `Invalid delivery schedule day: ${unknownDay}`,
+    );
+  }
+
+  const normalized =
+    {} as OutletDeliveryScheduleInput;
+
+  for (const day of DELIVERY_DAYS) {
+    const rawSlots = source[day];
+
+    if (rawSlots === undefined) {
+      normalized[day] = [];
+      continue;
+    }
+
+    if (!Array.isArray(rawSlots)) {
+      throw new Error(
+        `${day} schedule must be an array`,
+      );
+    }
+
+    const slots = rawSlots.map(
+      (rawSlot, index) => {
+        if (
+          !rawSlot ||
+          typeof rawSlot !== "object" ||
+          Array.isArray(rawSlot)
+        ) {
+          throw new Error(
+            `${day} slot ${index + 1} must be an object`,
+          );
+        }
+
+        const slot =
+          rawSlot as Record<string, unknown>;
+
+        const startTime =
+          typeof slot.startTime === "string"
+            ? slot.startTime.trim()
+            : "";
+
+        const endTime =
+          typeof slot.endTime === "string"
+            ? slot.endTime.trim()
+            : "";
+
+        const hasRange =
+          Object.prototype.hasOwnProperty.call(
+            slot,
+            "deliveryRangeKm",
+          );
+
+        const deliveryRangeKm =
+          hasRange &&
+          slot.deliveryRangeKm !== undefined
+            ? Number(slot.deliveryRangeKm)
+            : undefined;
+
+        if (
+          !TIME_PATTERN.test(startTime) ||
+          !TIME_PATTERN.test(endTime)
+        ) {
+          throw new Error(
+            `${day} slot ${index + 1} must use HH:mm time`,
+          );
+        }
+
+        if (
+          timeToMinutes(startTime) >=
+          timeToMinutes(endTime)
+        ) {
+          throw new Error(
+            `${day} slot ${index + 1} start time must be before end time`,
+          );
+        }
+
+        if (
+          deliveryRangeKm !== undefined &&
+          (
+            !Number.isFinite(deliveryRangeKm) ||
+            deliveryRangeKm <= 0
+          )
+        ) {
+          throw new Error(
+            `${day} slot ${index + 1} delivery range must be greater than 0 km`,
+          );
+        }
+
+        return {
+          startTime,
+          endTime,
+          ...(deliveryRangeKm !== undefined
+            ? { deliveryRangeKm }
+            : {}),
+        };
+      },
+    );
+
+    const sorted =
+      [...slots].sort(
+        (a, b) =>
+          timeToMinutes(a.startTime) -
+          timeToMinutes(b.startTime),
+      );
+
+    for (
+      let index = 1;
+      index < sorted.length;
+      index += 1
+    ) {
+      if (
+        timeToMinutes(
+          sorted[index - 1].endTime,
+        ) >
+        timeToMinutes(
+          sorted[index].startTime,
+        )
+      ) {
+        throw new Error(
+          `${day} delivery slots cannot overlap`,
+        );
+      }
+    }
+
+    normalized[day] = sorted;
+  }
+
+  return normalized;
+};
+
+export const setOutletDeliverySchedule =
+  async (
+    outletId: string,
+    schedule: unknown,
+  ) => {
+    if (
+      !mongoose.isValidObjectId(outletId)
+    ) {
+      throw new Error(
+        "Invalid outlet ID",
+      );
+    }
+
+    const normalizedSchedule =
+      normalizeDeliverySchedule(schedule);
+
+    const outlet =
+      await Outlet.findByIdAndUpdate(
+        outletId,
+        {
+          $set: {
+            deliverySchedule:
+              normalizedSchedule,
+          },
+        },
+        {
+          new: true,
+          runValidators: true,
+        },
+      );
+
+    if (!outlet) {
+      throw new Error(
+        "Outlet not found",
+      );
+    }
+
+    return outlet;
+  };
+
+// ============================================================
 // LOCATION INPUT
 // ============================================================
 
@@ -442,6 +682,54 @@ export const updateOutlet =
       await Outlet.findByIdAndUpdate(
         outletId,
         updateOperation,
+        {
+          new: true,
+          runValidators: true,
+        }
+      );
+
+    if (!outlet) {
+      throw new Error(
+        "Outlet not found"
+      );
+    }
+
+    return outlet;
+  };
+
+
+// ============================================================
+// UPDATE OUTLET DELIVERY STATUS
+//
+// Separate from `active`: this controls whether the outlet is
+// currently accepting customer delivery orders.
+// OWNER ONLY (enforced by outlet.routes.ts)
+// ============================================================
+
+export const setOutletDeliveryStatus =
+  async (
+    outletId: string,
+    deliveryEnabled: boolean,
+  ) => {
+
+    if (
+      !mongoose.isValidObjectId(
+        outletId
+      )
+    ) {
+      throw new Error(
+        "Invalid outlet ID"
+      );
+    }
+
+    const outlet =
+      await Outlet.findByIdAndUpdate(
+        outletId,
+        {
+          $set: {
+            deliveryEnabled,
+          },
+        },
         {
           new: true,
           runValidators: true,

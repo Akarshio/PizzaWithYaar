@@ -5,6 +5,8 @@ import {
 import {
   createOutletController,
   getAllOutletsController,
+  updateOutletDeliveryStatusController,
+  updateOutletDeliveryScheduleController,
   updateOutletStatusController,
 } from "./outlet.controller.js";
 
@@ -61,6 +63,21 @@ router.get(
 router.patch(
   "/:id/status",
   updateOutletStatusController
+);
+
+
+// ============================================================
+// DELIVERY ON / OFF
+// ============================================================
+
+router.patch(
+  "/:id/delivery-status",
+  updateOutletDeliveryStatusController
+);
+
+router.patch(
+  "/:id/delivery-schedule",
+  updateOutletDeliveryScheduleController,
 );
 
 

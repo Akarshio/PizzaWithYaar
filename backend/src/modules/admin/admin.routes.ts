@@ -30,14 +30,22 @@ import {
   logoutAllCounterSessionsController,
 } from "../counter/counterAuth.controller.js";
 
-
-
+import {
+  updateCustomerCodEligibility,
+} from "../customers/customer.admin.controller.js";
 
 const router =
   Router();
 
-router.use("/app-config", appConfigAdminRoutes);
-router.use("/customer-coupons", couponAdminRoutes);
+router.use(
+  "/app-config",
+  appConfigAdminRoutes,
+);
+
+router.use(
+  "/customer-coupons",
+  couponAdminRoutes,
+);
 
 
 // ============================================================
@@ -47,21 +55,21 @@ router.use("/customer-coupons", couponAdminRoutes);
 
 router.post(
   "/login",
-  adminLoginController
+  adminLoginController,
 );
 
 router.post(
   "/logout",
-  adminLogoutController
+  adminLogoutController,
 );
 
 router.patch(
   "/users/:id/password",
   requireAdminAuth,
   requireAdminRole(
-    "owner"
+    "owner",
   ),
-  changeAdminPasswordController
+  changeAdminPasswordController,
 );
 
 
@@ -74,45 +82,42 @@ router.get(
   "/users",
   requireAdminAuth,
   requireAdminRole(
-    "owner"
+    "owner",
   ),
-  getAdminUsersController
+  getAdminUsersController,
 );
-
 
 router.post(
   "/users",
   requireAdminAuth,
   requireAdminRole(
-    "owner"
+    "owner",
   ),
-  createAdminUserController
+  createAdminUserController,
 );
-
 
 router.patch(
   "/users/:id/status",
   requireAdminAuth,
   requireAdminRole(
-    "owner"
+    "owner",
   ),
-  updateAdminStatusController
+  updateAdminStatusController,
 );
-
 
 router.patch(
   "/users/:id/role",
   requireAdminAuth,
   requireAdminRole(
-    "owner"
+    "owner",
   ),
-  updateAdminRoleController
+  updateAdminRoleController,
 );
 
 
 // ============================================================
 // SALES
-// OWNER ONLY
+// OWNER + MANAGER
 // ============================================================
 
 router.get(
@@ -120,9 +125,9 @@ router.get(
   requireAdminAuth,
   requireAdminRole(
     "owner",
-    "manager"
+    "manager",
   ),
-  getSalesReportController
+  getSalesReportController,
 );
 
 
@@ -135,10 +140,29 @@ router.get(
   "/audit",
   requireAdminAuth,
   requireAdminRole(
-    "owner"
+    "owner",
   ),
-  getAuditLogsController
+  getAuditLogsController,
 );
+
+
+// ============================================================
+// CUSTOMER COD
+// OWNER ONLY
+//
+// This changes only the customer's future COD eligibility.
+// It does NOT mark an existing COD payment as paid.
+// ============================================================
+
+router.patch(
+  "/customer/:customerId/cod-status",
+  requireAdminAuth,
+  requireAdminRole(
+    "owner",
+  ),
+  updateCustomerCodEligibility,
+);
+
 
 // ============================================================
 // COUNTER STAFF
@@ -149,32 +173,28 @@ router.get(
   "/counters",
   requireAdminAuth,
   requireAdminRole("owner"),
-  getCounterUsersController
+  getCounterUsersController,
 );
 
 router.patch(
   "/counters/:id/password",
   requireAdminAuth,
   requireAdminRole("owner"),
-  changeCounterPasswordController
+  changeCounterPasswordController,
 );
 
 router.patch(
   "/counters/:id/status",
   requireAdminAuth,
   requireAdminRole("owner"),
-  updateCounterStatusController
+  updateCounterStatusController,
 );
 
 router.post(
-  "/counters/:id/logout-all",
+  "/counters/logout-all",
   requireAdminAuth,
   requireAdminRole("owner"),
-  logoutAllCounterSessionsController
+  logoutAllCounterSessionsController,
 );
-
-
-
-
 
 export default router;

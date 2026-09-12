@@ -21,6 +21,11 @@ dist/
 **/dist/
 build/
 **/build/
+*.log
+*.zip
+*.bak
+*.old
+*.tmp
 
 # ============================================================
 # ENVIRONMENT / SECRETS

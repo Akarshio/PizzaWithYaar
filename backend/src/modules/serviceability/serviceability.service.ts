@@ -1,6 +1,7 @@
-import { Outlet } from "../outlets/outlet.model";
+
 import { Types } from "mongoose";
 import CustomerAddress from "../addresses/address.model.js";
+import { Outlet } from "../outlets/outlet.model";
 
 const DELIVERY_RADIUS_KM = Number(
   process.env.CUSTOMER_DELIVERY_RADIUS_KM ?? "7",
@@ -64,19 +65,6 @@ export interface Coordinates {
   longitude: number;
 }
 
-export interface ServiceabilityResult {
-  available: boolean;
-  distanceKm: number | null;
-  deliveryCharge: number | null;
-  outlet: {
-    id: string;
-    code: string;
-    name: string;
-    address: string;
-    latitude: number;
-    longitude: number;
-  } | null;
-}
 
 const validateCoordinates = (
   latitude: number,
@@ -87,9 +75,7 @@ const validateCoordinates = (
     latitude < -90 ||
     latitude > 90
   ) {
-    throw new Error(
-      "Invalid latitude",
-    );
+    throw new Error("Invalid latitude");
   }
 
   if (
@@ -97,15 +83,11 @@ const validateCoordinates = (
     longitude < -180 ||
     longitude > 180
   ) {
-    throw new Error(
-      "Invalid longitude",
-    );
+    throw new Error("Invalid longitude");
   }
 };
 
-const toRadians = (
-  degrees: number,
-): number =>
+const toRadians = (degrees: number): number =>
   (degrees * Math.PI) / 180;
 
 const calculateDistanceKm = (
@@ -114,43 +96,20 @@ const calculateDistanceKm = (
 ): number => {
   const earthRadiusKm = 6371;
 
-  const latitudeDifference =
-    toRadians(
-      to.latitude -
-        from.latitude,
-    );
-
-  const longitudeDifference =
-    toRadians(
-      to.longitude -
-        from.longitude,
-    );
-
-  const fromLatitude =
-    toRadians(
-      from.latitude,
-    );
-
-  const toLatitude =
-    toRadians(
-      to.latitude,
-    );
+  const latitudeDifference = toRadians(
+    to.latitude - from.latitude,
+  );
+  const longitudeDifference = toRadians(
+    to.longitude - from.longitude,
+  );
+  const fromLatitude = toRadians(from.latitude);
+  const toLatitude = toRadians(to.latitude);
 
   const a =
-    Math.sin(
-      latitudeDifference / 2,
-    ) **
-      2 +
-    Math.cos(
-      fromLatitude,
-    ) *
-      Math.cos(
-        toLatitude,
-      ) *
-      Math.sin(
-        longitudeDifference / 2,
-      ) **
-        2;
+    Math.sin(latitudeDifference / 2) ** 2 +
+    Math.cos(fromLatitude) *
+      Math.cos(toLatitude) *
+      Math.sin(longitudeDifference / 2) ** 2;
 
   const c =
     2 *
@@ -161,6 +120,179 @@ const calculateDistanceKm = (
 
   return earthRadiusKm * c;
 };
+
+export interface ServiceabilityResult {
+  available: boolean;
+  availabilityReason:
+    | "AVAILABLE"
+    | "OUT_OF_RANGE"
+    | "DELIVERY_OFF"
+    | "NO_SCHEDULE_TODAY"
+    | "OUTSIDE_SCHEDULE"
+    | "NO_OUTLETS";
+  distanceKm: number | null;
+  deliveryCharge: number | null;
+  deliveryRangeKm?: number | null;
+  deliveryWindow?: {
+    startTime: string;
+    endTime: string;
+  } | null;
+  outlet: {
+    id: string;
+    code: string;
+    name: string;
+    address: string;
+    latitude: number;
+    longitude: number;
+  } | null;
+}
+
+type DeliveryScheduleDay =
+  | "monday"
+  | "tuesday"
+  | "wednesday"
+  | "thursday"
+  | "friday"
+  | "saturday"
+  | "sunday";
+
+const timeToMinutes = (time: string): number => {
+  const [hours, minutes] =
+    time.split(":").map(Number);
+
+  return hours * 60 + minutes;
+};
+
+const getCurrentIndiaDayAndMinutes =
+  (): {
+    day: DeliveryScheduleDay;
+    minutes: number;
+  } => {
+    const parts =
+      new Intl.DateTimeFormat(
+        "en-IN",
+        {
+          timeZone: "Asia/Kolkata",
+          weekday: "long",
+          hour: "2-digit",
+          minute: "2-digit",
+          hourCycle: "h23",
+        },
+      ).formatToParts(
+        new Date(),
+      );
+
+    const values =
+      Object.fromEntries(
+        parts
+          .filter(
+            (part) =>
+              part.type !== "literal",
+          )
+          .map((part) => [
+            part.type,
+            part.value,
+          ]),
+      );
+
+    return {
+      day:
+        values.weekday.toLowerCase() as DeliveryScheduleDay,
+      minutes:
+        Number(values.hour) * 60 +
+        Number(values.minute),
+    };
+  };
+
+type ActiveDeliverySlotInfo = {
+  startTime: string;
+  endTime: string;
+};
+
+const getActiveDeliverySlotInfo =
+  (outlet: {
+    deliverySchedule?: Partial<
+      Record<
+        DeliveryScheduleDay,
+        Array<{
+          startTime: string;
+          endTime: string;
+          deliveryRangeKm?: number;
+        }>
+      >
+    >;
+  }): ActiveDeliverySlotInfo | null => {
+    const schedule = outlet.deliverySchedule;
+
+    if (!schedule) {
+      return null;
+    }
+
+    const { day, minutes } =
+      getCurrentIndiaDayAndMinutes();
+
+    const slots = schedule[day] ?? [];
+
+    const activeSlot = slots.find((slot) => {
+      const start = timeToMinutes(slot.startTime);
+      const end = timeToMinutes(slot.endTime);
+      return minutes >= start && minutes < end;
+    });
+
+    if (!activeSlot) {
+      return null;
+    }
+
+    return {
+      startTime: activeSlot.startTime,
+      endTime: activeSlot.endTime,
+    };
+  };
+
+const getActiveDeliverySlotRangeKm =
+  (outlet: {
+    deliverySchedule?: Partial<
+      Record<
+        DeliveryScheduleDay,
+        Array<{
+          startTime: string;
+          endTime: string;
+          deliveryRangeKm?: number;
+        }>
+      >
+    >;
+  }): number | null => {
+    const schedule = outlet.deliverySchedule;
+
+    if (!schedule) {
+      return null;
+    }
+
+    const { day, minutes } =
+      getCurrentIndiaDayAndMinutes();
+
+    const slots = schedule[day] ?? [];
+
+    const activeSlot = slots.find((slot) => {
+      const start = timeToMinutes(slot.startTime);
+      const end = timeToMinutes(slot.endTime);
+      return minutes >= start && minutes < end;
+    });
+
+    if (!activeSlot) {
+      return null;
+    }
+
+    // Existing schedule entries without a slot-specific range keep the
+    // legacy global 7 km delivery radius.
+    return (
+      typeof activeSlot.deliveryRangeKm === "number" &&
+      Number.isFinite(activeSlot.deliveryRangeKm) &&
+      activeSlot.deliveryRangeKm > 0
+        ? activeSlot.deliveryRangeKm
+        : DELIVERY_RADIUS_KM
+    );
+  };
 
 export const checkCustomerServiceability =
   async (
@@ -193,6 +325,7 @@ export const checkCustomerServiceability =
     if (!outlets.length) {
       return {
         available: false,
+        availabilityReason: "NO_OUTLETS",
         distanceKm: null,
         deliveryCharge: null,
         outlet: null,
@@ -251,6 +384,7 @@ export const checkCustomerServiceability =
     if (!nearestOutlet) {
       return {
         available: false,
+        availabilityReason: "NO_OUTLETS",
         distanceKm: null,
         deliveryCharge: null,
         outlet: null,
@@ -264,11 +398,64 @@ export const checkCustomerServiceability =
         ),
       );
 
-    // Existing serviceability rule remains unchanged:
-    // customer must be within the configured delivery radius.
+    // Delivery ON/OFF is intentionally checked only after the same
+    // nearest active outlet has been resolved. This preserves the
+    // existing outlet-selection behaviour while adding the new
+    // delivery availability control. Missing legacy values are treated
+    // as enabled so existing outlets do not silently stop serving.
+    if (
+      nearestOutlet.deliveryEnabled === false
+    ) {
+      return {
+        available: false,
+        availabilityReason: "DELIVERY_OFF",
+        distanceKm:
+          roundedDistance,
+        deliveryCharge: null,
+        outlet: null,
+      };
+    }
+
+    // Delivery is available only during a configured
+    // delivery slot for the current day.
+    // No slot means delivery is unavailable.
+    const activeSlotInfo =
+      getActiveDeliverySlotInfo(
+        nearestOutlet,
+      );
+
+    const activeSlotRangeKm =
+      getActiveDeliverySlotRangeKm(
+        nearestOutlet,
+      );
+
+    const { day: currentDay } =
+      getCurrentIndiaDayAndMinutes();
+    const currentDaySlots =
+      nearestOutlet.deliverySchedule?.[currentDay] ?? [];
+
+    if (
+      activeSlotInfo === null ||
+      activeSlotRangeKm === null
+    ) {
+      return {
+        available: false,
+        availabilityReason:
+          currentDaySlots.length === 0
+            ? "NO_SCHEDULE_TODAY"
+            : "OUTSIDE_SCHEDULE",
+        distanceKm:
+          roundedDistance,
+        deliveryCharge: null,
+        outlet: null,
+      };
+    }
+
+    // Existing serviceability rule remains unchanged except that the
+    // active schedule slot now supplies the maximum delivery radius.
     const available =
       roundedDistance <=
-      DELIVERY_RADIUS_KM;
+      activeSlotRangeKm;
 
     const deliveryCharge =
       available &&
@@ -281,10 +468,24 @@ export const checkCustomerServiceability =
 
     return {
       available,
+      availabilityReason:
+        available
+          ? "AVAILABLE"
+          : "OUT_OF_RANGE",
       distanceKm:
         roundedDistance,
 
       deliveryCharge,
+
+      deliveryRangeKm:
+        activeSlotRangeKm,
+
+      deliveryWindow: {
+        startTime:
+          activeSlotInfo.startTime,
+        endTime:
+          activeSlotInfo.endTime,
+      },
 
       outlet: available
         ? {
