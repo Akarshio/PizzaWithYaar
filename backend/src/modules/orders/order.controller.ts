@@ -868,6 +868,9 @@ export const createCustomerOrderController =
         addressId,
         paymentMethod,
         couponCode,
+        fulfillmentType,
+        latitude,
+        longitude,
       } =
         req.body ?? {};
 
@@ -898,17 +901,30 @@ export const createCustomerOrderController =
         return;
       }
 
+      const resolvedFulfillmentType =
+        fulfillmentType === "takeaway"
+          ? "takeaway"
+          : "delivery";
+
       if (
-        typeof addressId !==
-        "string" ||
-        !addressId.trim()
+        resolvedFulfillmentType === "delivery" &&
+        (typeof addressId !== "string" || !addressId.trim())
       ) {
         res.status(400).json({
           success: false,
-          message:
-            "Delivery address is required",
+          message: "Delivery address is required",
         });
+        return;
+      }
 
+      if (
+        resolvedFulfillmentType === "takeaway" &&
+        (typeof latitude !== "number" || typeof longitude !== "number")
+      ) {
+        res.status(400).json({
+          success: false,
+          message: "Current location is required for Take Away",
+        });
         return;
       }
 
@@ -936,9 +952,13 @@ export const createCustomerOrderController =
           outletId:
             outletId.trim(),
 
-          addressId:
-            addressId.trim(),
-
+          ...(typeof addressId === "string" && addressId.trim()
+            ? { addressId: addressId.trim() }
+            : {}),
+          fulfillmentType: resolvedFulfillmentType,
+          ...(resolvedFulfillmentType === "takeaway"
+            ? { latitude, longitude }
+            : {}),
           paymentMethod,
 
           couponCode:

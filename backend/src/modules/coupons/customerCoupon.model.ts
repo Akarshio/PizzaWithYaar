@@ -8,6 +8,12 @@ export interface ICustomerCoupon extends Document {
   name: string;
   type: CustomerCouponType;
   outletId?: mongoose.Types.ObjectId | null;
+  selectedProducts: mongoose.Types.ObjectId[];
+  selectedCategories: string[];
+  excludedItems: {
+    products: mongoose.Types.ObjectId[];
+    categories: string[];
+  };
   discountType: CustomerCouponDiscountType;
   discountValue: number;
   minOrderValue: number;
@@ -29,6 +35,12 @@ const customerCouponSchema = new Schema<ICustomerCoupon>(
     name: { type: String, required: true, trim: true, maxlength: 120 },
     type: { type: String, enum: ["new_user", "normal"], required: true, index: true },
     outletId: { type: Schema.Types.ObjectId, ref: "Outlet", default: null, index: true },
+    selectedProducts: [{ type: Schema.Types.ObjectId, ref: "MenuItem" }],
+    selectedCategories: { type: [String], default: [] },
+    excludedItems: {
+      products: [{ type: Schema.Types.ObjectId, ref: "MenuItem" }],
+      categories: { type: [String], default: [] },
+    },
     discountType: { type: String, enum: ["flat", "percentage"], required: true },
     discountValue: { type: Number, required: true, min: 0 },
     minOrderValue: { type: Number, required: true, min: 0 },

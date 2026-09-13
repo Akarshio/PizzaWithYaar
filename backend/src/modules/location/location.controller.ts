@@ -3,6 +3,8 @@ import type { AuthenticatedCustomerRequest } from "../customers/customerAuth.mid
 
 import {
   checkCustomerServiceability,
+  checkCustomerTakeawayAvailability,
+  getCustomerTakeawayOutlets,
   getCustomerDeliveryCharge,
   getDeliveryRadiusKm,
 } from "../serviceability/serviceability.service.js";
@@ -450,6 +452,64 @@ export const reverseGeocodeController =
       });
     }
   };
+
+export const takeawayAvailabilityController =
+  async (
+    req: Request,
+    res: Response,
+  ): Promise<void> => {
+    try {
+      const latitude = parseRequiredCoordinate(
+        req.query.latitude,
+        "latitude",
+      );
+      const longitude = parseRequiredCoordinate(
+        req.query.longitude,
+        "longitude",
+      );
+
+      validateCoordinates(latitude, longitude);
+
+      const result = await checkCustomerTakeawayAvailability(
+        latitude,
+        longitude,
+      );
+
+      res.status(200).json({
+        success: true,
+        data: result,
+      });
+    } catch (error) {
+      res.status(400).json({
+        success: false,
+        message:
+          error instanceof Error
+            ? error.message
+            : "Failed to check takeaway availability",
+      });
+    }
+  };
+
+
+export const takeawayOutletsController =
+  async (
+    req: Request,
+    res: Response,
+  ): Promise<void> => {
+    try {
+      const latitude = parseRequiredCoordinate(req.query.latitude, "latitude");
+      const longitude = parseRequiredCoordinate(req.query.longitude, "longitude");
+      validateCoordinates(latitude, longitude);
+      const outlets = await getCustomerTakeawayOutlets(latitude, longitude);
+      res.status(200).json({ success: true, count: outlets.length, data: outlets });
+    } catch (error) {
+      res.status(400).json({
+        success: false,
+        message: error instanceof Error ? error.message : "Failed to load Take Away outlets",
+      });
+    }
+  };
+
 
 export const serviceabilityController =
   async (

@@ -1,16 +1,18 @@
-import mongoose from "mongoose";
+﻿import mongoose from "mongoose";
 import { MenuItem } from "../menu/menu.model.js";
 import { AddOn } from "../menu/addon.model.js";
 import { findApplicableOffer } from "../offers/offer.service.js";
 import {
   claimCouponForOrder,
   validateCoupon,
+  type CouponTargetItem,
 } from "../coupons/coupon.service.js";
 import Customer from "../customers/customer.model.js";
 import CustomerAddress from "../addresses/address.model.js";
 import {
   checkCustomerServiceability,
   getCustomerDeliveryCharge,
+  getCustomerTakeawayOutlets,
 } from "../serviceability/serviceability.service.js";
 import { Order } from "./order.model.js";
 import { Payment } from "../payments/payment.model.js";
@@ -40,7 +42,10 @@ export interface CreateCustomerOrderInput {
 
   outletId: string;
 
-  addressId: string;
+  addressId?: string;
+  fulfillmentType?: "delivery" | "takeaway";
+  latitude?: number;
+  longitude?: number;
 
   paymentMethod:
     | "upi"
@@ -87,6 +92,7 @@ export const calculateOrder = async (
   }
 
   const calculatedItems = [];
+  const couponTargetItems: CouponTargetItem[] = [];
 
   let subtotal = 0;
 
@@ -255,6 +261,12 @@ export const calculateOrder = async (
       itemTotal,
     });
 
+    couponTargetItems.push({
+      itemId: menuItem._id,
+      category: menuItem.category,
+      itemTotal,
+    });
+
     subtotal +=
       itemTotal;
   }
@@ -267,6 +279,7 @@ export const calculateOrder = async (
     ? await findApplicableOffer(
         outletId,
         subtotal,
+        couponTargetItems,
       )
     : null;
 
@@ -309,6 +322,7 @@ export const calculateOrder = async (
       outletId,
       subtotal,
       couponCode,
+      couponTargetItems,
     );
 
     selectedOffer = null;
@@ -516,9 +530,15 @@ export const createCustomerOrder =
       );
     }
 
+    const fulfillmentType: "delivery" | "takeaway" =
+      input.fulfillmentType === "takeaway"
+        ? "takeaway"
+        : "delivery";
+
     if (
-      !input.addressId ||
-      !input.addressId.trim()
+      fulfillmentType === "delivery" &&
+      (!input.addressId ||
+        !input.addressId.trim())
     ) {
       throw new Error(
         "Delivery address is required",
@@ -557,66 +577,162 @@ export const createCustomerOrder =
       );
     }
 
-    // ========================================================
-    // ADDRESS
-    // ========================================================
+    let resolvedOutletId = input.outletId;
+    let deliveryDistanceKm: number | null | undefined = undefined;
+    let deliveryAddress:
+      | {
+          receiverName: string;
+          receiverPhone: string;
+          addressLine1: string;
+          addressLine2?: string;
+          landmark?: string;
+          city: string;
+          state: string;
+          pincode: string;
+          latitude: number;
+          longitude: number;
+          deliveryLocationUrl: string;
+        }
+      | undefined;
 
-    const address =
-      await CustomerAddress.findOne(
+    if (fulfillmentType === "delivery") {
+      const address =
+        await CustomerAddress.findOne(
+          {
+            _id:
+              input.addressId,
+            customerId:
+              customer._id,
+          },
+        );
+
+      if (!address) {
+        throw new Error(
+          "Delivery address not found",
+        );
+      }
+
+      // ========================================================
+      // SERVICEABILITY
+      // ========================================================
+
+      const serviceability =
+        await checkCustomerServiceability(
+          address.latitude,
+          address.longitude,
+        );
+
+      if (
+        !serviceability.available
+      ) {
+        throw new Error(
+          "This delivery address is outside the 7 km delivery range",
+        );
+      }
+
+      if (
+        !serviceability.outlet
+      ) {
+        throw new Error(
+          "No delivery outlet is available for this location",
+        );
+      }
+
+      // ========================================================
+      // OUTLET MUST MATCH SERVICEABILITY
+      // ========================================================
+
+      if (
+        input.outletId !==
+        serviceability.outlet.id
+      ) {
+        throw new Error(
+          "Selected outlet does not serve this delivery address",
+        );
+      }
+
+      resolvedOutletId =
+        serviceability.outlet.id;
+      deliveryDistanceKm =
+        serviceability.distanceKm;
+
+      deliveryAddress =
         {
-          _id:
-            input.addressId,
-          customerId:
-            customer._id,
-        },
-      );
+          receiverName:
+            address.receiverName,
 
-    if (!address) {
-      throw new Error(
-        "Delivery address not found",
-      );
-    }
+          receiverPhone:
+            address.receiverPhone,
 
-    // ========================================================
-    // SERVICEABILITY
-    // ========================================================
+          addressLine1:
+            address.addressLine1,
 
-    const serviceability =
-      await checkCustomerServiceability(
-        address.latitude,
-        address.longitude,
-      );
+          addressLine2:
+            address.addressLine2,
 
-    if (
-      !serviceability.available
-    ) {
-      throw new Error(
-        "This delivery address is outside the 7 km delivery range",
-      );
-    }
+          landmark:
+            address.landmark,
 
-    if (
-      !serviceability.outlet
-    ) {
-      throw new Error(
-        "No delivery outlet is available for this location",
-      );
-    }
+          city:
+            address.city,
 
-    // ========================================================
-    // OUTLET MUST MATCH SERVICEABILITY
-    // ========================================================
+          state:
+            address.state,
 
-    const resolvedOutletId =
-      serviceability.outlet.id;
+          pincode:
+            address.pincode,
 
-    if (
-      input.outletId !==
-      resolvedOutletId
-    ) {
-      throw new Error(
-        "Selected outlet does not serve this delivery address",
-      );
+          latitude:
+            address.latitude,
+
+          longitude:
+            address.longitude,
+
+          deliveryLocationUrl:
+            `https://www.google.com/maps?q=${address.latitude},${address.longitude}`,
+        };
+    } else {
+      if (
+        typeof input.latitude !== "number" ||
+        typeof input.longitude !== "number" ||
+        !Number.isFinite(input.latitude) ||
+        !Number.isFinite(input.longitude)
+      ) {
+        throw new Error(
+          "Current location is required for Take Away",
+        );
+      }
+
+      const takeawayOutlets =
+        await getCustomerTakeawayOutlets(
+          input.latitude,
+          input.longitude,
+        );
+
+      const selected =
+        takeawayOutlets.find(
+          (item) =>
+            item.id ===
+            input.outletId,
+        );
+
+      if (!selected) {
+        throw new Error(
+          "Selected pickup outlet is not available",
+        );
+      }
+
+      if (!selected.available) {
+        throw new Error(
+          selected.availabilityReason ===
+            "NO_SCHEDULE_TODAY"
+            ? "Take Away is unavailable today"
+            : "Take Away is outside the current pickup time",
+        );
+      }
+
+      resolvedOutletId =
+        selected.id;
     }
 
     // ========================================================
@@ -644,7 +760,7 @@ export const createCustomerOrder =
         customerId,
         input.couponCode,
         false,
-        serviceability.distanceKm,
+        deliveryDistanceKm,
       );
 
     const createdAt =
@@ -655,46 +771,6 @@ export const createCustomerOrder =
         createdAt.getTime() +
           CUSTOMER_ORDER_CANCELLATION_WINDOW_MS,
       );
-
-    // ========================================================
-    // ADDRESS SNAPSHOT
-    // ========================================================
-
-    const deliveryAddress =
-      {
-        receiverName:
-          address.receiverName,
-
-        receiverPhone:
-          address.receiverPhone,
-
-        addressLine1:
-          address.addressLine1,
-
-        addressLine2:
-          address.addressLine2,
-
-        landmark:
-          address.landmark,
-
-        city:
-          address.city,
-
-        state:
-          address.state,
-
-        pincode:
-          address.pincode,
-
-        latitude:
-          address.latitude,
-
-        longitude:
-          address.longitude,
-
-        deliveryLocationUrl:
-          `https://www.google.com/maps?q=${address.latitude},${address.longitude}`,
-      };
 
     // ========================================================
     // ORDER ID
@@ -726,8 +802,10 @@ export const createCustomerOrder =
               outletId: new mongoose.Types.ObjectId(resolvedOutletId),
               customerId: customer._id,
               source: "customer_app",
-              fulfillmentType: "delivery",
-              deliveryAddress,
+              fulfillmentType,
+              ...(deliveryAddress
+                ? { deliveryAddress }
+                : {}),
               customerCancellationDeadlineAt: cancellationDeadline,
               cancelledAt: null,
               cancellationReason: null,

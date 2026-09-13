@@ -1,59 +1,273 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import {
+  FormEvent,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+
 import {
   createCustomerCoupon,
   deleteCustomerCoupon,
+  getAdminMenu,
   getCustomerCoupons,
   toggleCustomerCoupon,
   updateCustomerCoupon,
-  type CustomerCoupon,
   type CreateCustomerCouponInput,
+  type CustomerCoupon,
+  type MenuItem,
 } from "@/lib/api";
+
 import { useAdminOutlet } from "./AdminOutletProvider";
 
-const formatDate = (value: string): string => {
+interface CustomerCouponFormProps {
+  coupon?: CustomerCoupon | null;
+  menu: MenuItem[];
+  menuLoading: boolean;
+  outletId?: string | null;
+  onSaved: (coupon: CustomerCoupon) => void;
+  onCancel: () => void;
+}
+
+const toDateTimeLocal = (
+  value?: string
+): string => {
+  if (!value) {
+    return "";
+  }
+
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
+
+  if (Number.isNaN(date.getTime())) {
+    return "";
+  }
+
+  const pad = (number: number) =>
+    String(number).padStart(2, "0");
+
+  return `${date.getFullYear()}-${pad(
+    date.getMonth() + 1
+  )}-${pad(
+    date.getDate()
+  )}T${pad(
+    date.getHours()
+  )}:${pad(
+    date.getMinutes()
+  )}`;
 };
 
-const toDateTimeLocal = (value?: string): string => {
-  if (!value) return "";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  const offset = date.getTimezoneOffset();
-  const local = new Date(date.getTime() - offset * 60_000);
-  return local.toISOString().slice(0, 16);
+const normalizeCategory = (
+  value: string
+): string =>
+  value.trim().toLowerCase();
+
+const uniqueCategories = (
+  menu: MenuItem[]
+): string[] => {
+  const seen = new Set<string>();
+  const result: string[] = [];
+
+  for (const item of menu) {
+    const category = item.category?.trim();
+
+    if (!category) {
+      continue;
+    }
+
+    const key = normalizeCategory(category);
+
+    if (seen.has(key)) {
+      continue;
+    }
+
+    seen.add(key);
+    result.push(category);
+  }
+
+  return result.sort((a, b) =>
+    a.localeCompare(b)
+  );
 };
 
-const toIso = (value: string): string => new Date(value).toISOString();
+function ToggleRow({
+  checked,
+  label,
+  onChange,
+  disabled,
+}: {
+  checked: boolean;
+  label: string;
+  onChange: (value: boolean) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-zinc-200 px-4 py-3 hover:bg-zinc-50">
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(event) =>
+          onChange(event.target.checked)
+        }
+        disabled={disabled}
+        className="h-4 w-4 rounded border-zinc-300 accent-pink-600"
+      />
+      <span className="text-sm font-medium text-zinc-700">
+        {label}
+      </span>
+    </label>
+  );
+}
+
+function ChoiceList({
+  items,
+  selected,
+  onToggle,
+  emptyText,
+  disabled,
+}: {
+  items: {
+    id: string;
+    label: string;
+    sublabel?: string;
+  }[];
+  selected: string[];
+  onToggle: (id: string) => void;
+  emptyText: string;
+  disabled?: boolean;
+}) {
+  if (items.length === 0) {
+    return (
+      <div className="rounded-xl border border-dashed border-zinc-300 px-4 py-4 text-sm text-zinc-500">
+        {emptyText}
+      </div>
+    );
+  }
+
+  return (
+    <div className="max-h-56 space-y-2 overflow-y-auto rounded-xl border border-zinc-200 p-2">
+      {items.map((item) => {
+        const checked =
+          selected.includes(item.id);
+
+        return (
+          <label
+            key={item.id}
+            className="flex cursor-pointer items-start gap-3 rounded-lg px-3 py-2 hover:bg-zinc-50"
+          >
+            <input
+              type="checkbox"
+              checked={checked}
+              onChange={() =>
+                onToggle(item.id)
+              }
+              disabled={disabled}
+              className="mt-1 h-4 w-4 rounded border-zinc-300 accent-pink-600"
+            />
+
+            <span className="min-w-0">
+              <span className="block truncate text-sm font-medium text-zinc-800">
+                {item.label}
+              </span>
+
+              {item.sublabel ? (
+                <span className="block truncate text-xs text-zinc-400">
+                  {item.sublabel}
+                </span>
+              ) : null}
+            </span>
+          </label>
+        );
+      })}
+    </div>
+  );
+}
 
 function CustomerCouponForm({
   coupon,
+  menu,
+  menuLoading,
+  outletId,
   onSaved,
   onCancel,
-}: {
-  coupon: CustomerCoupon | null;
-  onSaved: (value: CustomerCoupon) => void;
-  onCancel: () => void;
-}) {
-  const { outlets, outletId, isOwner } = useAdminOutlet();
-  const [code, setCode] = useState("");
-  const [name, setName] = useState("");
-  const [type, setType] = useState<"new_user" | "normal">("normal");
-  const [discountType, setDiscountType] = useState<"flat" | "percentage">("flat");
-  const [discountValue, setDiscountValue] = useState("");
-  const [minOrderValue, setMinOrderValue] = useState("0");
-  const [maxDiscount, setMaxDiscount] = useState("");
-  const [startAt, setStartAt] = useState("");
-  const [endAt, setEndAt] = useState("");
-  const [totalUsageLimit, setTotalUsageLimit] = useState("");
-  const [perCustomerLimit, setPerCustomerLimit] = useState("1");
-  const [couponOutletId, setCouponOutletId] = useState("");
-  const [active, setActive] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+}: CustomerCouponFormProps) {
+  const isEdit =
+    Boolean(coupon);
+
+  const [code, setCode] =
+    useState("");
+
+  const [name, setName] =
+    useState("");
+
+  const [type, setType] =
+    useState<"new_user" | "normal">(
+      "normal"
+    );
+
+  const [discountType, setDiscountType] =
+    useState<
+      "flat" | "percentage"
+    >("flat");
+
+  const [discountValue, setDiscountValue] =
+    useState("");
+
+  const [minOrderValue, setMinOrderValue] =
+    useState("");
+
+  const [maxDiscount, setMaxDiscount] =
+    useState("");
+
+  const [startAt, setStartAt] =
+    useState("");
+
+  const [endAt, setEndAt] =
+    useState("");
+
+  const [totalUsageLimit, setTotalUsageLimit] =
+    useState("");
+
+  const [perCustomerLimit, setPerCustomerLimit] =
+    useState("1");
+
+  const [active, setActive] =
+    useState(true);
+
+  const [restoresOnCancellation, setRestoresOnCancellation] =
+    useState(false);
+
+  const [selectedProducts, setSelectedProducts] =
+    useState<string[]>([]);
+
+  const [selectedCategories, setSelectedCategories] =
+    useState<string[]>([]);
+
+  const [excludedProducts, setExcludedProducts] =
+    useState<string[]>([]);
+
+  const [excludedCategories, setExcludedCategories] =
+    useState<string[]>([]);
+
+  const [productSearch, setProductSearch] =
+    useState("");
+
+  const [excludedProductSearch, setExcludedProductSearch] =
+    useState("");
+
+  const [categorySearch, setCategorySearch] =
+    useState("");
+
+  const [excludedCategorySearch, setExcludedCategorySearch] =
+    useState("");
+
+  const [saving, setSaving] =
+    useState(false);
+
+  const [error, setError] =
+    useState<string | null>(
+      null
+    );
 
   useEffect(() => {
     if (!coupon) {
@@ -62,14 +276,25 @@ function CustomerCouponForm({
       setType("normal");
       setDiscountType("flat");
       setDiscountValue("");
-      setMinOrderValue("0");
+      setMinOrderValue("");
       setMaxDiscount("");
       setStartAt("");
       setEndAt("");
       setTotalUsageLimit("");
       setPerCustomerLimit("1");
-      setCouponOutletId(outletId ?? "");
       setActive(true);
+      setRestoresOnCancellation(false);
+
+      setSelectedProducts([]);
+      setSelectedCategories([]);
+      setExcludedProducts([]);
+      setExcludedCategories([]);
+
+      setProductSearch("");
+      setExcludedProductSearch("");
+      setCategorySearch("");
+      setExcludedCategorySearch("");
+
       setError(null);
       return;
     }
@@ -78,141 +303,1063 @@ function CustomerCouponForm({
     setName(coupon.name);
     setType(coupon.type);
     setDiscountType(coupon.discountType);
-    setDiscountValue(String(coupon.discountValue));
-    setMinOrderValue(String(coupon.minOrderValue));
-    setMaxDiscount(coupon.maxDiscount == null ? "" : String(coupon.maxDiscount));
-    setStartAt(toDateTimeLocal(coupon.startAt));
-    setEndAt(toDateTimeLocal(coupon.endAt));
-    setTotalUsageLimit(coupon.totalUsageLimit == null ? "" : String(coupon.totalUsageLimit));
-    setPerCustomerLimit(String(coupon.perCustomerLimit));
-    setCouponOutletId(coupon.outletId ?? "");
+    setDiscountValue(
+      String(coupon.discountValue)
+    );
+    setMinOrderValue(
+      String(coupon.minOrderValue)
+    );
+    setMaxDiscount(
+      coupon.maxDiscount !==
+        undefined &&
+      coupon.maxDiscount !== null
+        ? String(coupon.maxDiscount)
+        : ""
+    );
+    setStartAt(
+      toDateTimeLocal(coupon.startAt)
+    );
+    setEndAt(
+      toDateTimeLocal(coupon.endAt)
+    );
+    setTotalUsageLimit(
+      coupon.totalUsageLimit !==
+        undefined &&
+      coupon.totalUsageLimit !== null
+        ? String(coupon.totalUsageLimit)
+        : ""
+    );
+    setPerCustomerLimit(
+      String(coupon.perCustomerLimit)
+    );
     setActive(coupon.active);
+    setRestoresOnCancellation(
+      coupon.restoresOnCancellation
+    );
+
+    setSelectedProducts(
+      coupon.selectedProducts ?? []
+    );
+    setSelectedCategories(
+      coupon.selectedCategories ?? []
+    );
+    setExcludedProducts(
+      coupon.excludedItems?.products ??
+        []
+    );
+    setExcludedCategories(
+      coupon.excludedItems?.categories ??
+        []
+    );
+
+    setProductSearch("");
+    setExcludedProductSearch("");
+    setCategorySearch("");
+    setExcludedCategorySearch("");
+
     setError(null);
-  }, [coupon, outletId]);
+  }, [coupon]);
 
-  useEffect(() => {
-    if (type === "new_user") setPerCustomerLimit("1");
-  }, [type]);
+  const categories = useMemo(
+    () =>
+      uniqueCategories(menu),
+    [menu]
+  );
 
-  const submit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setError(null);
+  const filteredProducts =
+    useMemo(() => {
+      const query =
+        productSearch
+          .trim()
+          .toLowerCase();
 
-    if (!code.trim() || !name.trim()) {
-      setError("Coupon code and name are required.");
-      return;
-    }
-    if (!startAt || !endAt) {
-      setError("Start and end date/time are required.");
-      return;
-    }
-    const start = new Date(startAt);
-    const end = new Date(endAt);
-    const discount = Number(discountValue);
-    const minimum = Number(minOrderValue);
-    const max = maxDiscount.trim() ? Number(maxDiscount) : null;
-    const usageLimit = totalUsageLimit.trim() ? Number(totalUsageLimit) : null;
-    const customerLimit = Number(perCustomerLimit);
+      return menu
+        .filter(
+          (item) => {
+            if (!query) {
+              return true;
+            }
 
-    if (!Number.isFinite(discount) || discount <= 0) {
-      setError("Discount value must be greater than 0.");
-      return;
-    }
-    if (discountType === "percentage" && discount > 100) {
-      setError("Percentage discount cannot exceed 100%.");
-      return;
-    }
-    if (!Number.isFinite(minimum) || minimum < 0) {
-      setError("Minimum order value cannot be negative.");
-      return;
-    }
-    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end <= start) {
-      setError("End date/time must be after the start date/time.");
-      return;
-    }
-    if (type === "new_user" && customerLimit !== 1) {
-      setError("New-user coupons can only be used once per customer.");
-      return;
-    }
-    if (max !== null && (!Number.isFinite(max) || max < 0)) {
-      setError("Max discount is invalid.");
-      return;
-    }
-    if (usageLimit !== null && (!Number.isFinite(usageLimit) || usageLimit < 1)) {
-      setError("Total usage limit must be at least 1.");
-      return;
-    }
-    if (!isOwner && !outletId) {
-      setError("No outlet is assigned to this admin.");
-      return;
-    }
+            return (
+              item.name
+                .toLowerCase()
+                .includes(query) ||
+              item.category
+                .toLowerCase()
+                .includes(query)
+            );
+          }
+        )
+        .map((item) => ({
+          id: item._id,
+          label: item.name,
+          sublabel: item.category,
+        }));
+    }, [
+      menu,
+      productSearch,
+    ]);
 
-    const payload: CreateCustomerCouponInput = {
-      code: code.trim().toUpperCase(),
-      name: name.trim(),
-      type,
-      outletId: (isOwner ? couponOutletId : outletId) || null,
-      discountType,
-      discountValue: discount,
-      minOrderValue: minimum,
-      maxDiscount: max,
-      startAt: toIso(startAt),
-      endAt: toIso(endAt),
-      totalUsageLimit: usageLimit,
-      perCustomerLimit: type === "new_user" ? 1 : customerLimit,
-      active,
-      restoresOnCancellation: false,
+  const filteredExcludedProducts =
+    useMemo(() => {
+      const query =
+        excludedProductSearch
+          .trim()
+          .toLowerCase();
+
+      return menu
+        .filter(
+          (item) => {
+            if (!query) {
+              return true;
+            }
+
+            return (
+              item.name
+                .toLowerCase()
+                .includes(query) ||
+              item.category
+                .toLowerCase()
+                .includes(query)
+            );
+          }
+        )
+        .map((item) => ({
+          id: item._id,
+          label: item.name,
+          sublabel: item.category,
+        }));
+    }, [
+      menu,
+      excludedProductSearch,
+    ]);
+
+  const filteredCategories =
+    useMemo(() => {
+      const query =
+        categorySearch
+          .trim()
+          .toLowerCase();
+
+      return categories
+        .filter(
+          (category) =>
+            !query ||
+            category
+              .toLowerCase()
+              .includes(query)
+        )
+        .map((category) => ({
+          id: category,
+          label: category,
+        }));
+    }, [
+      categories,
+      categorySearch,
+    ]);
+
+  const filteredExcludedCategories =
+    useMemo(() => {
+      const query =
+        excludedCategorySearch
+          .trim()
+          .toLowerCase();
+
+      return categories
+        .filter(
+          (category) =>
+            !query ||
+            category
+              .toLowerCase()
+              .includes(query)
+        )
+        .map((category) => ({
+          id: category,
+          label: category,
+        }));
+    }, [
+      categories,
+      excludedCategorySearch,
+    ]);
+
+  const toggleId = (
+    current: string[],
+    id: string
+  ): string[] =>
+    current.includes(id)
+      ? current.filter(
+          (value) => value !== id
+        )
+      : [...current, id];
+
+  const handleSubmit =
+    async (
+      event: FormEvent<HTMLFormElement>
+    ) => {
+      event.preventDefault();
+      setError(null);
+
+      const cleanCode =
+        code.trim().toUpperCase();
+
+      const cleanName =
+        name.trim();
+
+      const discount =
+        Number(discountValue);
+
+      const minimum =
+        Number(minOrderValue);
+
+      const maximumDiscount =
+        maxDiscount.trim()
+          ? Number(maxDiscount)
+          : undefined;
+
+      const usageLimit =
+        totalUsageLimit.trim()
+          ? Number(totalUsageLimit)
+          : null;
+
+      const customerLimit =
+        Number(perCustomerLimit);
+
+      if (!cleanCode) {
+        setError(
+          "Coupon code is required."
+        );
+        return;
+      }
+
+      if (!cleanName) {
+        setError(
+          "Coupon name is required."
+        );
+        return;
+      }
+
+      if (
+        !Number.isFinite(discount) ||
+        discount <= 0
+      ) {
+        setError(
+          "Discount value must be greater than 0."
+        );
+        return;
+      }
+
+      if (
+        discountType ===
+          "percentage" &&
+        discount > 100
+      ) {
+        setError(
+          "Percentage discount cannot exceed 100."
+        );
+        return;
+      }
+
+      if (
+        !Number.isFinite(minimum) ||
+        minimum < 0
+      ) {
+        setError(
+          "Minimum order value cannot be negative."
+        );
+        return;
+      }
+
+      if (
+        maximumDiscount !==
+          undefined &&
+        (
+          !Number.isFinite(
+            maximumDiscount
+          ) ||
+          maximumDiscount < 0
+        )
+      ) {
+        setError(
+          "Maximum discount cannot be negative."
+        );
+        return;
+      }
+
+      if (
+        usageLimit !== null &&
+        (
+          !Number.isFinite(
+            usageLimit
+          ) ||
+          usageLimit < 1
+        )
+      ) {
+        setError(
+          "Total usage limit must be at least 1."
+        );
+        return;
+      }
+
+      if (
+        !Number.isFinite(
+          customerLimit
+        ) ||
+        customerLimit < 1
+      ) {
+        setError(
+          "Per-customer limit must be at least 1."
+        );
+        return;
+      }
+
+      if (!startAt || !endAt) {
+        setError(
+          "Start and end date are required."
+        );
+        return;
+      }
+
+      const start =
+        new Date(startAt);
+
+      const end =
+        new Date(endAt);
+
+      if (
+        Number.isNaN(
+          start.getTime()
+        ) ||
+        Number.isNaN(
+          end.getTime()
+        )
+      ) {
+        setError(
+          "Invalid start or end date."
+        );
+        return;
+      }
+
+      if (start >= end) {
+        setError(
+          "Start date must be before end date."
+        );
+        return;
+      }
+
+      const data:
+        CreateCustomerCouponInput = {
+        code: cleanCode,
+        name: cleanName,
+        type,
+
+        outletId:
+          outletId ??
+          null,
+
+        discountType,
+
+        discountValue:
+          discount,
+
+        minOrderValue:
+          minimum,
+
+        ...(discountType ===
+          "percentage" &&
+        maximumDiscount !==
+          undefined
+          ? {
+              maxDiscount:
+                maximumDiscount,
+            }
+          : {}),
+
+        startAt:
+          start.toISOString(),
+
+        endAt:
+          end.toISOString(),
+
+        totalUsageLimit:
+          usageLimit,
+
+        perCustomerLimit:
+          customerLimit,
+
+        active,
+
+        restoresOnCancellation,
+
+        selectedProducts:
+          [...selectedProducts],
+
+        selectedCategories:
+          [...selectedCategories],
+
+        excludedItems: {
+          products:
+            [...excludedProducts],
+
+          categories:
+            [...excludedCategories],
+        },
+      };
+
+      try {
+        setSaving(true);
+
+        const saved =
+          coupon
+            ? await updateCustomerCoupon(
+                coupon.id,
+                data
+              )
+            : await createCustomerCoupon(
+                data
+              );
+
+        onSaved(saved);
+      } catch (saveError) {
+        console.error(
+          "Customer coupon save error:",
+          saveError
+        );
+
+        setError(
+          saveError instanceof Error
+            ? saveError.message
+            : "Failed to save customer coupon"
+        );
+      } finally {
+        setSaving(false);
+      }
     };
 
-    try {
-      setSaving(true);
-      const saved = coupon
-        ? await updateCustomerCoupon(coupon.id, payload)
-        : await createCustomerCoupon(payload);
-      onSaved(saved);
-    } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : "Failed to save customer coupon");
-    } finally {
-      setSaving(false);
-    }
-  };
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4">
-      <div className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl">
-        <div className="flex items-start justify-between border-b border-slate-200 px-6 py-5">
+    <div className="fixed inset-0 z-50">
+      <button
+        type="button"
+        aria-label="Close customer coupon form"
+        onClick={onCancel}
+        className="absolute inset-0 bg-black/40"
+      />
+
+      <div className="absolute right-0 top-0 h-full w-full max-w-2xl overflow-y-auto bg-white shadow-2xl">
+        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-zinc-200 bg-white px-6 py-5">
           <div>
-            <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-pink-600">Customer Coupon Management</p>
-            <h2 className="mt-1 text-xl font-black text-slate-950">{coupon ? "Edit Customer Coupon" : "Create Customer Coupon"}</h2>
-            <p className="mt-1 text-xs text-slate-500">Customer-only coupon. It does not use the PwyAgent offer collection.</p>
+            <p className="text-xs font-semibold uppercase tracking-wide text-pink-600">
+              Customer Coupon Management
+            </p>
+
+            <h2 className="mt-1 text-xl font-bold text-zinc-900">
+              {isEdit
+                ? "Edit Customer Coupon"
+                : "Add Customer Coupon"}
+            </h2>
           </div>
-          <button type="button" onClick={onCancel} disabled={saving} className="h-10 w-10 rounded-xl border border-slate-200 text-lg text-slate-500 hover:bg-slate-50">×</button>
+
+          <button
+            type="button"
+            onClick={onCancel}
+            className="rounded-xl border border-zinc-300 px-3 py-2 text-sm font-semibold text-zinc-700 hover:bg-zinc-50"
+          >
+            Close
+          </button>
         </div>
 
-        <form onSubmit={submit} className="min-h-0 overflow-y-auto px-6 py-6">
-          {error ? <div className="mb-5 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">{error}</div> : null}
+        <form
+          onSubmit={handleSubmit}
+          className="space-y-6 p-6"
+        >
+          {/* BASIC */}
 
-          <div className="grid gap-5 md:grid-cols-2">
-            <label className="block md:col-span-2"><span className="mb-2 block text-xs font-extrabold uppercase tracking-wide text-slate-500">Coupon code</span><input value={code} onChange={(e) => setCode(e.target.value)} disabled={saving || Boolean(coupon)} placeholder="WELCOME50" className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-900 outline-none focus:border-pink-500" /></label>
-            <label className="block md:col-span-2"><span className="mb-2 block text-xs font-extrabold uppercase tracking-wide text-slate-500">Name</span><input value={name} onChange={(e) => setName(e.target.value)} disabled={saving} placeholder="Welcome ₹50 Off" className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-900 outline-none focus:border-pink-500" /></label>
-            <label className="block"><span className="mb-2 block text-xs font-extrabold uppercase tracking-wide text-slate-500">Coupon type</span><select value={type} onChange={(e) => setType(e.target.value as "new_user" | "normal")} disabled={saving} className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-900"><option value="new_user">New user</option><option value="normal">Common</option></select></label>
-            <label className="block"><span className="mb-2 block text-xs font-extrabold uppercase tracking-wide text-slate-500">Outlet</span><select value={couponOutletId} onChange={(e) => setCouponOutletId(e.target.value)} disabled={saving || !isOwner} className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-900"><option value="">All outlets</option>{outlets.map((item) => <option key={item._id} value={item._id}>{item.name}</option>)}</select></label>
-            <label className="block"><span className="mb-2 block text-xs font-extrabold uppercase tracking-wide text-slate-500">Discount type</span><select value={discountType} onChange={(e) => setDiscountType(e.target.value as "flat" | "percentage")} disabled={saving} className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-900"><option value="flat">Flat amount</option><option value="percentage">Percentage</option></select></label>
-            <label className="block"><span className="mb-2 block text-xs font-extrabold uppercase tracking-wide text-slate-500">Discount value</span><input type="number" min="0" step="0.01" value={discountValue} onChange={(e) => setDiscountValue(e.target.value)} disabled={saving} className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-900" /></label>
-            <label className="block"><span className="mb-2 block text-xs font-extrabold uppercase tracking-wide text-slate-500">Minimum order</span><input type="number" min="0" step="0.01" value={minOrderValue} onChange={(e) => setMinOrderValue(e.target.value)} disabled={saving} className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-900" /></label>
-            <label className="block"><span className="mb-2 block text-xs font-extrabold uppercase tracking-wide text-slate-500">Max discount</span><input type="number" min="0" step="0.01" value={maxDiscount} onChange={(e) => setMaxDiscount(e.target.value)} disabled={saving} placeholder="Optional" className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-900" /></label>
-            <label className="block"><span className="mb-2 block text-xs font-extrabold uppercase tracking-wide text-slate-500">Start</span><input type="datetime-local" value={startAt} onChange={(e) => setStartAt(e.target.value)} disabled={saving} className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-900" /></label>
-            <label className="block"><span className="mb-2 block text-xs font-extrabold uppercase tracking-wide text-slate-500">End</span><input type="datetime-local" value={endAt} onChange={(e) => setEndAt(e.target.value)} disabled={saving} className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-900" /></label>
-            <label className="block"><span className="mb-2 block text-xs font-extrabold uppercase tracking-wide text-slate-500">Total usage limit</span><input type="number" min="1" step="1" value={totalUsageLimit} onChange={(e) => setTotalUsageLimit(e.target.value)} disabled={saving} placeholder="Unlimited" className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-900" /></label>
-            <label className="block"><span className="mb-2 block text-xs font-extrabold uppercase tracking-wide text-slate-500">Per-customer limit</span><input type="number" min="1" step="1" value={perCustomerLimit} onChange={(e) => setPerCustomerLimit(e.target.value)} disabled={saving || type === "new_user"} className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-900" /></label>
+          <div className="grid gap-4 md:grid-cols-2">
+            <div>
+              <label
+                htmlFor="customer-coupon-code"
+                className="mb-2 block text-sm font-medium text-zinc-700"
+              >
+                Coupon Code
+              </label>
+
+              <input
+                id="customer-coupon-code"
+                value={code}
+                onChange={(event) =>
+                  setCode(
+                    event.target.value
+                  )
+                }
+                placeholder="WELCOME50"
+                className="w-full rounded-xl border border-zinc-300 px-4 py-3 text-sm uppercase outline-none focus:border-pink-500"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="customer-coupon-name"
+                className="mb-2 block text-sm font-medium text-zinc-700"
+              >
+                Coupon Name
+              </label>
+
+              <input
+                id="customer-coupon-name"
+                value={name}
+                onChange={(event) =>
+                  setName(
+                    event.target.value
+                  )
+                }
+                placeholder="Welcome Offer"
+                className="w-full rounded-xl border border-zinc-300 px-4 py-3 text-sm outline-none focus:border-pink-500"
+              />
+            </div>
           </div>
 
-          <div className="mt-6 flex items-center justify-between rounded-2xl border border-slate-200 bg-slate-50 px-4 py-4">
-            <div><p className="text-sm font-black text-slate-950">Active coupon</p><p className="mt-1 text-xs text-slate-500">Only active, currently valid coupons appear in the customer app.</p></div>
-            <button type="button" onClick={() => setActive((value) => !value)} disabled={saving} className={`rounded-full px-4 py-2 text-xs font-extrabold ${active ? "bg-emerald-100 text-emerald-700" : "bg-slate-200 text-slate-600"}`}>{active ? "Active" : "Inactive"}</button>
+          {/* TYPE */}
+
+          <div className="grid gap-4 md:grid-cols-2">
+            <div>
+              <label
+                htmlFor="customer-coupon-type"
+                className="mb-2 block text-sm font-medium text-zinc-700"
+              >
+                Coupon Type
+              </label>
+
+              <select
+                id="customer-coupon-type"
+                value={type}
+                onChange={(event) =>
+                  setType(
+                    event.target.value as
+                      | "new_user"
+                      | "normal"
+                  )
+                }
+                className="w-full rounded-xl border border-zinc-300 bg-white px-4 py-3 text-sm outline-none focus:border-pink-500"
+              >
+                <option value="normal">
+                  Common
+                </option>
+
+                <option value="new_user">
+                  New User
+                </option>
+              </select>
+            </div>
+
+            <div>
+              <label
+                htmlFor="customer-coupon-discount-type"
+                className="mb-2 block text-sm font-medium text-zinc-700"
+              >
+                Discount Type
+              </label>
+
+              <select
+                id="customer-coupon-discount-type"
+                value={discountType}
+                onChange={(event) =>
+                  setDiscountType(
+                    event.target.value as
+                      | "flat"
+                      | "percentage"
+                  )
+                }
+                className="w-full rounded-xl border border-zinc-300 bg-white px-4 py-3 text-sm outline-none focus:border-pink-500"
+              >
+                <option value="flat">
+                  Flat
+                </option>
+
+                <option value="percentage">
+                  Percentage
+                </option>
+              </select>
+            </div>
           </div>
 
-          <div className="mt-7 flex justify-end gap-3"><button type="button" onClick={onCancel} disabled={saving} className="rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-bold text-slate-600 hover:bg-slate-50">Cancel</button><button type="submit" disabled={saving} className="rounded-xl bg-slate-950 px-5 py-3 text-sm font-extrabold text-white hover:bg-slate-800 disabled:opacity-50">{saving ? "Saving..." : coupon ? "Update Coupon" : "Create Coupon"}</button></div>
+          {/* DISCOUNT */}
+
+          <div className="grid gap-4 md:grid-cols-2">
+            <div>
+              <label
+                htmlFor="customer-coupon-discount"
+                className="mb-2 block text-sm font-medium text-zinc-700"
+              >
+                Discount Value
+              </label>
+
+              <input
+                id="customer-coupon-discount"
+                type="number"
+                min="0"
+                step="0.01"
+                value={discountValue}
+                onChange={(event) =>
+                  setDiscountValue(
+                    event.target.value
+                  )
+                }
+                placeholder={
+                  discountType ===
+                  "percentage"
+                    ? "20"
+                    : "50"
+                }
+                className="w-full rounded-xl border border-zinc-300 px-4 py-3 text-sm outline-none focus:border-pink-500"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="customer-coupon-minimum"
+                className="mb-2 block text-sm font-medium text-zinc-700"
+              >
+                Minimum Order Value
+              </label>
+
+              <input
+                id="customer-coupon-minimum"
+                type="number"
+                min="0"
+                step="0.01"
+                value={minOrderValue}
+                onChange={(event) =>
+                  setMinOrderValue(
+                    event.target.value
+                  )
+                }
+                placeholder="300"
+                className="w-full rounded-xl border border-zinc-300 px-4 py-3 text-sm outline-none focus:border-pink-500"
+              />
+            </div>
+          </div>
+
+          {/* MAX DISCOUNT */}
+
+          {discountType ===
+            "percentage" && (
+            <div>
+              <label
+                htmlFor="customer-coupon-max"
+                className="mb-2 block text-sm font-medium text-zinc-700"
+              >
+                Maximum Discount
+              </label>
+
+              <input
+                id="customer-coupon-max"
+                type="number"
+                min="0"
+                step="0.01"
+                value={maxDiscount}
+                onChange={(event) =>
+                  setMaxDiscount(
+                    event.target.value
+                  )
+                }
+                placeholder="200"
+                className="w-full rounded-xl border border-zinc-300 px-4 py-3 text-sm outline-none focus:border-pink-500"
+              />
+
+              <p className="mt-1 text-xs text-zinc-400">
+                Optional. Used only for percentage coupons.
+              </p>
+            </div>
+          )}
+
+          {/* LIMITS */}
+
+          <div className="grid gap-4 md:grid-cols-2">
+            <div>
+              <label
+                htmlFor="customer-coupon-total-limit"
+                className="mb-2 block text-sm font-medium text-zinc-700"
+              >
+                Total Usage Limit
+              </label>
+
+              <input
+                id="customer-coupon-total-limit"
+                type="number"
+                min="1"
+                step="1"
+                value={totalUsageLimit}
+                onChange={(event) =>
+                  setTotalUsageLimit(
+                    event.target.value
+                  )
+                }
+                placeholder="100"
+                className="w-full rounded-xl border border-zinc-300 px-4 py-3 text-sm outline-none focus:border-pink-500"
+              />
+
+              <p className="mt-1 text-xs text-zinc-400">
+                Leave blank for no total limit.
+              </p>
+            </div>
+
+            <div>
+              <label
+                htmlFor="customer-coupon-per-customer"
+                className="mb-2 block text-sm font-medium text-zinc-700"
+              >
+                Per Customer Limit
+              </label>
+
+              <input
+                id="customer-coupon-per-customer"
+                type="number"
+                min="1"
+                step="1"
+                value={perCustomerLimit}
+                onChange={(event) =>
+                  setPerCustomerLimit(
+                    event.target.value
+                  )
+                }
+                className="w-full rounded-xl border border-zinc-300 px-4 py-3 text-sm outline-none focus:border-pink-500"
+              />
+            </div>
+          </div>
+
+          {/* DATES */}
+
+          <div className="grid gap-4 md:grid-cols-2">
+            <div>
+              <label
+                htmlFor="customer-coupon-start"
+                className="mb-2 block text-sm font-medium text-zinc-700"
+              >
+                Start
+              </label>
+
+              <input
+                id="customer-coupon-start"
+                type="datetime-local"
+                value={startAt}
+                onChange={(event) =>
+                  setStartAt(
+                    event.target.value
+                  )
+                }
+                className="w-full rounded-xl border border-zinc-300 px-3 py-3 text-sm outline-none focus:border-pink-500"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="customer-coupon-end"
+                className="mb-2 block text-sm font-medium text-zinc-700"
+              >
+                End
+              </label>
+
+              <input
+                id="customer-coupon-end"
+                type="datetime-local"
+                value={endAt}
+                onChange={(event) =>
+                  setEndAt(
+                    event.target.value
+                  )
+                }
+                className="w-full rounded-xl border border-zinc-300 px-3 py-3 text-sm outline-none focus:border-pink-500"
+              />
+            </div>
+          </div>
+
+          {/* TARGETING */}
+
+          <div className="rounded-2xl border border-zinc-200 bg-zinc-50 p-4">
+            <div className="mb-4">
+              <p className="text-sm font-semibold text-zinc-900">
+                Coupon Targeting
+              </p>
+
+              <p className="mt-1 text-xs leading-5 text-zinc-500">
+                Exactly three targeting controls are stored:
+                selected products, selected categories, and
+                excluded items. Exclusions always win over selections.
+                When both selection lists are empty, all items are
+                eligible unless excluded.
+              </p>
+            </div>
+
+            {/* SELECTED PRODUCTS */}
+
+            <div className="space-y-3">
+              <div>
+                <p className="text-sm font-semibold text-zinc-800">
+                  Selected Products
+                </p>
+
+                <p className="mt-1 text-xs text-zinc-400">
+                  A cart item matches when its product is selected.
+                </p>
+              </div>
+
+              <input
+                value={productSearch}
+                onChange={(event) =>
+                  setProductSearch(
+                    event.target.value
+                  )
+                }
+                placeholder="Search products..."
+                className="w-full rounded-xl border border-zinc-300 bg-white px-4 py-3 text-sm outline-none focus:border-pink-500"
+              />
+
+              <ChoiceList
+                items={filteredProducts}
+                selected={selectedProducts}
+                onToggle={(id) =>
+                  setSelectedProducts(
+                    (current) =>
+                      toggleId(
+                        current,
+                        id
+                      )
+                  )
+                }
+                emptyText={
+                  menuLoading
+                    ? "Loading products..."
+                    : "No products available."
+                }
+                disabled={
+                  menuLoading
+                }
+              />
+
+              <p className="text-xs text-zinc-400">
+                {selectedProducts.length} selected
+              </p>
+            </div>
+
+            {/* SELECTED CATEGORIES */}
+
+            <div className="mt-6 space-y-3">
+              <div>
+                <p className="text-sm font-semibold text-zinc-800">
+                  Selected Categories
+                </p>
+
+                <p className="mt-1 text-xs text-zinc-400">
+                  A cart item also matches when its category is selected.
+                </p>
+              </div>
+
+              <input
+                value={categorySearch}
+                onChange={(event) =>
+                  setCategorySearch(
+                    event.target.value
+                  )
+                }
+                placeholder="Search categories..."
+                className="w-full rounded-xl border border-zinc-300 bg-white px-4 py-3 text-sm outline-none focus:border-pink-500"
+              />
+
+              <ChoiceList
+                items={filteredCategories}
+                selected={selectedCategories}
+                onToggle={(id) =>
+                  setSelectedCategories(
+                    (current) =>
+                      toggleId(
+                        current,
+                        id
+                      )
+                  )
+                }
+                emptyText={
+                  menuLoading
+                    ? "Loading categories..."
+                    : "No categories available."
+                }
+                disabled={
+                  menuLoading
+                }
+              />
+
+              <p className="text-xs text-zinc-400">
+                {selectedCategories.length} selected
+              </p>
+            </div>
+
+            {/* EXCLUDED ITEMS */}
+
+            <div className="mt-6 border-t border-zinc-200 pt-6">
+              <p className="text-sm font-semibold text-zinc-900">
+                Excluded Items
+              </p>
+
+              <p className="mt-1 text-xs leading-5 text-zinc-400">
+                Anything excluded here never receives the coupon,
+                even when it matches a selected product/category.
+              </p>
+
+              {/* EXCLUDED PRODUCTS */}
+
+              <div className="mt-4 space-y-3">
+                <p className="text-sm font-semibold text-zinc-800">
+                  Excluded Products
+                </p>
+
+                <input
+                  value={excludedProductSearch}
+                  onChange={(event) =>
+                    setExcludedProductSearch(
+                      event.target.value
+                    )
+                  }
+                  placeholder="Search products to exclude..."
+                  className="w-full rounded-xl border border-zinc-300 bg-white px-4 py-3 text-sm outline-none focus:border-pink-500"
+                />
+
+                <ChoiceList
+                  items={
+                    filteredExcludedProducts
+                  }
+                  selected={
+                    excludedProducts
+                  }
+                  onToggle={(id) =>
+                    setExcludedProducts(
+                      (current) =>
+                        toggleId(
+                          current,
+                          id
+                        )
+                    )
+                  }
+                  emptyText={
+                    menuLoading
+                      ? "Loading products..."
+                      : "No products available."
+                  }
+                  disabled={
+                    menuLoading
+                  }
+                />
+
+                <p className="text-xs text-zinc-400">
+                  {excludedProducts.length} excluded
+                </p>
+              </div>
+
+              {/* EXCLUDED CATEGORIES */}
+
+              <div className="mt-5 space-y-3">
+                <p className="text-sm font-semibold text-zinc-800">
+                  Excluded Categories
+                </p>
+
+                <input
+                  value={excludedCategorySearch}
+                  onChange={(event) =>
+                    setExcludedCategorySearch(
+                      event.target.value
+                    )
+                  }
+                  placeholder="Search categories to exclude..."
+                  className="w-full rounded-xl border border-zinc-300 bg-white px-4 py-3 text-sm outline-none focus:border-pink-500"
+                />
+
+                <ChoiceList
+                  items={
+                    filteredExcludedCategories
+                  }
+                  selected={
+                    excludedCategories
+                  }
+                  onToggle={(id) =>
+                    setExcludedCategories(
+                      (current) =>
+                        toggleId(
+                          current,
+                          id
+                        )
+                    )
+                  }
+                  emptyText={
+                    menuLoading
+                      ? "Loading categories..."
+                      : "No categories available."
+                  }
+                  disabled={
+                    menuLoading
+                  }
+                />
+
+                <p className="text-xs text-zinc-400">
+                  {excludedCategories.length} excluded
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* OPTIONS */}
+
+          <div className="space-y-3">
+            <ToggleRow
+              checked={active}
+              label="Coupon is active"
+              onChange={setActive}
+              disabled={saving}
+            />
+
+            <ToggleRow
+              checked={
+                restoresOnCancellation
+              }
+              label="Restore usage on cancellation"
+              onChange={
+                setRestoresOnCancellation
+              }
+              disabled={saving}
+            />
+          </div>
+
+          {/* ERROR */}
+
+          {error ? (
+            <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+              {error}
+            </div>
+          ) : null}
+
+          {/* ACTIONS */}
+
+          <div className="flex justify-end gap-3 border-t border-zinc-200 pt-5">
+            <button
+              type="button"
+              onClick={onCancel}
+              disabled={saving}
+              className="rounded-xl border border-zinc-300 px-5 py-3 text-sm font-semibold text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
+            >
+              Cancel
+            </button>
+
+            <button
+              type="submit"
+              disabled={
+                saving ||
+                menuLoading
+              }
+              className="rounded-xl bg-pink-600 px-5 py-3 text-sm font-semibold text-white hover:bg-pink-700 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {saving
+                ? "Saving..."
+                : isEdit
+                  ? "Save Changes"
+                  : "Create Coupon"}
+            </button>
+          </div>
         </form>
       </div>
     </div>
@@ -220,93 +1367,871 @@ function CustomerCouponForm({
 }
 
 export default function CustomerCouponTable() {
-  const { loading: outletLoading } = useAdminOutlet();
-  const [coupons, setCoupons] = useState<CustomerCoupon[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [search, setSearch] = useState("");
-  const [typeFilter, setTypeFilter] = useState<"all" | "new_user" | "normal">("all");
-  const [showForm, setShowForm] = useState(false);
-  const [editing, setEditing] = useState<CustomerCoupon | null>(null);
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const {
+    outletId,
+    loading: outletLoading,
+  } = useAdminOutlet();
 
-  const load = async () => {
-    try {
-      setLoading(true);
+  const [coupons, setCoupons] =
+    useState<CustomerCoupon[]>([]);
+
+  const [menu, setMenu] =
+    useState<MenuItem[]>([]);
+
+  const [loading, setLoading] =
+    useState(true);
+
+  const [menuLoading, setMenuLoading] =
+    useState(false);
+
+  const [error, setError] =
+    useState<string | null>(null);
+
+  const [search, setSearch] =
+    useState("");
+
+  const [typeFilter, setTypeFilter] =
+    useState<
+      "all" | "new_user" | "normal"
+    >("all");
+
+  const [statusFilter, setStatusFilter] =
+    useState<
+      "all" | "active" | "inactive"
+    >("all");
+
+  const [showForm, setShowForm] =
+    useState(false);
+
+  const [editingCoupon, setEditingCoupon] =
+    useState<CustomerCoupon | null>(
+      null
+    );
+
+  const [savingStatus, setSavingStatus] =
+    useState<string | null>(null);
+
+  const [deletingId, setDeletingId] =
+    useState<string | null>(null);
+
+  const loadCoupons =
+    async (): Promise<void> => {
+      try {
+        setLoading(true);
+        setError(null);
+
+        const data =
+          await getCustomerCoupons();
+
+        setCoupons(data);
+      } catch (loadError) {
+        console.error(
+          "Customer coupons load error:",
+          loadError
+        );
+
+        setError(
+          loadError instanceof Error
+            ? loadError.message
+            : "Failed to load customer coupons"
+        );
+      } finally {
+        setLoading(false);
+      }
+    };
+
+  const loadMenu =
+    async (): Promise<void> => {
+      try {
+        setMenuLoading(true);
+
+        const data =
+          await getAdminMenu(
+            outletId ??
+              undefined
+          );
+
+        setMenu(
+          Array.isArray(data)
+            ? data.filter(
+                (item) =>
+                  item.active
+              )
+            : []
+        );
+      } catch (menuError) {
+        console.error(
+          "Customer coupon menu load error:",
+          menuError
+        );
+
+        setMenu([]);
+
+        setError(
+          menuError instanceof Error
+            ? menuError.message
+            : "Failed to load menu for coupon targeting"
+        );
+      } finally {
+        setMenuLoading(false);
+      }
+    };
+
+  useEffect(() => {
+    if (outletLoading) {
+      return;
+    }
+
+    void loadCoupons();
+    void loadMenu();
+  }, [
+    outletId,
+    outletLoading,
+  ]);
+
+  const filteredCoupons =
+    useMemo(() => {
+      const query =
+        search
+          .trim()
+          .toLowerCase();
+
+      return coupons.filter(
+        (coupon) => {
+          const matchesSearch =
+            !query ||
+            coupon.code
+              .toLowerCase()
+              .includes(query) ||
+            coupon.name
+              .toLowerCase()
+              .includes(query);
+
+          const matchesType =
+            typeFilter ===
+              "all" ||
+            coupon.type ===
+              typeFilter;
+
+          const matchesStatus =
+            statusFilter ===
+              "all" ||
+            (
+              statusFilter ===
+              "active"
+                ? coupon.active
+                : !coupon.active
+            );
+
+          return (
+            matchesSearch &&
+            matchesType &&
+            matchesStatus
+          );
+        }
+      );
+    }, [
+      coupons,
+      search,
+      typeFilter,
+      statusFilter,
+    ]);
+
+  const openAdd =
+    () => {
+      setEditingCoupon(null);
+      setShowForm(true);
       setError(null);
-      setCoupons(await getCustomerCoupons());
-    } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : "Failed to load customer coupons");
-    } finally {
-      setLoading(false);
-    }
-  };
+    };
 
-  useEffect(() => { if (!outletLoading) void load(); }, [outletLoading]);
+  const openEdit =
+    (
+      coupon: CustomerCoupon
+    ) => {
+      setEditingCoupon(
+        coupon
+      );
+      setShowForm(true);
+      setError(null);
+    };
 
-  const filtered = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    return coupons.filter((coupon) => {
-      const matchesType = typeFilter === "all" || coupon.type === typeFilter;
-      const matchesQuery = !query || coupon.code.toLowerCase().includes(query) || coupon.name.toLowerCase().includes(query);
-      return matchesType && matchesQuery;
-    });
-  }, [coupons, search, typeFilter]);
+  const handleSaved =
+    (
+      saved: CustomerCoupon
+    ) => {
+      setCoupons(
+        (current) => {
+          const exists =
+            current.some(
+              (coupon) =>
+                coupon.id ===
+                saved.id
+            );
 
-  const handleSaved = (saved: CustomerCoupon) => {
-    setCoupons((current) => {
-      const exists = current.some((item) => item.id === saved.id);
-      return exists ? current.map((item) => item.id === saved.id ? saved : item) : [saved, ...current];
-    });
-    setShowForm(false);
-    setEditing(null);
-  };
+          if (exists) {
+            return current.map(
+              (coupon) =>
+                coupon.id ===
+                saved.id
+                  ? saved
+                  : coupon
+            );
+          }
 
-  const toggle = async (coupon: CustomerCoupon) => {
-    try {
-      setBusyId(coupon.id);
-      const updated = await toggleCustomerCoupon(coupon.id, !coupon.active);
-      setCoupons((current) => current.map((item) => item.id === updated.id ? updated : item));
-    } catch (toggleError) {
-      setError(toggleError instanceof Error ? toggleError.message : "Failed to update coupon status");
-    } finally {
-      setBusyId(null);
-    }
-  };
+          return [
+            saved,
+            ...current,
+          ];
+        }
+      );
 
-  const remove = async (coupon: CustomerCoupon) => {
-    if (!window.confirm(`Delete customer coupon \"${coupon.code}\" permanently?`)) return;
-    try {
-      setBusyId(coupon.id);
-      await deleteCustomerCoupon(coupon.id);
-      setCoupons((current) => current.filter((item) => item.id !== coupon.id));
-    } catch (deleteError) {
-      setError(deleteError instanceof Error ? deleteError.message : "Failed to delete coupon");
-    } finally {
-      setBusyId(null);
-    }
-  };
+      setShowForm(false);
+      setEditingCoupon(null);
+    };
+
+  const handleToggle =
+    async (
+      coupon: CustomerCoupon
+    ): Promise<void> => {
+      try {
+        setSavingStatus(
+          coupon.id
+        );
+
+        const updated =
+          await toggleCustomerCoupon(
+            coupon.id,
+            !coupon.active
+          );
+
+        setCoupons(
+          (current) =>
+            current.map(
+              (item) =>
+                item.id ===
+                updated.id
+                  ? updated
+                  : item
+            )
+        );
+      } catch (toggleError) {
+        console.error(
+          "Customer coupon status error:",
+          toggleError
+        );
+
+        setError(
+          toggleError instanceof Error
+            ? toggleError.message
+            : "Failed to update customer coupon status"
+        );
+      } finally {
+        setSavingStatus(
+          null
+        );
+      }
+    };
+
+  const handleDelete =
+    async (
+      coupon: CustomerCoupon
+    ): Promise<void> => {
+      const confirmed =
+        window.confirm(
+          `Delete "${coupon.code}" permanently?`
+        );
+
+      if (!confirmed) {
+        return;
+      }
+
+      try {
+        setDeletingId(
+          coupon.id
+        );
+
+        await deleteCustomerCoupon(
+          coupon.id
+        );
+
+        setCoupons(
+          (current) =>
+            current.filter(
+              (item) =>
+                item.id !==
+                coupon.id
+            )
+        );
+      } catch (deleteError) {
+        console.error(
+          "Customer coupon delete error:",
+          deleteError
+        );
+
+        setError(
+          deleteError instanceof Error
+            ? deleteError.message
+            : "Failed to delete customer coupon"
+        );
+      } finally {
+        setDeletingId(
+          null
+        );
+      }
+    };
+
+  const targetingText =
+    (
+      coupon: CustomerCoupon
+    ): string => {
+      const productCount =
+        coupon.selectedProducts
+          ?.length ?? 0;
+
+      const categoryCount =
+        coupon.selectedCategories
+          ?.length ?? 0;
+
+      const excludedProductCount =
+        coupon.excludedItems
+          ?.products?.length ?? 0;
+
+      const excludedCategoryCount =
+        coupon.excludedItems
+          ?.categories?.length ?? 0;
+
+      if (
+        productCount === 0 &&
+        categoryCount === 0 &&
+        excludedProductCount === 0 &&
+        excludedCategoryCount === 0
+      ) {
+        return "All items";
+      }
+
+      const selections =
+        [];
+
+      if (productCount > 0) {
+        selections.push(
+          `${productCount} product${
+            productCount === 1
+              ? ""
+              : "s"
+          }`
+        );
+      }
+
+      if (categoryCount > 0) {
+        selections.push(
+          `${categoryCount} categor${
+            categoryCount === 1
+              ? "y"
+              : "ies"
+          }`
+        );
+      }
+
+      const exclusions =
+        [];
+
+      if (excludedProductCount > 0) {
+        exclusions.push(
+          `${excludedProductCount} product${
+            excludedProductCount === 1
+              ? ""
+              : "s"
+          }`
+        );
+      }
+
+      if (excludedCategoryCount > 0) {
+        exclusions.push(
+          `${excludedCategoryCount} categor${
+            excludedCategoryCount === 1
+              ? "y"
+              : "ies"
+          }`
+        );
+      }
+
+      if (
+        selections.length > 0 &&
+        exclusions.length > 0
+      ) {
+        return `Selected: ${selections.join(
+          ", "
+        )} • Excluded: ${exclusions.join(
+          ", "
+        )}`;
+      }
+
+      if (
+        selections.length > 0
+      ) {
+        return `Selected: ${selections.join(
+          ", "
+        )}`;
+      }
+
+      return `Excluded: ${exclusions.join(
+        ", "
+      )}`;
+    };
+
+  if (
+    outletLoading ||
+    loading
+  ) {
+    return (
+      <div className="rounded-2xl border border-zinc-200 bg-white p-8 text-center text-zinc-500">
+        Loading customer coupons...
+      </div>
+    );
+  }
+
+  if (
+    error &&
+    coupons.length === 0
+  ) {
+    return (
+      <div className="rounded-2xl border border-red-200 bg-red-50 p-6">
+        <p className="font-semibold text-red-700">
+          Failed to load customer coupons
+        </p>
+
+        <p className="mt-1 text-sm text-red-600">
+          {error}
+        </p>
+
+        <button
+          type="button"
+          onClick={() => {
+            void loadCoupons();
+            void loadMenu();
+          }}
+          className="mt-4 rounded-xl bg-red-600 px-4 py-2 text-sm font-semibold text-white"
+        >
+          Retry
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-5">
-      <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div><p className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-pink-600">Customer-only</p><h2 className="mt-1 text-lg font-black text-slate-950">Coupons</h2><p className="mt-1 text-xs text-slate-500">Manage new-user and common customer coupons. PwyAgent offers stay separate.</p></div>
-          <button type="button" onClick={() => { setEditing(null); setShowForm(true); setError(null); }} className="rounded-xl bg-slate-950 px-5 py-3 text-sm font-extrabold text-white hover:bg-slate-800">+ Create Coupon</button>
-        </div>
-        <div className="mt-5 grid gap-3 md:grid-cols-[1fr_180px]">
-          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search code or coupon name..." className="rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-900 outline-none focus:border-pink-500" />
-          <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value as typeof typeFilter)} className="rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-900"><option value="all">All types</option><option value="new_user">New user</option><option value="normal">Common</option></select>
+      {/* SEARCH / FILTERS */}
+
+      <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
+        <div className="grid gap-4 lg:grid-cols-[1fr_auto_auto_auto] lg:items-end">
+          <div>
+            <label
+              htmlFor="customer-coupon-search"
+              className="mb-2 block text-sm font-medium text-zinc-700"
+            >
+              Search coupon
+            </label>
+
+            <input
+              id="customer-coupon-search"
+              value={search}
+              onChange={(event) =>
+                setSearch(
+                  event.target.value
+                )
+              }
+              placeholder="Search by code or name..."
+              className="w-full rounded-xl border border-zinc-300 px-4 py-3 text-sm outline-none focus:border-pink-500"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="customer-coupon-type-filter"
+              className="mb-2 block text-sm font-medium text-zinc-700"
+            >
+              Type
+            </label>
+
+            <select
+              id="customer-coupon-type-filter"
+              value={typeFilter}
+              onChange={(event) =>
+                setTypeFilter(
+                  event.target.value as
+                    | "all"
+                    | "new_user"
+                    | "normal"
+                )
+              }
+              className="rounded-xl border border-zinc-300 bg-white px-4 py-3 text-sm outline-none focus:border-pink-500"
+            >
+              <option value="all">
+                All
+              </option>
+              <option value="normal">
+                Common
+              </option>
+              <option value="new_user">
+                New User
+              </option>
+            </select>
+          </div>
+
+          <div>
+            <label
+              htmlFor="customer-coupon-status-filter"
+              className="mb-2 block text-sm font-medium text-zinc-700"
+            >
+              Status
+            </label>
+
+            <select
+              id="customer-coupon-status-filter"
+              value={statusFilter}
+              onChange={(event) =>
+                setStatusFilter(
+                  event.target.value as
+                    | "all"
+                    | "active"
+                    | "inactive"
+                )
+              }
+              className="rounded-xl border border-zinc-300 bg-white px-4 py-3 text-sm outline-none focus:border-pink-500"
+            >
+              <option value="all">
+                All
+              </option>
+              <option value="active">
+                Active
+              </option>
+              <option value="inactive">
+                Inactive
+              </option>
+            </select>
+          </div>
+
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                void loadCoupons();
+                void loadMenu();
+              }}
+              className="rounded-xl border border-zinc-300 bg-white px-4 py-3 text-sm font-semibold text-zinc-700 hover:bg-zinc-50"
+            >
+              Refresh
+            </button>
+
+            <button
+              type="button"
+              onClick={openAdd}
+              className="rounded-xl bg-pink-600 px-5 py-3 text-sm font-semibold text-white hover:bg-pink-700"
+            >
+              + Add Coupon
+            </button>
+          </div>
         </div>
       </div>
 
-      {error ? <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">{error}</div> : null}
+      {/* TABLE */}
 
-      <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
-        {loading ? <div className="p-8 text-center text-sm font-semibold text-slate-500">Loading customer coupons...</div> : filtered.length === 0 ? <div className="p-10 text-center"><p className="text-sm font-black text-slate-900">No customer coupons found</p><p className="mt-1 text-xs text-slate-500">Create a new-user or common coupon to show it in the customer app.</p></div> : <div className="overflow-x-auto"><table className="min-w-[980px] w-full text-left"><thead className="border-b border-slate-200 bg-slate-50"><tr className="text-[10px] font-extrabold uppercase tracking-wide text-slate-500"><th className="px-5 py-4">Coupon</th><th className="px-5 py-4">Type</th><th className="px-5 py-4">Discount</th><th className="px-5 py-4">Usage</th><th className="px-5 py-4">Validity</th><th className="px-5 py-4">Status</th><th className="px-5 py-4 text-right">Actions</th></tr></thead><tbody className="divide-y divide-slate-100">{filtered.map((coupon) => <tr key={coupon.id} className="align-top"><td className="px-5 py-4"><p className="font-black text-slate-950">{coupon.code}</p><p className="mt-1 text-xs font-semibold text-slate-500">{coupon.name}</p></td><td className="px-5 py-4"><span className={`rounded-full px-3 py-1.5 text-[10px] font-extrabold ${coupon.type === "new_user" ? "bg-pink-50 text-pink-700" : "bg-slate-100 text-slate-700"}`}>{coupon.type === "new_user" ? "New user" : "Common"}</span></td><td className="px-5 py-4"><p className="font-black text-slate-900">{coupon.discountType === "percentage" ? `${coupon.discountValue}%` : `₹${coupon.discountValue}`}</p><p className="mt-1 text-xs text-slate-500">Min ₹{coupon.minOrderValue}{coupon.maxDiscount != null ? ` · Max ₹${coupon.maxDiscount}` : ""}</p></td><td className="px-5 py-4 text-sm font-bold text-slate-700">{coupon.usedCount}{coupon.totalUsageLimit != null ? ` / ${coupon.totalUsageLimit}` : ""}<p className="mt-1 text-xs font-semibold text-slate-400">Per customer: {coupon.perCustomerLimit}</p></td><td className="px-5 py-4 text-xs font-semibold text-slate-600"><p>{formatDate(coupon.startAt)}</p><p className="mt-1">to {formatDate(coupon.endAt)}</p></td><td className="px-5 py-4"><span className={`rounded-full px-3 py-1.5 text-[10px] font-extrabold ${coupon.active ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>{coupon.active ? "Active" : "Inactive"}</span></td><td className="px-5 py-4"><div className="flex justify-end gap-2"><button type="button" disabled={busyId === coupon.id} onClick={() => toggle(coupon)} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50">{coupon.active ? "Disable" : "Enable"}</button><button type="button" disabled={busyId === coupon.id} onClick={() => { setEditing(coupon); setShowForm(true); setError(null); }} className="rounded-lg bg-slate-100 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-200 disabled:opacity-50">Edit</button><button type="button" disabled={busyId === coupon.id} onClick={() => remove(coupon)} className="rounded-lg bg-red-50 px-3 py-2 text-xs font-bold text-red-700 hover:bg-red-100 disabled:opacity-50">Delete</button></div></td></tr>)}</tbody></table></div>}
+      <div className="overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm">
+        <div className="border-b border-zinc-200 px-6 py-5">
+          <h2 className="text-lg font-bold text-zinc-900">
+            Customer Coupons
+          </h2>
+
+          <p className="mt-1 text-sm text-zinc-500">
+            {filteredCoupons.length} coupons
+          </p>
+        </div>
+
+        {error ? (
+          <div className="border-b border-red-200 bg-red-50 px-6 py-3 text-sm text-red-700">
+            {error}
+          </div>
+        ) : null}
+
+        {filteredCoupons.length ===
+        0 ? (
+          <div className="p-10 text-center">
+            <p className="font-semibold text-zinc-800">
+              No customer coupons found.
+            </p>
+
+            <p className="mt-1 text-sm text-zinc-500">
+              Create your first customer coupon.
+            </p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[1280px] text-left">
+              <thead className="bg-zinc-50">
+                <tr>
+                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                    Coupon
+                  </th>
+
+                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                    Type
+                  </th>
+
+                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                    Discount
+                  </th>
+
+                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                    Minimum
+                  </th>
+
+                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                    Targeting
+                  </th>
+
+                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                    Validity
+                  </th>
+
+                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                    Usage
+                  </th>
+
+                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                    Status
+                  </th>
+
+                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                    Actions
+                  </th>
+                </tr>
+              </thead>
+
+              <tbody className="divide-y divide-zinc-100">
+                {filteredCoupons.map(
+                  (coupon) => (
+                    <tr
+                      key={
+                        coupon.id
+                      }
+                      className="hover:bg-zinc-50"
+                    >
+                      <td className="px-6 py-5">
+                        <p className="font-semibold text-zinc-900">
+                          {coupon.code}
+                        </p>
+
+                        <p className="mt-1 text-sm text-zinc-500">
+                          {coupon.name}
+                        </p>
+                      </td>
+
+                      <td className="px-6 py-5">
+                        {coupon.type ===
+                        "new_user" ? (
+                          <span className="inline-flex rounded-full bg-pink-100 px-3 py-1 text-xs font-semibold text-pink-700">
+                            New User
+                          </span>
+                        ) : (
+                          <span className="inline-flex rounded-full bg-zinc-100 px-3 py-1 text-xs font-semibold text-zinc-700">
+                            Common
+                          </span>
+                        )}
+                      </td>
+
+                      <td className="px-6 py-5">
+                        <p className="font-bold text-zinc-900">
+                          {coupon.discountType ===
+                          "percentage"
+                            ? `${coupon.discountValue}% OFF`
+                            : `₹${coupon.discountValue} OFF`}
+                        </p>
+
+                        {coupon.discountType ===
+                          "percentage" &&
+                        coupon.maxDiscount !==
+                          undefined &&
+                        coupon.maxDiscount !==
+                          null ? (
+                          <p className="mt-1 text-xs text-zinc-400">
+                            Max ₹
+                            {
+                              coupon.maxDiscount
+                            }
+                          </p>
+                        ) : null}
+                      </td>
+
+                      <td className="px-6 py-5 text-sm text-zinc-700">
+                        ₹
+                        {
+                          coupon.minOrderValue
+                        }
+                      </td>
+
+                      <td className="max-w-[300px] px-6 py-5">
+                        <p className="text-sm text-zinc-700">
+                          {targetingText(
+                            coupon
+                          )}
+                        </p>
+                      </td>
+
+                      <td className="px-6 py-5">
+                        <p className="text-sm text-zinc-700">
+                          {new Date(
+                            coupon.startAt
+                          ).toLocaleString(
+                            "en-IN",
+                            {
+                              dateStyle:
+                                "medium",
+                              timeStyle:
+                                "short",
+                            }
+                          )}
+                        </p>
+
+                        <p className="mt-1 text-xs text-zinc-400">
+                          to{" "}
+                          {new Date(
+                            coupon.endAt
+                          ).toLocaleString(
+                            "en-IN",
+                            {
+                              dateStyle:
+                                "medium",
+                              timeStyle:
+                                "short",
+                            }
+                          )}
+                        </p>
+                      </td>
+
+                      <td className="px-6 py-5 text-sm text-zinc-700">
+                        {coupon.usedCount}
+                        {" / "}
+                        {coupon.totalUsageLimit ??
+                          "∞"}
+
+                        <p className="mt-1 text-xs text-zinc-400">
+                          Per customer:{" "}
+                          {
+                            coupon.perCustomerLimit
+                          }
+                        </p>
+                      </td>
+
+                      <td className="px-6 py-5">
+                        {coupon.active ? (
+                          <span className="inline-flex rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-700">
+                            Active
+                          </span>
+                        ) : (
+                          <span className="inline-flex rounded-full bg-zinc-100 px-3 py-1 text-xs font-semibold text-zinc-600">
+                            Inactive
+                          </span>
+                        )}
+                      </td>
+
+                      <td className="px-6 py-5">
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openEdit(
+                                coupon
+                              )
+                            }
+                            className="rounded-xl border border-zinc-300 px-4 py-2 text-sm font-semibold text-zinc-700 hover:bg-zinc-50"
+                          >
+                            Edit
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={
+                              savingStatus ===
+                              coupon.id
+                            }
+                            onClick={() => {
+                              void handleToggle(
+                                coupon
+                              );
+                            }}
+                            className={[
+                              "rounded-xl px-4 py-2 text-sm font-semibold",
+                              coupon.active
+                                ? "border border-red-200 text-red-600 hover:bg-red-50"
+                                : "bg-emerald-600 text-white hover:bg-emerald-700",
+                              savingStatus ===
+                              coupon.id
+                                ? "opacity-50"
+                                : "",
+                            ].join(
+                              " "
+                            )}
+                          >
+                            {savingStatus ===
+                            coupon.id
+                              ? "Saving..."
+                              : coupon.active
+                                ? "Deactivate"
+                                : "Activate"}
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={
+                              deletingId ===
+                              coupon.id
+                            }
+                            onClick={() => {
+                              void handleDelete(
+                                coupon
+                              );
+                            }}
+                            className="rounded-xl border border-red-200 px-4 py-2 text-sm font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50"
+                          >
+                            {deletingId ===
+                            coupon.id
+                              ? "Deleting..."
+                              : "Delete"}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
-      {showForm ? <CustomerCouponForm coupon={editing} onSaved={handleSaved} onCancel={() => { setShowForm(false); setEditing(null); }} /> : null}
+      {showForm ? (
+        <CustomerCouponForm
+          coupon={
+            editingCoupon
+          }
+          menu={menu}
+          menuLoading={
+            menuLoading
+          }
+          outletId={
+            outletId
+          }
+          onSaved={
+            handleSaved
+          }
+          onCancel={() => {
+            setShowForm(false);
+            setEditingCoupon(
+              null
+            );
+          }}
+        />
+      ) : null}
     </div>
   );
 }

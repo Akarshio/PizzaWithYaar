@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import {
   useEffect,
@@ -349,7 +349,7 @@ export default function OffersTable() {
   if (outletLoading || loading) {
 
     return (
-      <div className="rounded-2xl border border-zinc-400 bg-white p-8 text-center text-zinc-600">
+      <div className="rounded-2xl border border-zinc-200 bg-white p-8 text-center text-zinc-500">
         Loading offers...
       </div>
     );
@@ -362,13 +362,13 @@ export default function OffersTable() {
   ) {
 
     return (
-      <div className="rounded-2xl border border-red-300 bg-red-100 p-6">
+      <div className="rounded-2xl border border-red-200 bg-red-50 p-6">
 
-        <p className="font-semibold text-red-900">
+        <p className="font-semibold text-red-700">
           Failed to load offers
         </p>
 
-        <p className="mt-1 text-sm text-red-900">
+        <p className="mt-1 text-sm text-red-600">
           {error}
         </p>
 
@@ -392,7 +392,7 @@ export default function OffersTable() {
 
       {/* SEARCH */}
 
-      <div className="rounded-2xl border border-zinc-400 bg-white p-5 shadow-sm">
+      <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
 
         <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
 
@@ -400,7 +400,7 @@ export default function OffersTable() {
 
             <label
               htmlFor="offer-search"
-              className="mb-2 block text-sm font-medium text-zinc-800"
+              className="mb-2 block text-sm font-medium text-zinc-700"
             >
               Search offer
             </label>
@@ -417,7 +417,7 @@ export default function OffersTable() {
                 )
               }
               placeholder="Search by offer name..."
-              className="w-full rounded-xl border border-zinc-400 px-4 py-3 text-sm outline-none focus:border-pink-600"
+              className="w-full rounded-xl border border-zinc-300 px-4 py-3 text-sm outline-none focus:border-pink-500"
             />
 
           </div>
@@ -430,7 +430,7 @@ export default function OffersTable() {
               onClick={() => {
                 void loadOffers();
               }}
-              className="rounded-xl border border-zinc-400 bg-white px-4 py-3 text-sm font-semibold text-zinc-800 hover:bg-zinc-200"
+              className="rounded-xl border border-zinc-300 bg-white px-4 py-3 text-sm font-semibold text-zinc-700 hover:bg-zinc-50"
             >
               Refresh
             </button>
@@ -441,7 +441,7 @@ export default function OffersTable() {
               onClick={
                 openAdd
               }
-              className="rounded-xl bg-pink-700 px-5 py-3 text-sm font-semibold text-white hover:bg-pink-800"
+              className="rounded-xl bg-pink-600 px-5 py-3 text-sm font-semibold text-white hover:bg-pink-700"
             >
               + Add Offer
             </button>
@@ -455,15 +455,15 @@ export default function OffersTable() {
 
       {/* TABLE */}
 
-      <div className="overflow-hidden rounded-2xl border border-zinc-400 bg-white shadow-sm">
+      <div className="overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm">
 
-        <div className="border-b border-zinc-400 px-6 py-5">
+        <div className="border-b border-zinc-200 px-6 py-5">
 
-          <h2 className="text-lg font-bold text-zinc-950">
+          <h2 className="text-lg font-bold text-zinc-900">
             Offers
           </h2>
 
-          <p className="mt-1 text-sm text-zinc-600">
+          <p className="mt-1 text-sm text-zinc-500">
             {filteredOffers.length} offers
           </p>
 
@@ -475,11 +475,11 @@ export default function OffersTable() {
 
           <div className="p-10 text-center">
 
-            <p className="font-semibold text-zinc-900">
+            <p className="font-semibold text-zinc-800">
               No offers found.
             </p>
 
-            <p className="mt-1 text-sm text-zinc-600">
+            <p className="mt-1 text-sm text-zinc-500">
               Create your first offer.
             </p>
 
@@ -491,31 +491,31 @@ export default function OffersTable() {
 
             <table className="w-full min-w-[1100px] text-left">
 
-              <thead className="bg-zinc-200">
+              <thead className="bg-zinc-50">
 
                 <tr>
 
-                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-600">
+                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
                     Offer
                   </th>
 
-                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-600">
+                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
                     Discount
                   </th>
 
-                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-600">
+                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
                     Minimum
                   </th>
 
-                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-600">
+                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
                     Validity
                   </th>
 
-                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-600">
+                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
                     Status
                   </th>
 
-                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-600">
+                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
                     Actions
                   </th>
 
@@ -533,12 +533,12 @@ export default function OffersTable() {
                       key={
                         offer._id
                       }
-                      className="hover:bg-zinc-200"
+                      className="hover:bg-zinc-50"
                     >
 
                       <td className="px-6 py-5">
 
-                        <p className="font-semibold text-zinc-950">
+                        <p className="font-semibold text-zinc-900">
                           {
                             offer.name
                           }
@@ -549,7 +549,7 @@ export default function OffersTable() {
                           offer.maxDiscount !==
                             undefined && (
 
-                            <p className="mt-1 text-xs text-zinc-600">
+                            <p className="mt-1 text-xs text-zinc-500">
                               Max ₹
                               {
                                 offer.maxDiscount
@@ -563,7 +563,7 @@ export default function OffersTable() {
 
                       <td className="px-6 py-5">
 
-                        <p className="font-bold text-zinc-950">
+                        <p className="font-bold text-zinc-900">
                           {
                             discountText(
                               offer
@@ -574,7 +574,7 @@ export default function OffersTable() {
                       </td>
 
 
-                      <td className="px-6 py-5 text-sm text-zinc-800">
+                      <td className="px-6 py-5 text-sm text-zinc-700">
 
                         ₹
                         {
@@ -586,7 +586,7 @@ export default function OffersTable() {
 
                       <td className="px-6 py-5">
 
-                        <p className="text-sm text-zinc-800">
+                        <p className="text-sm text-zinc-700">
                           {
                             formatDate(
                               offer.startAt
@@ -594,7 +594,7 @@ export default function OffersTable() {
                           }
                         </p>
 
-                        <p className="mt-1 text-xs text-zinc-500">
+                        <p className="mt-1 text-xs text-zinc-400">
                           to{" "}
                           {
                             formatDate(
@@ -616,7 +616,7 @@ export default function OffersTable() {
 
                         ) : (
 
-                          <span className="inline-flex rounded-full bg-zinc-200 px-3 py-1 text-xs font-semibold text-zinc-700">
+                          <span className="inline-flex rounded-full bg-zinc-100 px-3 py-1 text-xs font-semibold text-zinc-600">
                             Inactive
                           </span>
 
@@ -636,7 +636,7 @@ export default function OffersTable() {
                                 offer
                               );
                             }}
-                            className="rounded-xl border border-zinc-400 px-4 py-2 text-sm font-semibold text-zinc-800 hover:bg-zinc-200"
+                            className="rounded-xl border border-zinc-300 px-4 py-2 text-sm font-semibold text-zinc-700 hover:bg-zinc-50"
                           >
                             Edit
                           </button>
@@ -656,7 +656,7 @@ export default function OffersTable() {
                             className={[
                               "rounded-xl px-4 py-2 text-sm font-semibold",
                               offer.active
-                                ? "border border-red-300 text-red-900 hover:bg-red-100"
+                                ? "border border-red-200 text-red-600 hover:bg-red-50"
                                 : "bg-emerald-600 text-white hover:bg-emerald-700",
                               savingStatus ===
                               offer._id
@@ -684,7 +684,7 @@ export default function OffersTable() {
                                 offer
                               );
                             }}
-                            className="rounded-xl border border-red-300 px-4 py-2 text-sm font-semibold text-red-900 hover:bg-red-100 disabled:opacity-50"
+                            className="rounded-xl border border-red-200 px-4 py-2 text-sm font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50"
                           >
                             {deletingId ===
                             offer._id
@@ -719,6 +719,10 @@ export default function OffersTable() {
         <OfferForm
           offer={
             editingOffer
+          }
+          outletId={
+            outletId ??
+            editingOffer?.outletId
           }
           onSaved={
             handleSaved

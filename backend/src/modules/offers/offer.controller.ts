@@ -325,6 +325,9 @@ export const createOfferController =
         maxDiscount,
         startAt,
         endAt,
+        selectedProducts,
+        selectedCategories,
+        excludedItems,
       } = req.body ?? {};
 
       if (
@@ -391,6 +394,31 @@ export const createOfferController =
 
           endAt:
             new Date(endAt),
+
+          selectedProducts:
+            Array.isArray(selectedProducts)
+              ? selectedProducts
+              : undefined,
+
+          selectedCategories:
+            Array.isArray(selectedCategories)
+              ? selectedCategories
+              : undefined,
+
+          excludedItems:
+            excludedItems &&
+            typeof excludedItems === "object"
+              ? {
+                  products:
+                    Array.isArray(excludedItems.products)
+                      ? excludedItems.products
+                      : undefined,
+                  categories:
+                    Array.isArray(excludedItems.categories)
+                      ? excludedItems.categories
+                      : undefined,
+                }
+              : undefined,
         });
 
       res.status(201).json({
