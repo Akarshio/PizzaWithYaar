@@ -186,6 +186,14 @@ export const getHomeCoupons = async (
       { outletId: null },
       { outletId: outletObjectId },
     ],
+    $and: [
+      {
+        $or: [
+          { showInCouponList: true },
+          { showInCouponList: { $exists: false } },
+        ],
+      },
+    ],
   }).sort({ createdAt: -1 });
 
   const results = [];
