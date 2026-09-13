@@ -108,6 +108,8 @@ export interface IOrder
 
   customerId?: mongoose.Types.ObjectId;
 
+  customerPhone?: string;
+
   source?: OrderSource;
 
   fulfillmentType?:
@@ -461,6 +463,12 @@ const orderSchema =
         ref: "Customer",
         default: undefined,
         index: true,
+      },
+
+      customerPhone: {
+        type: String,
+        trim: true,
+        default: undefined,
       },
 
       // --------------------------------------------------------
