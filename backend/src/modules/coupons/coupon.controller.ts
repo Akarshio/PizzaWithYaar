@@ -1,11 +1,33 @@
 import type { Response } from "express";
 
 import type { AuthenticatedCustomerRequest } from "../customers/customerAuth.middleware.js";
+import type { CouponTargetItem } from "./coupon.service.js";
 import {
   getAvailableCoupons,
   getHomeCoupons,
   validateCoupon,
 } from "./coupon.service.js";
+
+
+const parseTargetItems = (value: unknown): CouponTargetItem[] | undefined => {
+  if (value === undefined || value === null || value === "") return undefined;
+  let raw: unknown = value;
+  if (typeof value === "string") {
+    try { raw = JSON.parse(value); } catch { throw new Error("Invalid coupon items"); }
+  }
+  if (!Array.isArray(raw)) throw new Error("Invalid coupon items");
+  return raw.map((item) => {
+    if (!item || typeof item !== "object") throw new Error("Invalid coupon item");
+    const value = item as Record<string, unknown>;
+    const itemId = String(value.itemId ?? "").trim();
+    const category = String(value.category ?? "").trim();
+    const itemTotal = Number(value.itemTotal);
+    if (!itemId || !category || !Number.isFinite(itemTotal) || itemTotal < 0) {
+      throw new Error("Invalid coupon item");
+    }
+    return { itemId, category, itemTotal };
+  });
+};
 
 export const getAvailableCouponsController = async (
   req: AuthenticatedCustomerRequest,
@@ -15,6 +37,7 @@ export const getAvailableCouponsController = async (
     const customerId = req.customer?.id;
     const outletId = typeof req.query.outletId === "string" ? req.query.outletId : "";
     const subtotal = Number(req.query.subtotal);
+    const items = parseTargetItems(req.query.items);
 
     if (!customerId) {
       res.status(401).json({ success: false, message: "Customer authentication required" });
@@ -26,7 +49,7 @@ export const getAvailableCouponsController = async (
       return;
     }
 
-    const coupons = await getAvailableCoupons(customerId, outletId, subtotal);
+    const coupons = await getAvailableCoupons(customerId, outletId, subtotal, items);
 
     res.status(200).json({
       success: true,
@@ -92,7 +115,7 @@ export const validateCouponController = async (
 ): Promise<void> => {
   try {
     const customerId = req.customer?.id;
-    const { outletId, subtotal, code } = req.body ?? {};
+    const { outletId, subtotal, code, items: rawItems } = req.body ?? {};
 
     if (!customerId) {
       res.status(401).json({ success: false, message: "Customer authentication required" });
@@ -115,11 +138,14 @@ export const validateCouponController = async (
       return;
     }
 
+    const items = parseTargetItems(rawItems);
+
     const result = await validateCoupon(
       customerId,
       outletId,
       parsedSubtotal,
       code,
+      items,
     );
 
     res.status(200).json({

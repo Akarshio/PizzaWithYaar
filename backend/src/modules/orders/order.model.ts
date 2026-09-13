@@ -111,7 +111,7 @@ export interface IOrder
   source?: OrderSource;
 
   fulfillmentType?:
-    "dine_in" | "delivery";
+    "dine_in" | "delivery" | "takeaway";
 
   deliveryAddress?:
     IOrderDeliveryAddress;
@@ -483,6 +483,7 @@ const orderSchema =
         enum: [
           "dine_in",
           "delivery",
+          "takeaway",
         ],
         default: undefined,
         index: true,

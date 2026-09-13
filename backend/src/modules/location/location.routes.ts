@@ -9,6 +9,8 @@ import {
   resolveCurrentLocationController,
   reverseGeocodeController,
   serviceabilityController,
+  takeawayAvailabilityController,
+  takeawayOutletsController,
 } from "./location.controller.js";
 
 const router = Router();
@@ -49,6 +51,16 @@ router.get(
   "/serviceability",
   publicLocationRateLimiter,
   serviceabilityController,
+);
+router.get(
+  "/takeaway",
+  publicLocationRateLimiter,
+  takeawayAvailabilityController,
+);
+router.get(
+  "/takeaway-outlets",
+  publicLocationRateLimiter,
+  takeawayOutletsController,
 );
 
 // Account-bound address confirmation remains authenticated.

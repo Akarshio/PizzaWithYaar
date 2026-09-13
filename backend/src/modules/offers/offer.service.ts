@@ -29,6 +29,21 @@ export interface CreateOfferInput {
   startAt: Date;
 
   endAt: Date;
+
+  selectedProducts?: (mongoose.Types.ObjectId | string)[];
+
+  selectedCategories?: string[];
+
+  excludedItems?: {
+    products?: (mongoose.Types.ObjectId | string)[];
+    categories?: string[];
+  };
+}
+
+export interface OfferCartItem {
+  itemId: mongoose.Types.ObjectId | string;
+  category?: string | null;
+  itemTotal: number;
 }
 
 
@@ -493,6 +508,101 @@ export const deleteOffer =
 
 
 // ============================================================
+// OFFER TARGETING HELPERS
+//
+// Priority: EXCLUSION > SELECTION
+//
+// Legacy compatibility:
+// If no cart items are supplied, the full subtotal remains the
+// discount basis exactly as before.
+// ============================================================
+
+const normalizeCategory = (
+  category?: string | null
+): string =>
+  typeof category === "string"
+    ? category.trim().toLowerCase()
+    : "";
+
+const getOfferEligibleBasis = (
+  offer: InstanceType<typeof Offer>,
+  subtotal: number,
+  items?: OfferCartItem[]
+): number => {
+  if (!items || items.length === 0) {
+    return Math.max(0, subtotal);
+  }
+
+  const selectedProducts =
+    new Set(
+      (offer.selectedProducts ?? []).map(
+        (id) => String(id)
+      )
+    );
+
+  const selectedCategories =
+    new Set(
+      (offer.selectedCategories ?? [])
+        .map(normalizeCategory)
+        .filter(Boolean)
+    );
+
+  const excludedProducts =
+    new Set(
+      (offer.excludedItems?.products ?? []).map(
+        (id) => String(id)
+      )
+    );
+
+  const excludedCategories =
+    new Set(
+      (offer.excludedItems?.categories ?? [])
+        .map(normalizeCategory)
+        .filter(Boolean)
+    );
+
+  const hasSelection =
+    selectedProducts.size > 0 ||
+    selectedCategories.size > 0;
+
+  return items.reduce(
+    (basis, item) => {
+      const itemId = String(item.itemId);
+      const category = normalizeCategory(
+        item.category
+      );
+
+      // EXCLUSION ALWAYS WINS.
+      if (
+        excludedProducts.has(itemId) ||
+        (category &&
+          excludedCategories.has(category))
+      ) {
+        return basis;
+      }
+
+      // Empty selection arrays mean ALL items are eligible.
+      if (!hasSelection) {
+        return basis + Math.max(0, item.itemTotal);
+      }
+
+      // With selection configured, product OR category match
+      // makes this item eligible.
+      const selected =
+        selectedProducts.has(itemId) ||
+        (category &&
+          selectedCategories.has(category));
+
+      return selected
+        ? basis + Math.max(0, item.itemTotal)
+        : basis;
+    },
+    0
+  );
+};
+
+
+// ============================================================
 // FIND APPLICABLE OFFER
 //
 // ORDER SERVICE USES THIS.
@@ -504,7 +614,8 @@ export const findApplicableOffer =
     outletId:
       mongoose.Types.ObjectId |
       string,
-    subtotal: number
+    subtotal: number,
+    items?: OfferCartItem[]
   ) => {
 
     const offers =
@@ -530,6 +641,20 @@ export const findApplicableOffer =
       applicableOffers.map(
         (offer) => {
 
+          const eligibleBasis =
+            getOfferEligibleBasis(
+              offer,
+              subtotal,
+              items
+            );
+
+          if (eligibleBasis <= 0) {
+            return {
+              offer,
+              discount: 0,
+            };
+          }
+
           let discount = 0;
 
           if (
@@ -546,7 +671,7 @@ export const findApplicableOffer =
           ) {
             discount =
               (
-                subtotal *
+                eligibleBasis *
                 offer.discountValue
               ) / 100;
 
@@ -565,7 +690,7 @@ export const findApplicableOffer =
           discount =
             Math.min(
               discount,
-              subtotal
+              eligibleBasis
             );
 
           return {

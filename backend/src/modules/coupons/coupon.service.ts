@@ -20,6 +20,66 @@ const toObjectId = (value: string): mongoose.Types.ObjectId => {
   return new mongoose.Types.ObjectId(value);
 };
 
+
+export type CouponTargetItem = {
+  itemId: mongoose.Types.ObjectId | string;
+  category: string;
+  itemTotal: number;
+};
+
+const normalizeCategory = (value: string): string =>
+  value.trim().toLowerCase();
+
+const getCouponEligibleSubtotal = (
+  coupon: InstanceType<typeof CustomerCoupon>,
+  items: CouponTargetItem[] | undefined,
+  subtotal: number,
+): number => {
+  if (!items || items.length === 0) {
+    return subtotal;
+  }
+
+  const selectedProducts = new Set(
+    (coupon.selectedProducts ?? []).map((id) => id.toString()),
+  );
+  const selectedCategories = new Set(
+    (coupon.selectedCategories ?? []).map(normalizeCategory),
+  );
+  const excludedProducts = new Set(
+    (coupon.excludedItems?.products ?? []).map((id) => id.toString()),
+  );
+  const excludedCategories = new Set(
+    (coupon.excludedItems?.categories ?? []).map(normalizeCategory),
+  );
+
+  const hasSelection =
+    selectedProducts.size > 0 || selectedCategories.size > 0;
+
+  return items.reduce((sum, item) => {
+    if (!Number.isFinite(item.itemTotal) || item.itemTotal <= 0) {
+      return sum;
+    }
+
+    const itemId = item.itemId.toString();
+    const category = normalizeCategory(item.category);
+
+    // EXCLUSION always wins over selection.
+    if (
+      excludedProducts.has(itemId) ||
+      excludedCategories.has(category)
+    ) {
+      return sum;
+    }
+
+    const selected =
+      !hasSelection ||
+      selectedProducts.has(itemId) ||
+      selectedCategories.has(category);
+
+    return selected ? sum + item.itemTotal : sum;
+  }, 0);
+};
+
 const calculateDiscount = (
   coupon: InstanceType<typeof CustomerCoupon>,
   basis: number,
@@ -180,6 +240,7 @@ export const getAvailableCoupons = async (
   customerId: string,
   outletId: string,
   subtotal: number,
+  items?: CouponTargetItem[],
 ) => {
   const customerObjectId = toObjectId(customerId);
   const outletObjectId = toObjectId(outletId);
@@ -207,7 +268,7 @@ export const getAvailableCoupons = async (
         subtotal,
       );
 
-      const basis = subtotal;
+      const basis = getCouponEligibleSubtotal(coupon, items, subtotal);
 
       results.push({
         id: coupon._id,
@@ -233,6 +294,7 @@ export const validateCoupon = async (
   outletId: string,
   subtotal: number,
   code: string,
+  items?: CouponTargetItem[],
 ): Promise<CouponPricingContext> => {
   if (!Number.isFinite(subtotal) || subtotal < 0) {
     throw new Error("Invalid subtotal");
@@ -261,7 +323,7 @@ export const validateCoupon = async (
     subtotal,
   );
 
-  const couponBasis = subtotal;
+  const couponBasis = getCouponEligibleSubtotal(coupon, items, subtotal);
   const couponDiscount = calculateDiscount(
     coupon,
     couponBasis,
@@ -404,6 +466,9 @@ export const createCoupon = async (data: {
   name: string;
   type: "new_user" | "normal";
   outletId?: string | null;
+  selectedProducts?: string[];
+  selectedCategories?: string[];
+  excludedItems?: { products?: string[]; categories?: string[] };
   discountType: "flat" | "percentage";
   discountValue: number;
   minOrderValue: number;

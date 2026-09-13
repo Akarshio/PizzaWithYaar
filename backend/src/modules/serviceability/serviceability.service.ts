@@ -516,6 +516,218 @@ export const checkCustomerServiceability =
     };
   };
 
+export interface TakeawayAvailabilityResult {
+  available: boolean;
+  availabilityReason:
+    | "AVAILABLE"
+    | "NO_SCHEDULE_TODAY"
+    | "OUTSIDE_SCHEDULE"
+    | "NO_OUTLETS";
+  distanceKm: number | null;
+  deliveryCharge: null;
+  deliveryRangeKm: null;
+  deliveryWindow: {
+    startTime: string;
+    endTime: string;
+  } | null;
+  outlet: {
+    id: string;
+    code: string;
+    name: string;
+    address: string;
+    latitude: number;
+    longitude: number;
+  } | null;
+}
+
+/**
+ * Take Away uses the customer's current coordinates to resolve the nearest
+ * active outlet, then uses the same existing outlet day/time schedule as the
+ * delivery flow. DeliveryEnabled and delivery range are intentionally not
+ * consulted here.
+ */
+export const checkCustomerTakeawayAvailability =
+  async (
+    latitude: number,
+    longitude: number,
+  ): Promise<TakeawayAvailabilityResult> => {
+    validateCoordinates(latitude, longitude);
+
+    const outlets = await Outlet.find({ active: true }).lean();
+
+    if (!outlets.length) {
+      return {
+        available: false,
+        availabilityReason: "NO_OUTLETS",
+        distanceKm: null,
+        deliveryCharge: null,
+        deliveryRangeKm: null,
+        deliveryWindow: null,
+        outlet: null,
+      };
+    }
+
+    let nearestOutlet:
+      | (typeof outlets)[number]
+      | null = null;
+    let nearestDistanceKm = Number.POSITIVE_INFINITY;
+
+    for (const outlet of outlets) {
+      const outletLatitude = outlet.location?.latitude;
+      const outletLongitude = outlet.location?.longitude;
+
+      if (
+        typeof outletLatitude !== "number" ||
+        typeof outletLongitude !== "number"
+      ) {
+        continue;
+      }
+
+      const distanceKm = calculateDistanceKm(
+        { latitude, longitude },
+        { latitude: outletLatitude, longitude: outletLongitude },
+      );
+
+      if (distanceKm < nearestDistanceKm) {
+        nearestDistanceKm = distanceKm;
+        nearestOutlet = outlet;
+      }
+    }
+
+    if (!nearestOutlet) {
+      return {
+        available: false,
+        availabilityReason: "NO_OUTLETS",
+        distanceKm: null,
+        deliveryCharge: null,
+        deliveryRangeKm: null,
+        deliveryWindow: null,
+        outlet: null,
+      };
+    }
+
+    const roundedDistance = Number(nearestDistanceKm.toFixed(2));
+    const { day } = getCurrentIndiaDayAndMinutes();
+    const currentDaySlots = nearestOutlet.deliverySchedule?.[day] ?? [];
+    const activeSlotInfo = getActiveDeliverySlotInfo(nearestOutlet);
+
+    const outlet = {
+      id: nearestOutlet._id.toString(),
+      code: nearestOutlet.code,
+      name: nearestOutlet.name,
+      address: nearestOutlet.location?.address ?? "",
+      latitude: nearestOutlet.location?.latitude ?? 0,
+      longitude: nearestOutlet.location?.longitude ?? 0,
+    };
+
+    if (!currentDaySlots.length) {
+      return {
+        available: false,
+        availabilityReason: "NO_SCHEDULE_TODAY",
+        distanceKm: roundedDistance,
+        deliveryCharge: null,
+        deliveryRangeKm: null,
+        deliveryWindow: null,
+        outlet,
+      };
+    }
+
+    if (!activeSlotInfo) {
+      return {
+        available: false,
+        availabilityReason: "OUTSIDE_SCHEDULE",
+        distanceKm: roundedDistance,
+        deliveryCharge: null,
+        deliveryRangeKm: null,
+        deliveryWindow: null,
+        outlet,
+      };
+    }
+
+    return {
+      available: true,
+      availabilityReason: "AVAILABLE",
+      distanceKm: roundedDistance,
+      deliveryCharge: null,
+      deliveryRangeKm: null,
+      deliveryWindow: activeSlotInfo,
+      outlet,
+    };
+  };
+
+export interface TakeawayOutletOption {
+  id: string;
+  code: string;
+  name: string;
+  address: string;
+  latitude: number;
+  longitude: number;
+  distanceKm: number;
+  available: boolean;
+  availabilityReason:
+    | "AVAILABLE"
+    | "NO_SCHEDULE_TODAY"
+    | "OUTSIDE_SCHEDULE";
+  deliveryWindow: {
+    startTime: string;
+    endTime: string;
+  } | null;
+}
+
+export const getCustomerTakeawayOutlets =
+  async (
+    latitude: number,
+    longitude: number,
+  ): Promise<TakeawayOutletOption[]> => {
+    validateCoordinates(latitude, longitude);
+
+    const outlets = await Outlet.find({ active: true }).lean();
+
+    return outlets
+      .filter((outlet) =>
+        typeof outlet.location?.latitude === "number" &&
+        typeof outlet.location?.longitude === "number",
+      )
+      .map((outlet) => {
+        const distanceKm = Number(
+          calculateDistanceKm(
+            { latitude, longitude },
+            {
+              latitude: outlet.location?.latitude as number,
+              longitude: outlet.location?.longitude as number,
+            },
+          ).toFixed(2),
+        );
+
+        const { day } = getCurrentIndiaDayAndMinutes();
+        const currentDaySlots = outlet.deliverySchedule?.[day] ?? [];
+        const activeSlotInfo = getActiveDeliverySlotInfo(outlet);
+
+        const availabilityReason:
+          TakeawayOutletOption["availabilityReason"] =
+          currentDaySlots.length === 0
+            ? "NO_SCHEDULE_TODAY"
+            : activeSlotInfo
+              ? "AVAILABLE"
+              : "OUTSIDE_SCHEDULE";
+
+        return {
+          id: outlet._id.toString(),
+          code: outlet.code,
+          name: outlet.name,
+          address: outlet.location?.address ?? "",
+          latitude: outlet.location?.latitude as number,
+          longitude: outlet.location?.longitude as number,
+          distanceKm,
+          available: availabilityReason === "AVAILABLE",
+          availabilityReason,
+          deliveryWindow: activeSlotInfo,
+        };
+      })
+      .sort((a, b) => a.distanceKm - b.distanceKm);
+  };
+
+
 export const getDeliveryRadiusKm =
   (): number =>
     DELIVERY_RADIUS_KM;

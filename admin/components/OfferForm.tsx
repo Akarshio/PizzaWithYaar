@@ -1,25 +1,24 @@
-"use client";
+﻿"use client";
 
 import {
   FormEvent,
   useEffect,
-  useMemo,
   useState,
 } from "react";
 
 import {
   createOffer,
+  getAdminMenu,
   updateOffer,
-  type CreateOfferInput,
+  type MenuItem,
   type Offer,
+  type CreateOfferInput,
 } from "@/lib/api";
 
-import {
-  useAdminOutlet,
-} from "./AdminOutletProvider";
-
 interface OfferFormProps {
-  offer: Offer | null;
+  offer?: Offer | null;
+
+  outletId?: string;
 
   onSaved: (
     offer: Offer
@@ -28,22 +27,49 @@ interface OfferFormProps {
   onCancel: () => void;
 }
 
+const toDateTimeLocal = (
+  value?: string
+): string => {
+
+  if (!value) {
+    return "";
+  }
+
+  const date =
+    new Date(value);
+
+  if (
+    Number.isNaN(
+      date.getTime()
+    )
+  ) {
+    return "";
+  }
+
+  const pad = (
+    number: number
+  ) =>
+    String(number)
+      .padStart(2, "0");
+
+  return `${date.getFullYear()}-${pad(
+    date.getMonth() + 1
+  )}-${pad(
+    date.getDate()
+  )}T${pad(
+    date.getHours()
+  )}:${pad(
+    date.getMinutes()
+  )}`;
+};
+
+
 export default function OfferForm({
   offer,
+  outletId,
   onSaved,
   onCancel,
 }: OfferFormProps) {
-  // ==========================================================
-  // CURRENT SELECTED OUTLET
-  // ==========================================================
-
-  const {
-    selectedOutletId,
-  } = useAdminOutlet();
-
-  // ==========================================================
-  // FORM STATE
-  // ==========================================================
 
   const [
     name,
@@ -83,9 +109,34 @@ export default function OfferForm({
   ] = useState("");
 
   const [
-    active,
-    setActive,
-  ] = useState(true);
+    selectedProducts,
+    setSelectedProducts,
+  ] = useState<string[]>([]);
+
+  const [
+    selectedCategories,
+    setSelectedCategories,
+  ] = useState<string[]>([]);
+
+  const [
+    excludedProducts,
+    setExcludedProducts,
+  ] = useState<string[]>([]);
+
+  const [
+    excludedCategories,
+    setExcludedCategories,
+  ] = useState<string[]>([]);
+
+  const [
+    menuItems,
+    setMenuItems,
+  ] = useState<MenuItem[]>([]);
+
+  const [
+    menuLoading,
+    setMenuLoading,
+  ] = useState(false);
 
   const [
     saving,
@@ -99,27 +150,44 @@ export default function OfferForm({
     string | null
   >(null);
 
-  // ==========================================================
-  // LOAD EDIT DATA
-  // ==========================================================
+
+  const isEdit =
+    Boolean(offer);
+
 
   useEffect(() => {
+
     if (!offer) {
+
       setName("");
-      setDiscountType("flat");
+
+      setDiscountType(
+        "flat"
+      );
+
       setDiscountValue("");
+
       setMinOrderValue("");
+
       setMaxDiscount("");
+
       setStartAt("");
+
       setEndAt("");
-      setActive(true);
+
+      setSelectedProducts([]);
+      setSelectedCategories([]);
+      setExcludedProducts([]);
+      setExcludedCategories([]);
+
       setError(null);
 
       return;
     }
 
+
     setName(
-      offer.name ?? ""
+      offer.name
     );
 
     setDiscountType(
@@ -128,21 +196,19 @@ export default function OfferForm({
 
     setDiscountValue(
       String(
-        offer.discountValue ?? ""
+        offer.discountValue
       )
     );
 
     setMinOrderValue(
       String(
-        offer.minOrderValue ?? ""
+        offer.minOrderValue
       )
     );
 
     setMaxDiscount(
       offer.maxDiscount !==
-        undefined &&
-      offer.maxDiscount !==
-        null
+      undefined
         ? String(
             offer.maxDiscount
           )
@@ -161,159 +227,167 @@ export default function OfferForm({
       )
     );
 
-    setActive(
-      offer.active
+    setSelectedProducts(
+      (offer.selectedProducts ?? []).map(
+        (id) => String(id)
+      )
+    );
+
+    setSelectedCategories(
+      offer.selectedCategories ?? []
+    );
+
+    setExcludedProducts(
+      (offer.excludedItems?.products ?? []).map(
+        (id) => String(id)
+      )
+    );
+
+    setExcludedCategories(
+      offer.excludedItems?.categories ?? []
     );
 
     setError(null);
+
   }, [offer]);
 
-  // ==========================================================
-  // HELPERS
-  // ==========================================================
 
-  const isEditing =
-    Boolean(offer);
+  useEffect(() => {
+    const resolvedOutletId =
+      outletId ??
+      offer?.outletId ??
+      "";
 
-  const title =
-    isEditing
-      ? "Edit Offer"
-      : "Create Offer";
+    if (!resolvedOutletId) {
+      setMenuItems([]);
+      return;
+    }
 
-  const submitLabel =
-    saving
-      ? isEditing
-        ? "Updating..."
-        : "Creating..."
-      : isEditing
-        ? "Update Offer"
-        : "Create Offer";
+    let cancelled = false;
 
-  const parsedDiscount =
-    useMemo(
-      () =>
-        Number(
-          discountValue
-        ),
-      [discountValue]
-    );
+    const loadMenu = async () => {
+      try {
+        setMenuLoading(true);
+        const items = await getAdminMenu(
+          resolvedOutletId
+        );
 
-  const parsedMinimum =
-    useMemo(
-      () =>
-        Number(
-          minOrderValue
-        ),
-      [minOrderValue]
-    );
+        if (!cancelled) {
+          setMenuItems(
+            Array.isArray(items) ? items : []
+          );
+        }
+      } catch (error) {
+        console.error(
+          "Offer menu load error:",
+          error
+        );
+        if (!cancelled) {
+          setMenuItems([]);
+        }
+      } finally {
+        if (!cancelled) {
+          setMenuLoading(false);
+        }
+      }
+    };
 
-  // ==========================================================
-  // SUBMIT
-  // ==========================================================
+    void loadMenu();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [outletId, offer?.outletId]);
+
+  const categoryOptions = Array.from(
+    new Set(
+      menuItems
+        .map((item) => item.category?.trim() ?? "")
+        .filter(Boolean)
+    )
+  ).sort();
+
 
   const handleSubmit =
     async (
       event: FormEvent<HTMLFormElement>
-    ): Promise<void> => {
+    ) => {
+
       event.preventDefault();
 
       setError(null);
 
-      // --------------------------------------------------------
-      // OUTLET
-      // --------------------------------------------------------
-
-      if (
-        !selectedOutletId &&
-        !offer?.outletId
-      ) {
-        setError(
-          "Please select an outlet first."
-        );
-
-        return;
-      }
-
-      const outletId =
-        offer?.outletId ??
-        selectedOutletId;
-
-      if (!outletId) {
-        setError(
-          "Outlet is required."
-        );
-
-        return;
-      }
-
-      // --------------------------------------------------------
-      // BASIC VALIDATION
-      // --------------------------------------------------------
 
       const trimmedName =
         name.trim();
+
+      const discount =
+        Number(
+          discountValue
+        );
+
+      const minimum =
+        Number(
+          minOrderValue
+        );
+
 
       if (!trimmedName) {
         setError(
           "Offer name is required."
         );
-
         return;
       }
 
+
       if (
         !Number.isFinite(
-          parsedDiscount
+          discount
         ) ||
-        parsedDiscount <= 0
+        discount <= 0
       ) {
         setError(
           "Discount value must be greater than 0."
         );
-
         return;
       }
 
-      if (
-        !Number.isFinite(
-          parsedMinimum
-        ) ||
-        parsedMinimum < 0
-      ) {
-        setError(
-          "Minimum order value cannot be negative."
-        );
-
-        return;
-      }
 
       if (
         discountType ===
           "percentage" &&
-        parsedDiscount > 100
+        discount > 100
       ) {
         setError(
-          "Percentage discount cannot exceed 100%."
+          "Percentage discount cannot exceed 100."
         );
-
         return;
       }
 
-      if (!startAt) {
+
+      if (
+        !Number.isFinite(
+          minimum
+        ) ||
+        minimum < 0
+      ) {
         setError(
-          "Start date and time are required."
+          "Minimum order value cannot be negative."
         );
-
         return;
       }
 
-      if (!endAt) {
+
+      if (
+        !startAt ||
+        !endAt
+      ) {
         setError(
-          "End date and time are required."
+          "Start and end date are required."
         );
-
         return;
       }
+
 
       const start =
         new Date(startAt);
@@ -321,83 +395,48 @@ export default function OfferForm({
       const end =
         new Date(endAt);
 
+
       if (
         Number.isNaN(
           start.getTime()
-        )
-      ) {
-        setError(
-          "Invalid start date."
-        );
-
-        return;
-      }
-
-      if (
+        ) ||
         Number.isNaN(
           end.getTime()
         )
       ) {
         setError(
-          "Invalid end date."
+          "Invalid start or end date."
         );
-
         return;
       }
 
+
       if (
-        end <= start
+        start >= end
       ) {
         setError(
-          "End date must be after start date."
+          "Start date must be before end date."
         );
-
         return;
       }
 
-      // --------------------------------------------------------
-      // MAX DISCOUNT
-      // --------------------------------------------------------
 
-      let parsedMaxDiscount:
-        | number
-        | undefined;
+      const resolvedOutletId =
+        outletId ??
+        offer?.outletId ??
+        "";
 
-      if (
-        discountType ===
-        "percentage"
-      ) {
-        if (
-          maxDiscount.trim()
-        ) {
-          parsedMaxDiscount =
-            Number(
-              maxDiscount
-            );
-
-          if (
-            !Number.isFinite(
-              parsedMaxDiscount
-            ) ||
-            parsedMaxDiscount <
-              0
-          ) {
-            setError(
-              "Maximum discount must be a valid positive number."
-            );
-
-            return;
-          }
-        }
+      if (!resolvedOutletId) {
+        setError(
+          "Outlet is required."
+        );
+        return;
       }
-
-      // --------------------------------------------------------
-      // PAYLOAD
-      // --------------------------------------------------------
 
       const data:
         CreateOfferInput = {
-        outletId,
+        outletId:
+          resolvedOutletId,
 
         name:
           trimmedName,
@@ -405,18 +444,19 @@ export default function OfferForm({
         discountType,
 
         discountValue:
-          parsedDiscount,
+          discount,
 
         minOrderValue:
-          parsedMinimum,
+          minimum,
 
         ...(discountType ===
           "percentage" &&
-        parsedMaxDiscount !==
-          undefined
+        maxDiscount.trim()
           ? {
               maxDiscount:
-                parsedMaxDiscount,
+                Number(
+                  maxDiscount
+                ),
             }
           : {}),
 
@@ -425,37 +465,55 @@ export default function OfferForm({
 
         endAt:
           end.toISOString(),
+
+        selectedProducts,
+        selectedCategories,
+        excludedItems: {
+          products: excludedProducts,
+          categories: excludedCategories,
+        },
       };
 
+
+      if (
+        data.maxDiscount !==
+          undefined &&
+        (
+          !Number.isFinite(
+            data.maxDiscount
+          ) ||
+          data.maxDiscount < 0
+        )
+      ) {
+        setError(
+          "Maximum discount cannot be negative."
+        );
+        return;
+      }
+
+
       try {
+
         setSaving(true);
 
-        // ======================================================
-        // UPDATE
-        // ======================================================
 
-        if (offer) {
-          const updated =
-                        await updateOffer(
-                       offer._id,
-                       data
-                       );
-          onSaved(updated);
+        const saved =
+          offer
+            ? await updateOffer(
+                offer._id,
+                data
+              )
+            : await createOffer(
+                data
+              );
 
-          return;
-        }
 
-        // ======================================================
-        // CREATE
-        // ======================================================
+        onSaved(
+          saved
+        );
 
-        const created =
-          await createOffer(
-            data
-          );
-
-        onSaved(created);
       } catch (error) {
+
         console.error(
           "Offer save error:",
           error
@@ -464,22 +522,18 @@ export default function OfferForm({
         setError(
           error instanceof Error
             ? error.message
-            : isEditing
-              ? "Failed to update offer"
-              : "Failed to create offer"
+            : "Failed to save offer"
         );
+
       } finally {
+
         setSaving(false);
       }
     };
 
-  // ==========================================================
-  // UI
-  // ==========================================================
 
   return (
     <div className="fixed inset-0 z-50">
-      {/* BACKDROP */}
 
       <button
         type="button"
@@ -488,33 +542,36 @@ export default function OfferForm({
         className="absolute inset-0 bg-black/40"
       />
 
-      {/* PANEL */}
 
       <div className="absolute right-0 top-0 h-full w-full max-w-xl overflow-y-auto bg-white shadow-2xl">
-        {/* HEADER */}
 
-        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-zinc-400 bg-white px-6 py-5">
+        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-zinc-200 bg-white px-6 py-5">
+
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-pink-700">
+
+            <p className="text-xs font-semibold uppercase tracking-wide text-pink-600">
               Offer Management
             </p>
 
-            <h2 className="mt-1 text-xl font-bold text-zinc-950">
-              {title}
+            <h2 className="mt-1 text-xl font-bold text-zinc-900">
+              {isEdit
+                ? "Edit Offer"
+                : "Add Offer"}
             </h2>
+
           </div>
+
 
           <button
             type="button"
             onClick={onCancel}
-            disabled={saving}
-            className="rounded-xl border border-zinc-400 px-3 py-2 text-sm font-semibold text-zinc-800 hover:bg-zinc-200 disabled:opacity-50"
+            className="rounded-xl border border-zinc-300 px-3 py-2 text-sm font-semibold text-zinc-700 hover:bg-zinc-50"
           >
             Close
           </button>
+
         </div>
 
-        {/* FORM */}
 
         <form
           onSubmit={
@@ -522,62 +579,41 @@ export default function OfferForm({
           }
           className="space-y-6 p-6"
         >
-          {/* OUTLET */}
-
-          <div className="rounded-2xl border border-blue-200 bg-blue-50 p-4">
-            <p className="text-sm font-semibold text-blue-900">
-              Outlet
-            </p>
-
-            <p className="mt-1 text-sm text-blue-700">
-              {offer?.outletId
-                ? "This offer belongs to its existing outlet."
-                : selectedOutletId
-                  ? "This offer will be created for the currently selected outlet."
-                  : "Select an outlet before creating an offer."}
-            </p>
-
-            {!offer &&
-              !selectedOutletId && (
-                <p className="mt-2 text-xs font-medium text-red-900">
-                  No outlet selected.
-                </p>
-              )}
-          </div>
 
           {/* NAME */}
 
           <div>
+
             <label
               htmlFor="offer-name"
-              className="mb-2 block text-sm font-medium text-zinc-800"
+              className="mb-2 block text-sm font-medium text-zinc-700"
             >
               Offer Name
             </label>
 
             <input
               id="offer-name"
-              type="text"
               value={name}
-              onChange={(
-                event
-              ) =>
+              onChange={(event) =>
                 setName(
-                  event.target.value
+                  event.target
+                    .value
                 )
               }
-              placeholder="MAIN Test Offer"
-              disabled={saving}
-              className="w-full rounded-xl border border-zinc-400 px-4 py-3 text-sm outline-none focus:border-pink-600 focus:ring-2 focus:ring-pink-200 disabled:bg-zinc-200"
+              placeholder="₹80 OFF"
+              className="w-full rounded-xl border border-zinc-300 px-4 py-3 text-sm outline-none focus:border-pink-500"
             />
+
           </div>
+
 
           {/* DISCOUNT TYPE */}
 
           <div>
+
             <label
               htmlFor="discount-type"
-              className="mb-2 block text-sm font-medium text-zinc-800"
+              className="mb-2 block text-sm font-medium text-zinc-700"
             >
               Discount Type
             </label>
@@ -587,9 +623,7 @@ export default function OfferForm({
               value={
                 discountType
               }
-              onChange={(
-                event
-              ) =>
+              onChange={(event) =>
                 setDiscountType(
                   event.target
                     .value as
@@ -597,9 +631,9 @@ export default function OfferForm({
                     | "percentage"
                 )
               }
-              disabled={saving}
-              className="w-full rounded-xl border border-zinc-400 px-4 py-3 text-sm outline-none focus:border-pink-600 focus:ring-2 focus:ring-pink-200 disabled:bg-zinc-200"
+              className="w-full rounded-xl border border-zinc-300 bg-white px-4 py-3 text-sm outline-none focus:border-pink-500"
             >
+
               <option value="flat">
                 Flat
               </option>
@@ -607,144 +641,265 @@ export default function OfferForm({
               <option value="percentage">
                 Percentage
               </option>
+
             </select>
+
           </div>
+
 
           {/* DISCOUNT VALUE */}
 
           <div>
+
             <label
               htmlFor="discount-value"
-              className="mb-2 block text-sm font-medium text-zinc-800"
+              className="mb-2 block text-sm font-medium text-zinc-700"
             >
               Discount Value
             </label>
 
-            <div className="relative">
-              <input
-                id="discount-value"
-                type="number"
-                min="0"
-                step="0.01"
-                value={
-                  discountValue
-                }
-                onChange={(
-                  event
-                ) =>
-                  setDiscountValue(
-                    event.target
-                      .value
-                  )
-                }
-                placeholder={
-                  discountType ===
-                  "percentage"
-                    ? "10"
-                    : "50"
-                }
-                disabled={saving}
-                className="w-full rounded-xl border border-zinc-400 px-4 py-3 text-sm outline-none focus:border-pink-600 focus:ring-2 focus:ring-pink-200 disabled:bg-zinc-200"
-              />
-
-              <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-sm text-zinc-500">
-                {discountType ===
+            <input
+              id="discount-value"
+              type="number"
+              min="0"
+              step="0.01"
+              value={
+                discountValue
+              }
+              onChange={(event) =>
+                setDiscountValue(
+                  event.target
+                    .value
+                )
+              }
+              placeholder={
+                discountType ===
                 "percentage"
-                  ? "%"
-                  : "₹"}
-              </span>
-            </div>
+                  ? "10"
+                  : "80"
+              }
+              className="w-full rounded-xl border border-zinc-300 px-4 py-3 text-sm outline-none focus:border-pink-500"
+            />
+
+            <p className="mt-1 text-xs text-zinc-400">
+              {discountType ===
+              "percentage"
+                ? "Example: 10 means 10% off."
+                : "Example: 80 means ₹80 off."}
+            </p>
+
           </div>
 
-          {/* MINIMUM ORDER */}
+
+          {/* MIN ORDER */}
 
           <div>
+
             <label
-              htmlFor="minimum-order"
-              className="mb-2 block text-sm font-medium text-zinc-800"
+              htmlFor="min-order"
+              className="mb-2 block text-sm font-medium text-zinc-700"
             >
               Minimum Order Value
             </label>
 
-            <div className="relative">
-              <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-sm text-zinc-500">
-                ₹
-              </span>
+            <input
+              id="min-order"
+              type="number"
+              min="0"
+              step="0.01"
+              value={
+                minOrderValue
+              }
+              onChange={(event) =>
+                setMinOrderValue(
+                  event.target
+                    .value
+                )
+              }
+              placeholder="200"
+              className="w-full rounded-xl border border-zinc-300 px-4 py-3 text-sm outline-none focus:border-pink-500"
+            />
 
-              <input
-                id="minimum-order"
-                type="number"
-                min="0"
-                step="0.01"
-                value={
-                  minOrderValue
-                }
-                onChange={(
-                  event
-                ) =>
-                  setMinOrderValue(
-                    event.target
-                      .value
-                  )
-                }
-                placeholder="200"
-                disabled={saving}
-                className="w-full rounded-xl border border-zinc-400 px-8 py-3 text-sm outline-none focus:border-pink-600 focus:ring-2 focus:ring-pink-200 disabled:bg-zinc-200"
-              />
-            </div>
           </div>
+
 
           {/* MAX DISCOUNT */}
 
           {discountType ===
             "percentage" && (
+
             <div>
+
               <label
                 htmlFor="max-discount"
-                className="mb-2 block text-sm font-medium text-zinc-800"
+                className="mb-2 block text-sm font-medium text-zinc-700"
               >
                 Maximum Discount
-                <span className="ml-1 text-xs font-normal text-zinc-500">
-                  (optional)
-                </span>
               </label>
 
-              <div className="relative">
-                <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-sm text-zinc-500">
-                  ₹
-                </span>
+              <input
+                id="max-discount"
+                type="number"
+                min="0"
+                step="0.01"
+                value={
+                  maxDiscount
+                }
+                onChange={(event) =>
+                  setMaxDiscount(
+                    event.target
+                      .value
+                  )
+                }
+                placeholder="200"
+                className="w-full rounded-xl border border-zinc-300 px-4 py-3 text-sm outline-none focus:border-pink-500"
+              />
 
-                <input
-                  id="max-discount"
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={
-                    maxDiscount
-                  }
-                  onChange={(
-                    event
-                  ) =>
-                    setMaxDiscount(
-                      event.target
-                        .value
-                    )
-                  }
-                  placeholder="100"
-                  disabled={saving}
-                  className="w-full rounded-xl border border-zinc-400 px-8 py-3 text-sm outline-none focus:border-pink-600 focus:ring-2 focus:ring-pink-200 disabled:bg-zinc-200"
-                />
-              </div>
+              <p className="mt-1 text-xs text-zinc-400">
+                Optional. Used only for percentage offers.
+              </p>
+
             </div>
+
           )}
 
-          {/* DATE RANGE */}
 
-          <div className="grid gap-5 md:grid-cols-2">
+          {/* TARGETING */}
+
+          <div className="space-y-4 rounded-xl border border-zinc-200 bg-zinc-50 p-4">
             <div>
+              <p className="text-sm font-semibold text-zinc-800">
+                Offer Targeting
+              </p>
+              <p className="mt-1 text-xs text-zinc-500">
+                Empty selections mean all items are eligible.
+                Exclusions always take priority over selections.
+              </p>
+            </div>
+
+            <div>
+              <label htmlFor="selected-products" className="mb-2 block text-sm font-medium text-zinc-700">
+                Selected Products
+              </label>
+              <select
+                id="selected-products"
+                multiple
+                value={selectedProducts}
+                disabled={menuLoading}
+                onChange={(event) =>
+                  setSelectedProducts(
+                    Array.from(event.target.selectedOptions).map(
+                      (option) => option.value
+                    )
+                  )
+                }
+                className="min-h-32 w-full rounded-xl border border-zinc-300 bg-white px-3 py-3 text-sm outline-none focus:border-pink-500"
+              >
+                {menuItems.map((item) => (
+                  <option key={item._id} value={item._id}>
+                    {item.name} — {item.category}
+                  </option>
+                ))}
+              </select>
+              <p className="mt-1 text-xs text-zinc-400">
+                Ctrl/Cmd + click to select multiple products.
+              </p>
+            </div>
+
+            <div>
+              <label htmlFor="selected-categories" className="mb-2 block text-sm font-medium text-zinc-700">
+                Selected Categories
+              </label>
+              <select
+                id="selected-categories"
+                multiple
+                value={selectedCategories}
+                disabled={menuLoading}
+                onChange={(event) =>
+                  setSelectedCategories(
+                    Array.from(event.target.selectedOptions).map(
+                      (option) => option.value
+                    )
+                  )
+                }
+                className="min-h-28 w-full rounded-xl border border-zinc-300 bg-white px-3 py-3 text-sm outline-none focus:border-pink-500"
+              >
+                {categoryOptions.map((category) => (
+                  <option key={category} value={category}>
+                    {category}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="excluded-products" className="mb-2 block text-sm font-medium text-zinc-700">
+                Excluded Products
+              </label>
+              <select
+                id="excluded-products"
+                multiple
+                value={excludedProducts}
+                disabled={menuLoading}
+                onChange={(event) =>
+                  setExcludedProducts(
+                    Array.from(event.target.selectedOptions).map(
+                      (option) => option.value
+                    )
+                  )
+                }
+                className="min-h-32 w-full rounded-xl border border-zinc-300 bg-white px-3 py-3 text-sm outline-none focus:border-pink-500"
+              >
+                {menuItems.map((item) => (
+                  <option key={item._id} value={item._id}>
+                    {item.name} — {item.category}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="excluded-categories" className="mb-2 block text-sm font-medium text-zinc-700">
+                Excluded Categories
+              </label>
+              <select
+                id="excluded-categories"
+                multiple
+                value={excludedCategories}
+                disabled={menuLoading}
+                onChange={(event) =>
+                  setExcludedCategories(
+                    Array.from(event.target.selectedOptions).map(
+                      (option) => option.value
+                    )
+                  )
+                }
+                className="min-h-28 w-full rounded-xl border border-zinc-300 bg-white px-3 py-3 text-sm outline-none focus:border-pink-500"
+              >
+                {categoryOptions.map((category) => (
+                  <option key={category} value={category}>
+                    {category}
+                  </option>
+                ))}
+              </select>
+              <p className="mt-1 text-xs text-zinc-400">
+                {menuLoading
+                  ? "Loading menu items..."
+                  : "Exclusions override selected products/categories."}
+              </p>
+            </div>
+          </div>
+
+
+          {/* DATES */}
+
+          <div className="grid gap-4 md:grid-cols-2">
+
+            <div>
+
               <label
                 htmlFor="offer-start"
-                className="mb-2 block text-sm font-medium text-zinc-800"
+                className="mb-2 block text-sm font-medium text-zinc-700"
               >
                 Start
               </label>
@@ -755,23 +910,23 @@ export default function OfferForm({
                 value={
                   startAt
                 }
-                onChange={(
-                  event
-                ) =>
+                onChange={(event) =>
                   setStartAt(
                     event.target
                       .value
                   )
                 }
-                disabled={saving}
-                className="w-full rounded-xl border border-zinc-400 px-4 py-3 text-sm outline-none focus:border-pink-600 focus:ring-2 focus:ring-pink-200 disabled:bg-zinc-200"
+                className="w-full rounded-xl border border-zinc-300 px-3 py-3 text-sm outline-none focus:border-pink-500"
               />
+
             </div>
 
+
             <div>
+
               <label
                 htmlFor="offer-end"
-                className="mb-2 block text-sm font-medium text-zinc-800"
+                className="mb-2 block text-sm font-medium text-zinc-700"
               >
                 End
               </label>
@@ -782,135 +937,67 @@ export default function OfferForm({
                 value={
                   endAt
                 }
-                onChange={(
-                  event
-                ) =>
+                onChange={(event) =>
                   setEndAt(
                     event.target
                       .value
                   )
                 }
-                disabled={saving}
-                className="w-full rounded-xl border border-zinc-400 px-4 py-3 text-sm outline-none focus:border-pink-600 focus:ring-2 focus:ring-pink-200 disabled:bg-zinc-200"
+                className="w-full rounded-xl border border-zinc-300 px-3 py-3 text-sm outline-none focus:border-pink-500"
               />
+
             </div>
+
           </div>
 
-          {/* ACTIVE */}
-
-          {isEditing && (
-            <div className="flex items-center justify-between rounded-2xl border border-zinc-400 bg-zinc-200 p-4">
-              <div>
-                <p className="text-sm font-semibold text-zinc-950">
-                  Active
-                </p>
-
-                <p className="mt-1 text-xs text-zinc-600">
-                  Enable or disable this
-                  offer.
-                </p>
-              </div>
-
-              <button
-                type="button"
-                role="switch"
-                aria-checked={active}
-                onClick={() =>
-                  setActive(
-                    (current) =>
-                      !current
-                  )
-                }
-                disabled={saving}
-                className={`relative h-7 w-12 rounded-full transition ${
-                  active
-                    ? "bg-pink-700"
-                    : "bg-zinc-300"
-                } disabled:opacity-50`}
-              >
-                <span
-                  className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition ${
-                    active
-                      ? "left-6"
-                      : "left-1"
-                  }`}
-                />
-              </button>
-            </div>
-          )}
 
           {/* ERROR */}
 
           {error && (
-            <div className="rounded-xl border border-red-300 bg-red-100 px-4 py-3 text-sm text-red-900">
+
+            <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
               {error}
             </div>
+
           )}
+
 
           {/* ACTIONS */}
 
-          <div className="flex justify-end gap-3 border-t border-zinc-400 pt-5">
+          <div className="flex justify-end gap-3 border-t border-zinc-200 pt-5">
+
             <button
               type="button"
               onClick={
                 onCancel
               }
               disabled={saving}
-              className="rounded-xl border border-zinc-400 px-5 py-3 text-sm font-semibold text-zinc-800 hover:bg-zinc-200 disabled:opacity-50"
+              className="rounded-xl border border-zinc-300 px-5 py-3 text-sm font-semibold text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
             >
               Cancel
             </button>
 
+
             <button
               type="submit"
               disabled={
-                saving ||
-                (!offer &&
-                  !selectedOutletId)
+                saving
               }
-              className="rounded-xl bg-pink-700 px-5 py-3 text-sm font-semibold text-white hover:bg-pink-800 disabled:cursor-not-allowed disabled:opacity-50"
+              className="rounded-xl bg-pink-600 px-5 py-3 text-sm font-semibold text-white hover:bg-pink-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {submitLabel}
+              {saving
+                ? "Saving..."
+                : isEdit
+                  ? "Save Changes"
+                  : "Create Offer"}
             </button>
+
           </div>
+
         </form>
+
       </div>
+
     </div>
   );
-}
-
-// ============================================================
-// DATETIME LOCAL HELPER
-// ============================================================
-
-function toDateTimeLocal(
-  value: string
-): string {
-  const date =
-    new Date(value);
-
-  if (
-    Number.isNaN(
-      date.getTime()
-    )
-  ) {
-    return "";
-  }
-
-  const pad =
-    (number: number) =>
-      String(number).padStart(
-        2,
-        "0"
-      );
-
-  return `${date.getFullYear()}-${pad(
-    date.getMonth() + 1
-  )}-${pad(
-    date.getDate()
-  )}T${pad(
-    date.getHours()
-  )}:${pad(
-    date.getMinutes()
-  )}`;
 }
