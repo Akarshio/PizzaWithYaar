@@ -234,6 +234,9 @@ function CustomerCouponForm({
   const [active, setActive] =
     useState(true);
 
+  const [showInCouponList, setShowInCouponList] =
+    useState(true);
+
   const [restoresOnCancellation, setRestoresOnCancellation] =
     useState(false);
 
@@ -283,6 +286,7 @@ function CustomerCouponForm({
       setTotalUsageLimit("");
       setPerCustomerLimit("1");
       setActive(true);
+      setShowInCouponList(true);
       setRestoresOnCancellation(false);
 
       setSelectedProducts([]);
@@ -333,6 +337,7 @@ function CustomerCouponForm({
       String(coupon.perCustomerLimit)
     );
     setActive(coupon.active);
+    setShowInCouponList(coupon.showInCouponList !== false);
     setRestoresOnCancellation(
       coupon.restoresOnCancellation
     );
@@ -687,6 +692,8 @@ function CustomerCouponForm({
           customerLimit,
 
         active,
+
+        showInCouponList,
 
         restoresOnCancellation,
 
@@ -1310,6 +1317,13 @@ function CustomerCouponForm({
               checked={active}
               label="Coupon is active"
               onChange={setActive}
+              disabled={saving}
+            />
+
+            <ToggleRow
+              checked={showInCouponList}
+              label="Show in customer coupon list"
+              onChange={setShowInCouponList}
               disabled={saving}
             />
 
@@ -2002,6 +2016,10 @@ export default function CustomerCouponTable() {
                   </th>
 
                   <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                    Customer List
+                  </th>
+
+                  <th className="px-6 py-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">
                     Actions
                   </th>
                 </tr>
@@ -2130,6 +2148,18 @@ export default function CustomerCouponTable() {
                         ) : (
                           <span className="inline-flex rounded-full bg-zinc-100 px-3 py-1 text-xs font-semibold text-zinc-600">
                             Inactive
+                          </span>
+                        )}
+                      </td>
+
+                      <td className="px-6 py-5">
+                        {coupon.showInCouponList !== false ? (
+                          <span className="inline-flex rounded-full bg-blue-100 px-3 py-1 text-xs font-semibold text-blue-700">
+                            Visible
+                          </span>
+                        ) : (
+                          <span className="inline-flex rounded-full bg-zinc-100 px-3 py-1 text-xs font-semibold text-zinc-600">
+                            Hidden
                           </span>
                         )}
                       </td>

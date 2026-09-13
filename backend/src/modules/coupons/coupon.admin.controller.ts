@@ -25,6 +25,7 @@ const normalizePayload = (body: Record<string, unknown>): {
   perCustomerLimit: number;
   outletId: mongoose.Types.ObjectId | null;
   active: boolean;
+  showInCouponList: boolean;
   restoresOnCancellation: boolean;
 } => {
   const code = normalizeCode(body.code);
@@ -54,6 +55,7 @@ const normalizePayload = (body: Record<string, unknown>): {
     code, name, type, discountType, discountValue, minOrderValue, maxDiscount, startAt, endAt,
     totalUsageLimit, perCustomerLimit, outletId: toObjectId(body.outletId),
     active: body.active === undefined ? true : Boolean(body.active),
+    showInCouponList: body.showInCouponList === undefined ? true : Boolean(body.showInCouponList),
     restoresOnCancellation: Boolean(body.restoresOnCancellation),
   };
 };
@@ -63,6 +65,7 @@ const serialize = (coupon: InstanceType<typeof CustomerCoupon>) => ({
   code: coupon.code, name: coupon.name, type: coupon.type, outletId: coupon.outletId?.toString() ?? null,
   discountType: coupon.discountType, discountValue: coupon.discountValue, minOrderValue: coupon.minOrderValue,
   maxDiscount: coupon.maxDiscount ?? null, startAt: coupon.startAt, endAt: coupon.endAt, active: coupon.active,
+  showInCouponList: coupon.showInCouponList !== false,
   totalUsageLimit: coupon.totalUsageLimit ?? null, usedCount: coupon.usedCount, perCustomerLimit: coupon.perCustomerLimit,
   restoresOnCancellation: coupon.restoresOnCancellation,
   createdAt: coupon.createdAt, updatedAt: coupon.updatedAt,
