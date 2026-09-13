@@ -801,6 +801,7 @@ export const createCustomerOrder =
               orderId,
               outletId: new mongoose.Types.ObjectId(resolvedOutletId),
               customerId: customer._id,
+              customerPhone: customer.phone,
               source: "customer_app",
               fulfillmentType,
               ...(deliveryAddress
