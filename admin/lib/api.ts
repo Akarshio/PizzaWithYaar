@@ -1160,6 +1160,7 @@ export interface CustomerCoupon {
   endAt: string;
 
   active: boolean;
+  showInCouponList: boolean;
 
   totalUsageLimit?: number | null;
 
@@ -1206,6 +1207,7 @@ export interface CreateCustomerCouponInput {
   perCustomerLimit?: number;
 
   active?: boolean;
+  showInCouponList?: boolean;
 
   restoresOnCancellation?: boolean;
 

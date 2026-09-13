@@ -21,6 +21,7 @@ export interface ICustomerCoupon extends Document {
   startAt: Date;
   endAt: Date;
   active: boolean;
+  showInCouponList: boolean;
   totalUsageLimit?: number | null;
   usedCount: number;
   perCustomerLimit: number;
@@ -48,6 +49,7 @@ const customerCouponSchema = new Schema<ICustomerCoupon>(
     startAt: { type: Date, required: true },
     endAt: { type: Date, required: true },
     active: { type: Boolean, default: true, index: true },
+    showInCouponList: { type: Boolean, default: true, index: true },
     totalUsageLimit: { type: Number, min: 1, default: null },
     usedCount: { type: Number, min: 0, default: 0 },
     perCustomerLimit: { type: Number, min: 1, default: 1 },
@@ -56,7 +58,7 @@ const customerCouponSchema = new Schema<ICustomerCoupon>(
   { timestamps: true, collection: "customer_coupons" },
 );
 
-customerCouponSchema.index({ active: 1, startAt: 1, endAt: 1, outletId: 1 });
+customerCouponSchema.index({ active: 1, showInCouponList: 1, startAt: 1, endAt: 1, outletId: 1 });
 
 export const CustomerCoupon: Model<ICustomerCoupon> =
   mongoose.models.CustomerCoupon ??
