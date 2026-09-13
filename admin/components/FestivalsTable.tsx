@@ -10,7 +10,7 @@ import {
   commitFestivalBannerUpload,
   type FestivalCampaign,
   type FestivalCampaignInput,
-} from "@/lib/api";
+} from "../lib/api";
 
 const emptyForm = (): FestivalCampaignInput => ({
   id: "",

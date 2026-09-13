@@ -2550,6 +2550,135 @@ export const getActiveOffers =
 
 
 // ============================================================
+// FESTIVAL CAMPAIGNS
+// OWNER ONLY
+// ============================================================
+
+export interface FestivalCampaign {
+  id: string;
+  name: string;
+  enabled: boolean;
+  assetBase: string;
+  assetKey?: string;
+  imageUrl?: string;
+  title?: string;
+  subtitle?: string;
+  ctaText?: string;
+  startsAt?: string;
+  endsAt?: string;
+  priority?: number;
+  active?: boolean;
+}
+
+export interface FestivalCampaignInput {
+  id: string;
+  name: string;
+  enabled: boolean;
+  assetBase: string;
+  assetKey?: string;
+  imageUrl?: string;
+  title?: string;
+  subtitle?: string;
+  ctaText?: string;
+  startsAt?: string;
+  endsAt?: string;
+  priority?: number;
+}
+
+export const createFestivalBannerUpload = async (id: string, contentType: string) => {
+  const response = await fetch(
+    `${API_BASE_URL}/api/admin/app-config/festivals/${encodeURIComponent(id)}/banner/presign`,
+    {
+      method: "POST",
+      headers: { ...getAdminSessionHeaders(), "Content-Type": "application/json" },
+      body: JSON.stringify({ contentType }),
+      cache: "no-store",
+    },
+  );
+  const result = await parseJson(response);
+  requireSuccess(result, "Failed to create banner upload URL");
+  return result.data as { assetKey: string; uploadUrl: string; publicUrl: string; contentType: string };
+};
+
+export const commitFestivalBannerUpload = async (id: string, assetKey: string): Promise<FestivalCampaign> => {
+  const response = await fetch(
+    `${API_BASE_URL}/api/admin/app-config/festivals/${encodeURIComponent(id)}/banner/commit`,
+    {
+      method: "POST",
+      headers: { ...getAdminSessionHeaders(), "Content-Type": "application/json" },
+      body: JSON.stringify({ assetKey }),
+      cache: "no-store",
+    },
+  );
+  const result = await parseJson(response);
+  requireSuccess(result, "Failed to save festival banner");
+  return result.data as FestivalCampaign;
+};
+
+export const getFestivalCampaigns = async (): Promise<FestivalCampaign[]> => {
+  const response = await fetch(
+    `${API_BASE_URL}/api/admin/app-config/festivals`,
+    {
+      method: "GET",
+      headers: getAdminSessionHeaders(),
+      cache: "no-store",
+    },
+  );
+  const result = await parseJson(response);
+  requireSuccess(result, "Failed to fetch festival campaigns");
+  if (!Array.isArray(result.data)) throw new Error("Invalid festival campaigns response");
+  return result.data;
+};
+
+export const createFestivalCampaign = async (
+  data: FestivalCampaignInput,
+): Promise<FestivalCampaign> => {
+  const response = await fetch(
+    `${API_BASE_URL}/api/admin/app-config/festivals`,
+    {
+      method: "POST",
+      headers: { ...getAdminSessionHeaders(), "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+      cache: "no-store",
+    },
+  );
+  const result = await parseJson(response);
+  requireSuccess(result, "Failed to create festival campaign");
+  return result.data as FestivalCampaign;
+};
+
+export const updateFestivalCampaign = async (
+  id: string,
+  data: Partial<FestivalCampaignInput>,
+): Promise<FestivalCampaign> => {
+  const response = await fetch(
+    `${API_BASE_URL}/api/admin/app-config/festivals/${encodeURIComponent(id)}`,
+    {
+      method: "PATCH",
+      headers: { ...getAdminSessionHeaders(), "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+      cache: "no-store",
+    },
+  );
+  const result = await parseJson(response);
+  requireSuccess(result, "Failed to update festival campaign");
+  return result.data as FestivalCampaign;
+};
+
+export const deleteFestivalCampaign = async (id: string): Promise<void> => {
+  const response = await fetch(
+    `${API_BASE_URL}/api/admin/app-config/festivals/${encodeURIComponent(id)}`,
+    {
+      method: "DELETE",
+      headers: getAdminSessionHeaders(),
+      cache: "no-store",
+    },
+  );
+  const result = await parseJson(response);
+  requireSuccess(result, "Failed to delete festival campaign");
+};
+
+// ============================================================
 // ADMIN LOGOUT
 // ============================================================
 
