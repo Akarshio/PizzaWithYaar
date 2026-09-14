@@ -1,5 +1,7 @@
 import mongoose from "mongoose";
 
+import { sendCustomerOrderPush } from "../customers/customerOrderPush.service.js";
+
 import {
   Order,
 } from "../orders/order.model.js";
@@ -377,6 +379,16 @@ export const markCustomerCodAsPaid =
             };
           },
         );
+
+      // Customer order notification: send only after the COD transaction
+      // has successfully committed.
+      if (!result.alreadyPaid && result.order.customerId) {
+        await sendCustomerOrderPush(
+          result.order.customerId,
+          result.order.orderId,
+          "completed",
+        );
+      }
 
       return result;
     } finally {

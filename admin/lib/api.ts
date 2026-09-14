@@ -1237,6 +1237,9 @@ export interface CustomerCoupon {
 
   active: boolean;
   showInCouponList: boolean;
+  pushNotificationEnabled: boolean;
+  pushNotificationTitle?: string | null;
+  pushNotificationBody?: string | null;
 
   totalUsageLimit?: number | null;
 
@@ -1285,6 +1288,10 @@ export interface CreateCustomerCouponInput {
   active?: boolean;
   showInCouponList?: boolean;
 
+  pushNotificationEnabled?: boolean;
+  pushNotificationTitle?: string | null;
+  pushNotificationBody?: string | null;
+
   restoresOnCancellation?: boolean;
 
   selectedProducts?: string[];
@@ -1295,6 +1302,34 @@ export interface CreateCustomerCouponInput {
     products?: string[];
     categories?: string[];
   };
+}
+
+
+export type CustomerCouponPushAudience =
+  | "all"
+  | "new_users"
+  | "inactive_30d"
+  | "specific_outlet"
+  | "segment";
+
+export type CustomerCouponPushSegment =
+  | "never_ordered"
+  | "frequent"
+  | "high_value";
+
+export interface SendCustomerCouponPushInput {
+  audience: CustomerCouponPushAudience;
+  outletId?: string;
+  segment?: CustomerCouponPushSegment;
+}
+
+export interface SendCustomerCouponPushResult {
+  targeted: number;
+  sent: number;
+  failed: number;
+  deactivated: number;
+  audience: CustomerCouponPushAudience;
+  segment?: CustomerCouponPushSegment;
 }
 
 export const getCustomerCoupons =
@@ -1517,6 +1552,33 @@ export const deleteCustomerCoupon =
       "Failed to delete customer coupon"
     );
   };
+
+export const sendCustomerCouponPush = async (
+  id: string,
+  data: SendCustomerCouponPushInput,
+): Promise<SendCustomerCouponPushResult> => {
+  const response = await fetch(
+    `${API_BASE_URL}/api/admin/customer-coupons/${encodeURIComponent(id)}/push`,
+    {
+      method: "POST",
+      headers: {
+        ...getAdminSessionHeaders(),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(data),
+      cache: "no-store",
+    },
+  );
+
+  const result = await parseJson(response);
+  requireSuccess(result, "Failed to send customer coupon push");
+
+  if (!result.data) {
+    throw new Error("Invalid customer coupon push response");
+  }
+
+  return result.data as SendCustomerCouponPushResult;
+};
 
 
 

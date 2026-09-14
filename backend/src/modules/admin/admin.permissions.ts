@@ -7,6 +7,7 @@ export type AdminPermission =
   | "customer_coupons.write"
   | "customer_coupons.toggle"
   | "customer_coupons.delete"
+  | "customer_coupons.push"
   | "festivals.read"
   | "festivals.write"
   | "festivals.delete";

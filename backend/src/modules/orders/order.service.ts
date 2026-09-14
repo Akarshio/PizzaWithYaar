@@ -17,6 +17,7 @@ import {
 import { Order } from "./order.model.js";
 import { Payment } from "../payments/payment.model.js";
 import { assertOrderStatusTransition } from "./orderStatus.service.js";
+import { sendCustomerOrderPush } from "../customers/customerOrderPush.service.js";
 
 // ============================================================
 // CREATE ORDER ITEM INPUT
@@ -894,6 +895,17 @@ export const createCustomerOrder =
         );
       }
 
+      const createdOrderCustomerId =
+        (createdOrder as InstanceType<typeof Order>).customerId;
+
+      if (createdOrderCustomerId) {
+        await sendCustomerOrderPush(
+          createdOrderCustomerId,
+          (createdOrder as InstanceType<typeof Order>).orderId,
+          "order_placed",
+        );
+      }
+
       return {
         order: createdOrder,
         payment: createdPayment,
@@ -1215,6 +1227,20 @@ export const cancelCustomerOrder = async (
       );
     }
 
+    const cancelledOrderCustomerId =
+      (cancelledOrder as InstanceType<typeof Order>).customerId;
+
+    if (
+      (cancelledOrder as InstanceType<typeof Order>).source === "customer_app" &&
+      cancelledOrderCustomerId
+    ) {
+      await sendCustomerOrderPush(
+        cancelledOrderCustomerId,
+        (cancelledOrder as InstanceType<typeof Order>).orderId,
+        "cancelled",
+      );
+    }
+
     return {
       cancelled: true,
       order: cancelledOrder,
@@ -1429,6 +1455,20 @@ export const acceptOrder =
     // ----------------------------------------------------------
 
     if (order) {
+      if (order.source === "customer_app" && order.customerId) {
+        await sendCustomerOrderPush(
+          order.customerId,
+          order.orderId,
+          "order_accepted",
+        );
+
+        await sendCustomerOrderPush(
+          order.customerId,
+          order.orderId,
+          "preparing",
+        );
+      }
+
       return {
         accepted: true,
         order,
@@ -1610,6 +1650,20 @@ export const cancelAdminOrder = async (
       );
     }
 
+    const cancelledOrderCustomerId =
+      (cancelledOrder as InstanceType<typeof Order>).customerId;
+
+    if (
+      (cancelledOrder as InstanceType<typeof Order>).source === "customer_app" &&
+      cancelledOrderCustomerId
+    ) {
+      await sendCustomerOrderPush(
+        cancelledOrderCustomerId,
+        (cancelledOrder as InstanceType<typeof Order>).orderId,
+        "cancelled",
+      );
+    }
+
     return {
       cancelled: true,
       order: cancelledOrder,
@@ -1677,6 +1731,33 @@ export const updateOrderStatus =
     }
 
     await order.save();
+
+    if (order.source === "customer_app" && order.customerId) {
+      if (
+        status === "ready" ||
+        status === "delivery" ||
+        status === "completed" ||
+        status === "cancelled"
+      ) {
+        await sendCustomerOrderPush(
+          order.customerId,
+          order.orderId,
+          status === "ready"
+            ? "ready"
+            : status === "delivery"
+              ? "delivery"
+              : status === "completed"
+                ? "completed"
+                : "cancelled",
+        );
+      } else if (status === "preparing") {
+        await sendCustomerOrderPush(
+          order.customerId,
+          order.orderId,
+          "preparing",
+        );
+      }
+    }
 
     return order;
   };

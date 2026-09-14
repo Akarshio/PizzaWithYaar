@@ -17,6 +17,10 @@ import {
 import {
   createCustomerOtpRateLimiter,
 } from "../../middleware/rateLimit.middleware.js";
+import {
+  registerCustomerDeviceController,
+  unregisterCustomerDeviceController,
+} from "./customerDevice.controller.js";
 
 
 const router =
@@ -71,6 +75,18 @@ router.patch(
   "/me",
   requireCustomerAuth,
   updateMeController,
+);
+
+router.post(
+  "/devices/register",
+  requireCustomerAuth,
+  registerCustomerDeviceController,
+);
+
+router.post(
+  "/devices/unregister",
+  requireCustomerAuth,
+  unregisterCustomerDeviceController,
 );
 
 

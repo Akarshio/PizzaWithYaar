@@ -20,6 +20,7 @@ import {
 } from "@/lib/api";
 
 import { useAdminOutlet } from "./AdminOutletProvider";
+import CustomerCouponPushModal from "./CustomerCouponPushModal";
 
 interface CustomerCouponFormProps {
   coupon?: CustomerCoupon | null;
@@ -240,6 +241,15 @@ function CustomerCouponForm({
   const [restoresOnCancellation, setRestoresOnCancellation] =
     useState(false);
 
+  const [pushNotificationEnabled, setPushNotificationEnabled] =
+    useState(false);
+
+  const [pushNotificationTitle, setPushNotificationTitle] =
+    useState("");
+
+  const [pushNotificationBody, setPushNotificationBody] =
+    useState("");
+
   const [selectedProducts, setSelectedProducts] =
     useState<string[]>([]);
 
@@ -288,6 +298,9 @@ function CustomerCouponForm({
       setActive(true);
       setShowInCouponList(true);
       setRestoresOnCancellation(false);
+      setPushNotificationEnabled(false);
+      setPushNotificationTitle("");
+      setPushNotificationBody("");
 
       setSelectedProducts([]);
       setSelectedCategories([]);
@@ -341,6 +354,9 @@ function CustomerCouponForm({
     setRestoresOnCancellation(
       coupon.restoresOnCancellation
     );
+    setPushNotificationEnabled(coupon.pushNotificationEnabled === true);
+    setPushNotificationTitle(coupon.pushNotificationTitle ?? "");
+    setPushNotificationBody(coupon.pushNotificationBody ?? "");
 
     setSelectedProducts(
       coupon.selectedProducts ?? []
@@ -694,6 +710,10 @@ function CustomerCouponForm({
         active,
 
         showInCouponList,
+
+        pushNotificationEnabled,
+        pushNotificationTitle: pushNotificationTitle.trim() || null,
+        pushNotificationBody: pushNotificationBody.trim() || null,
 
         restoresOnCancellation,
 
@@ -1337,6 +1357,58 @@ function CustomerCouponForm({
               }
               disabled={saving}
             />
+
+            <ToggleRow
+              checked={pushNotificationEnabled}
+              label="Enable promotional push notification for this coupon"
+              onChange={setPushNotificationEnabled}
+              disabled={saving}
+            />
+
+            {pushNotificationEnabled ? (
+              <div className="space-y-3 rounded-xl border border-pink-100 bg-pink-50/40 p-4">
+                <div>
+                  <label
+                    htmlFor="customer-coupon-push-title"
+                    className="mb-2 block text-sm font-medium text-zinc-700"
+                  >
+                    Push title
+                  </label>
+                  <input
+                    id="customer-coupon-push-title"
+                    value={pushNotificationTitle}
+                    onChange={(event) => setPushNotificationTitle(event.target.value)}
+                    maxLength={80}
+                    placeholder={`${name || "Coupon"} 🎉`}
+                    disabled={saving}
+                    className="w-full rounded-xl border border-zinc-300 bg-white px-4 py-3 text-sm outline-none focus:border-pink-500"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="customer-coupon-push-body"
+                    className="mb-2 block text-sm font-medium text-zinc-700"
+                  >
+                    Push message
+                  </label>
+                  <textarea
+                    id="customer-coupon-push-body"
+                    value={pushNotificationBody}
+                    onChange={(event) => setPushNotificationBody(event.target.value)}
+                    maxLength={240}
+                    rows={3}
+                    placeholder={`Use code ${code || "COUPON"} on your next order.`}
+                    disabled={saving}
+                    className="w-full rounded-xl border border-zinc-300 bg-white px-4 py-3 text-sm outline-none focus:border-pink-500"
+                  />
+                </div>
+
+                <p className="text-xs text-zinc-500">
+                  Saving this option only enables the Push action. It does not send a notification automatically.
+                </p>
+              </div>
+            ) : null}
           </div>
 
           {/* ERROR */}
@@ -1384,6 +1456,7 @@ export default function CustomerCouponTable() {
   const {
     outletId,
     loading: outletLoading,
+    isOwner,
   } = useAdminOutlet();
 
   const [coupons, setCoupons] =
@@ -1399,6 +1472,9 @@ export default function CustomerCouponTable() {
     useState(false);
 
   const [error, setError] =
+    useState<string | null>(null);
+
+  const [notice, setNotice] =
     useState<string | null>(null);
 
   const [search, setSearch] =
@@ -1427,6 +1503,9 @@ export default function CustomerCouponTable() {
 
   const [deletingId, setDeletingId] =
     useState<string | null>(null);
+
+  const [pushCoupon, setPushCoupon] =
+    useState<CustomerCoupon | null>(null);
 
   const loadCoupons =
     async (): Promise<void> => {
@@ -1556,6 +1635,7 @@ export default function CustomerCouponTable() {
       setEditingCoupon(null);
       setShowForm(true);
       setError(null);
+      setNotice(null);
     };
 
   const openEdit =
@@ -1567,6 +1647,7 @@ export default function CustomerCouponTable() {
       );
       setShowForm(true);
       setError(null);
+      setNotice(null);
     };
 
   const handleSaved =
@@ -1961,6 +2042,12 @@ export default function CustomerCouponTable() {
           </p>
         </div>
 
+        {notice ? (
+          <div className="border-b border-emerald-200 bg-emerald-50 px-6 py-3 text-sm text-emerald-700">
+            {notice}
+          </div>
+        ) : null}
+
         {error ? (
           <div className="border-b border-red-200 bg-red-50 px-6 py-3 text-sm text-red-700">
             {error}
@@ -2166,6 +2253,16 @@ export default function CustomerCouponTable() {
 
                       <td className="px-6 py-5">
                         <div className="flex flex-wrap gap-2">
+                          {isOwner && coupon.pushNotificationEnabled ? (
+                            <button
+                              type="button"
+                              onClick={() => setPushCoupon(coupon)}
+                              className="rounded-xl bg-pink-600 px-4 py-2 text-sm font-semibold text-white hover:bg-pink-700"
+                            >
+                              Send Push
+                            </button>
+                          ) : null}
+
                           <button
                             type="button"
                             onClick={() =>
@@ -2259,6 +2356,18 @@ export default function CustomerCouponTable() {
             setEditingCoupon(
               null
             );
+          }}
+        />
+      ) : null}
+
+      {pushCoupon ? (
+        <CustomerCouponPushModal
+          coupon={pushCoupon}
+          onClose={() => setPushCoupon(null)}
+          onSent={(message) => {
+            setPushCoupon(null);
+            setError(null);
+            setNotice(message);
           }}
         />
       ) : null}

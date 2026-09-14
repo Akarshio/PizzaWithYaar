@@ -4,6 +4,7 @@ import { requireAdminPermission } from "../admin/admin.permissions.js";
 import {
   createAdminCustomerCouponController, deleteAdminCustomerCouponController, getAdminCustomerCouponController,
   getAdminCustomerCouponsController, toggleAdminCustomerCouponController, updateAdminCustomerCouponController,
+  sendAdminCustomerCouponPushController,
 } from "./coupon.admin.controller.js";
 
 const router = Router();
@@ -13,5 +14,6 @@ router.get("/:id", requireAdminPermission("customer_coupons.read"), getAdminCust
 router.post("/", requireAdminPermission("customer_coupons.write"), createAdminCustomerCouponController);
 router.patch("/:id", requireAdminPermission("customer_coupons.write"), updateAdminCustomerCouponController);
 router.patch("/:id/status", requireAdminPermission("customer_coupons.toggle"), toggleAdminCustomerCouponController);
+router.post("/:id/push", requireAdminPermission("customer_coupons.push"), sendAdminCustomerCouponPushController);
 router.delete("/:id", requireAdminPermission("customer_coupons.delete"), deleteAdminCustomerCouponController);
 export default router;
