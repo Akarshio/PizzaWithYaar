@@ -347,6 +347,10 @@ export const markCustomerCodAsPaid =
             order.orderStatus =
               "completed";
 
+            if (!order.completedAt) {
+              order.completedAt = new Date();
+            }
+
             await order.save({
               session,
             });

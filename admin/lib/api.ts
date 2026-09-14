@@ -384,8 +384,17 @@ export interface Order {
   orderStatus:
     | "pending"
     | "confirmed"
+    | "preparing"
+    | "ready"
+    | "delivery"
     | "completed"
     | "cancelled";
+
+  acceptedBy?: string | null;
+  acceptedAt?: string | null;
+  completedAt?: string | null;
+  cancelledAt?: string | null;
+  cancellationReason?: string | null;
 
   createdAt: string;
   updatedAt: string;
@@ -395,6 +404,9 @@ export interface Order {
 export type OrderStatus =
   | "pending"
   | "confirmed"
+  | "preparing"
+  | "ready"
+  | "delivery"
   | "completed"
   | "cancelled";
 
@@ -453,6 +465,70 @@ export const getOrders =
     }
 
     return result.data;
+  };
+
+
+export const acceptOrder =
+  async (
+    orderId: string,
+    outletId?: string,
+  ): Promise<Order> => {
+    const response = await fetch(
+      `${API_BASE_URL}/api/orders/admin/${encodeURIComponent(orderId)}/accept`,
+      {
+        method: "POST",
+        headers: {
+          ...getAdminSessionHeaders(),
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(
+          outletId ? { outletId } : {},
+        ),
+        cache: "no-store",
+      },
+    );
+
+    const result = await parseJson(response);
+    requireSuccess(result, "Failed to accept order");
+
+    if (!result.data) {
+      throw new Error("Invalid accept order response");
+    }
+
+    return result.data as Order;
+  };
+
+
+export const cancelOrder =
+  async (
+    orderId: string,
+    outletId: string,
+    reason?: string,
+  ): Promise<Order> => {
+    const response = await fetch(
+      `${API_BASE_URL}/api/orders/admin/${encodeURIComponent(orderId)}/cancel`,
+      {
+        method: "POST",
+        headers: {
+          ...getAdminSessionHeaders(),
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          outletId,
+          ...(reason ? { reason } : {}),
+        }),
+        cache: "no-store",
+      },
+    );
+
+    const result = await parseJson(response);
+    requireSuccess(result, "Failed to cancel order");
+
+    if (!result.data) {
+      throw new Error("Invalid cancel order response");
+    }
+
+    return result.data as Order;
   };
 
 

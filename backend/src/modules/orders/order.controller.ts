@@ -24,6 +24,7 @@ import {
   cancelCustomerOrder,
   updateOrderStatus,
   acceptOrder,
+  cancelAdminOrder,
   type OrderStatus,
   type CreateOrderItemInput,
   type CreateCustomerOrderInput,
@@ -344,6 +345,69 @@ export const updateOrderStatusController =
           error instanceof Error
             ? error.message
             : "Failed to update order status",
+      });
+    }
+  };
+
+// ============================================================
+// ADMIN - OWNER CANCEL ORDER
+// ============================================================
+
+export const cancelAdminOrderController =
+  async (
+    req: AuthenticatedAdminRequest,
+    res: Response,
+  ): Promise<void> => {
+    try {
+      if (req.admin?.role !== "owner") {
+        res.status(403).json({
+          success: false,
+          message: "Only an owner can cancel an order",
+        });
+        return;
+      }
+
+      const orderId = readStringParam(req.params.orderId);
+      const outletId = readOutletId(req.body?.outletId);
+      const reason =
+        typeof req.body?.reason === "string"
+          ? req.body.reason
+          : undefined;
+
+      if (!orderId) {
+        res.status(400).json({
+          success: false,
+          message: "Order ID is required",
+        });
+        return;
+      }
+
+      if (!outletId) {
+        res.status(400).json({
+          success: false,
+          message: "outletId is required for owner",
+        });
+        return;
+      }
+
+      const result = await cancelAdminOrder(
+        orderId,
+        outletId,
+        reason,
+      );
+
+      res.status(200).json({
+        success: true,
+        data: result.order,
+      });
+    } catch (error) {
+      console.error("Cancel admin order error:", error);
+      res.status(400).json({
+        success: false,
+        message:
+          error instanceof Error
+            ? error.message
+            : "Failed to cancel order",
       });
     }
   };

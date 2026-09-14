@@ -10,6 +10,7 @@ import {
   getAdminOrdersController,
   updateAdminOrderStatusController,
   acceptAdminOrderController,
+  cancelAdminOrderController,
 
   createCustomerOrderController,
   getCustomerOrdersController,
@@ -105,6 +106,17 @@ router.patch(
     "manager",
   ),
   updateAdminOrderStatusController,
+);
+
+// ============================================================
+// ADMIN - OWNER CANCEL ORDER
+// ============================================================
+
+router.post(
+  "/admin/:orderId/cancel",
+  requireAdminAuth,
+  requireAdminRole("owner"),
+  cancelAdminOrderController,
 );
 
 // ============================================================
