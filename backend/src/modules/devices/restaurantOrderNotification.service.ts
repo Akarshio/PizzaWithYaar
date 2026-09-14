@@ -52,6 +52,10 @@ export const sendRestaurantNewOrderFcm =
 
         const response = await messaging.sendEachForMulticast({
           tokens: chunk,
+          notification: {
+            title: "New Order",
+            body: `Order #${orderId} is waiting for confirmation.`,
+          },
           data: {
             type: "NEW_ORDER",
             orderId,
