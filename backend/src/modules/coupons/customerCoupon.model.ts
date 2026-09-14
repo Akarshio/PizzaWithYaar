@@ -22,6 +22,9 @@ export interface ICustomerCoupon extends Document {
   endAt: Date;
   active: boolean;
   showInCouponList: boolean;
+  pushNotificationEnabled: boolean;
+  pushNotificationTitle?: string | null;
+  pushNotificationBody?: string | null;
   totalUsageLimit?: number | null;
   usedCount: number;
   perCustomerLimit: number;
@@ -50,6 +53,9 @@ const customerCouponSchema = new Schema<ICustomerCoupon>(
     endAt: { type: Date, required: true },
     active: { type: Boolean, default: true, index: true },
     showInCouponList: { type: Boolean, default: true, index: true },
+    pushNotificationEnabled: { type: Boolean, default: false, index: true },
+    pushNotificationTitle: { type: String, default: null, trim: true, maxlength: 80 },
+    pushNotificationBody: { type: String, default: null, trim: true, maxlength: 240 },
     totalUsageLimit: { type: Number, min: 1, default: null },
     usedCount: { type: Number, min: 0, default: 0 },
     perCustomerLimit: { type: Number, min: 1, default: 1 },
@@ -59,6 +65,7 @@ const customerCouponSchema = new Schema<ICustomerCoupon>(
 );
 
 customerCouponSchema.index({ active: 1, showInCouponList: 1, startAt: 1, endAt: 1, outletId: 1 });
+customerCouponSchema.index({ pushNotificationEnabled: 1 });
 
 export const CustomerCoupon: Model<ICustomerCoupon> =
   mongoose.models.CustomerCoupon ??

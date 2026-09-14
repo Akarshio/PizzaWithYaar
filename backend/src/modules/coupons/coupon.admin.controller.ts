@@ -2,6 +2,7 @@ import type { Response } from "express";
 import mongoose from "mongoose";
 import type { AuthenticatedAdminRequest } from "../admin/adminAuth.middleware.js";
 import { CustomerCoupon, type CustomerCouponType, type CustomerCouponDiscountType } from "./customerCoupon.model.js";
+import { sendCustomerCouponPush, type CustomerCouponPushAudience, type CustomerCouponPushSegment } from "../coupons/coupon.push.service.js";
 
 const normalizeCode = (value: unknown) => String(value ?? "").trim().toUpperCase();
 const toObjectId = (value: unknown): mongoose.Types.ObjectId | null => {
@@ -27,6 +28,9 @@ const normalizePayload = (body: Record<string, unknown>): {
   active: boolean;
   showInCouponList: boolean;
   restoresOnCancellation: boolean;
+  pushNotificationEnabled: boolean;
+  pushNotificationTitle: string | null;
+  pushNotificationBody: string | null;
 } => {
   const code = normalizeCode(body.code);
   const name = String(body.name ?? "").trim();
@@ -39,6 +43,9 @@ const normalizePayload = (body: Record<string, unknown>): {
   const endAt = new Date(String(body.endAt ?? ""));
   const totalUsageLimit = body.totalUsageLimit === null || body.totalUsageLimit === undefined || body.totalUsageLimit === "" ? null : Number(body.totalUsageLimit);
   const perCustomerLimit = Number(body.perCustomerLimit ?? 1);
+  const pushNotificationEnabled = body.pushNotificationEnabled === undefined ? false : Boolean(body.pushNotificationEnabled);
+  const pushNotificationTitle = body.pushNotificationTitle === undefined || body.pushNotificationTitle === null || body.pushNotificationTitle === "" ? null : String(body.pushNotificationTitle).trim();
+  const pushNotificationBody = body.pushNotificationBody === undefined || body.pushNotificationBody === null || body.pushNotificationBody === "" ? null : String(body.pushNotificationBody).trim();
 
   if (!code || !name) throw new Error("Coupon code and name are required");
   if (!type || !discountType) throw new Error("Valid coupon type and discount type are required");
@@ -50,6 +57,8 @@ const normalizePayload = (body: Record<string, unknown>): {
   if (type === "new_user" && perCustomerLimit !== 1) throw new Error("New-user coupons can only be used once per customer");
   if (maxDiscount !== null && (!Number.isFinite(maxDiscount) || maxDiscount < 0)) throw new Error("Max discount is invalid");
   if (totalUsageLimit !== null && (!Number.isFinite(totalUsageLimit) || totalUsageLimit < 1)) throw new Error("Total usage limit is invalid");
+  if (pushNotificationTitle !== null && pushNotificationTitle.length > 80) throw new Error("Push notification title is too long");
+  if (pushNotificationBody !== null && pushNotificationBody.length > 240) throw new Error("Push notification body is too long");
 
   return {
     code, name, type, discountType, discountValue, minOrderValue, maxDiscount, startAt, endAt,
@@ -57,6 +66,9 @@ const normalizePayload = (body: Record<string, unknown>): {
     active: body.active === undefined ? true : Boolean(body.active),
     showInCouponList: body.showInCouponList === undefined ? true : Boolean(body.showInCouponList),
     restoresOnCancellation: Boolean(body.restoresOnCancellation),
+    pushNotificationEnabled,
+    pushNotificationTitle,
+    pushNotificationBody,
   };
 };
 
@@ -68,6 +80,9 @@ const serialize = (coupon: InstanceType<typeof CustomerCoupon>) => ({
   showInCouponList: coupon.showInCouponList !== false,
   totalUsageLimit: coupon.totalUsageLimit ?? null, usedCount: coupon.usedCount, perCustomerLimit: coupon.perCustomerLimit,
   restoresOnCancellation: coupon.restoresOnCancellation,
+  pushNotificationEnabled: coupon.pushNotificationEnabled === true,
+  pushNotificationTitle: coupon.pushNotificationTitle ?? null,
+  pushNotificationBody: coupon.pushNotificationBody ?? null,
   createdAt: coupon.createdAt, updatedAt: coupon.updatedAt,
 });
 
@@ -138,3 +153,74 @@ export const deleteAdminCustomerCouponController = async (req: AuthenticatedAdmi
     res.status(400).json({ success: false, message: error instanceof Error ? error.message : "Failed to delete customer coupon" });
   }
 };
+
+export const sendAdminCustomerCouponPushController = async (
+  req: AuthenticatedAdminRequest,
+  res: Response,
+) => {
+  try {
+    if (!mongoose.isValidObjectId(String(req.params.id))) {
+      throw new Error("Invalid coupon ID");
+    }
+
+    const audience = req.body?.audience;
+    const allowedAudiences: CustomerCouponPushAudience[] = [
+      "all",
+      "new_users",
+      "inactive_30d",
+      "specific_outlet",
+      "segment",
+    ];
+
+    if (!allowedAudiences.includes(audience)) {
+      throw new Error("Invalid customer push audience");
+    }
+
+    const segment = req.body?.segment;
+    const allowedSegments: CustomerCouponPushSegment[] = [
+      "never_ordered",
+      "frequent",
+      "high_value",
+    ];
+
+    if (audience === "segment" && !allowedSegments.includes(segment)) {
+      throw new Error("Invalid customer segment");
+    }
+
+    if (
+      audience === "specific_outlet" &&
+      (typeof req.body?.outletId !== "string" || !req.body.outletId.trim())
+    ) {
+      throw new Error("Outlet is required for this audience");
+    }
+
+    if (req.admin?.role !== "owner") {
+      res.status(403).json({
+        success: false,
+        message: "Only the owner can send customer coupon push notifications",
+      });
+      return;
+    }
+
+    const result = await sendCustomerCouponPush(
+      String(req.params.id),
+      {
+        audience,
+        outletId: typeof req.body?.outletId === "string" ? req.body.outletId : undefined,
+        segment,
+      },
+    );
+
+    res.status(200).json({
+      success: true,
+      data: result,
+    });
+  } catch (error) {
+    console.error("Customer coupon push error:", error);
+    res.status(400).json({
+      success: false,
+      message: error instanceof Error ? error.message : "Failed to send customer coupon push",
+    });
+  }
+};
+

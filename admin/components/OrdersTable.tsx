@@ -9,6 +9,8 @@ import {
 
 import {
   getOrders,
+  acceptOrder,
+  cancelOrder,
   updateOrderStatus,
   type Order,
   type OrderStatus,
@@ -169,7 +171,7 @@ const getFilterMatch = (
 };
 
 export default function OrdersTable() {
-  const { outletId, loading: outletLoading } = useAdminOutlet();
+  const { outletId, loading: outletLoading, isOwner } = useAdminOutlet();
   const [
     orders,
     setOrders,
@@ -554,6 +556,83 @@ export default function OrdersTable() {
     };
   }, []);
 
+
+  const handleAcceptOrder = async (): Promise<void> => {
+    if (!selectedOrder) return;
+
+    try {
+      setStatusSaving(true);
+      setStatusError(null);
+
+      const updatedOrder = await acceptOrder(
+        selectedOrder.orderId,
+        outletId,
+      );
+
+      setSelectedOrder(updatedOrder);
+      setOrders((current) =>
+        current.map((order) =>
+          order._id === updatedOrder._id ? updatedOrder : order,
+        ),
+      );
+
+      alertOrderIdsRef.current.delete(updatedOrder._id);
+      if (
+        alertOrderIdsRef.current.size === 0
+      ) {
+        stopNewOrderAlert();
+      }
+    } catch (error) {
+      setStatusError(
+        error instanceof Error
+          ? error.message
+          : "Failed to accept order",
+      );
+    } finally {
+      setStatusSaving(false);
+    }
+  };
+
+  const handleCancelOrder = async (): Promise<void> => {
+    if (!selectedOrder || !isOwner || !outletId) return;
+
+    if (!window.confirm(`Cancel order ${selectedOrder.orderId}?`)) {
+      return;
+    }
+
+    try {
+      setStatusSaving(true);
+      setStatusError(null);
+
+      const updatedOrder = await cancelOrder(
+        selectedOrder.orderId,
+        outletId,
+        "Cancelled by owner",
+      );
+
+      setSelectedOrder(updatedOrder);
+      setOrders((current) =>
+        current.map((order) =>
+          order._id === updatedOrder._id ? updatedOrder : order,
+        ),
+      );
+
+      alertOrderIdsRef.current.delete(updatedOrder._id);
+      if (
+        alertOrderIdsRef.current.size === 0
+      ) {
+        stopNewOrderAlert();
+      }
+    } catch (error) {
+      setStatusError(
+        error instanceof Error
+          ? error.message
+          : "Failed to cancel order",
+      );
+    } finally {
+      setStatusSaving(false);
+    }
+  };
 
   // ==========================================================
   // UPDATE ORDER STATUS
@@ -1207,41 +1286,66 @@ export default function OrdersTable() {
                   </p>
 
 
-                  <select
-                    value={
-                      selectedOrder.orderStatus
-                    }
-                    disabled={
-                      statusSaving
-                    }
-                    onChange={(event) => {
+                  <p className="mt-3 rounded-xl border border-zinc-300 bg-zinc-50 px-3 py-2.5 text-sm font-semibold capitalize text-zinc-950">
+                    {selectedOrder.orderStatus.replace("_", " ")}
+                  </p>
 
-                      void handleStatusChange(
-                        event.target.value as OrderStatus
-                      );
+                  {selectedOrder.orderStatus === "pending" || selectedOrder.orderStatus === "confirmed" ? (
+                    <button
+                      type="button"
+                      disabled={statusSaving}
+                      onClick={() => void handleAcceptOrder()}
+                      className="mt-3 w-full rounded-xl bg-pink-600 px-4 py-3 text-sm font-bold text-white disabled:opacity-60"
+                    >
+                      ACCEPT ORDER
+                    </button>
+                  ) : null}
 
-                    }}
-                    className="mt-3 w-full rounded-xl border border-zinc-400 bg-white px-3 py-2.5 text-sm font-semibold capitalize text-zinc-950 outline-none focus:border-pink-600 focus:ring-2 focus:ring-pink-200"
-                  >
+                  {selectedOrder.orderStatus === "preparing" ? (
+                    <button
+                      type="button"
+                      disabled={statusSaving}
+                      onClick={() => void handleStatusChange("ready")}
+                      className="mt-3 w-full rounded-xl border border-zinc-400 bg-white px-4 py-3 text-sm font-bold text-zinc-950 disabled:opacity-60"
+                    >
+                      MARK AS READY
+                    </button>
+                  ) : null}
 
-                    <option value="pending">
-                      Pending
-                    </option>
+                  {selectedOrder.orderStatus === "ready" ? (
+                    <button
+                      type="button"
+                      disabled={statusSaving}
+                      onClick={() => void handleStatusChange("delivery")}
+                      className="mt-3 w-full rounded-xl border border-zinc-400 bg-white px-4 py-3 text-sm font-bold text-zinc-950 disabled:opacity-60"
+                    >
+                      OUT FOR DELIVERY
+                    </button>
+                  ) : null}
 
-                    <option value="confirmed">
-                      Confirmed
-                    </option>
+                  {selectedOrder.orderStatus === "delivery" ? (
+                    <button
+                      type="button"
+                      disabled={statusSaving}
+                      onClick={() => void handleStatusChange("completed")}
+                      className="mt-3 w-full rounded-xl border border-zinc-400 bg-white px-4 py-3 text-sm font-bold text-zinc-950 disabled:opacity-60"
+                    >
+                      MARK COMPLETED
+                    </button>
+                  ) : null}
 
-                    <option value="completed">
-                      Completed
-                    </option>
-
-                    <option value="cancelled">
-                      Cancelled
-                    </option>
-
-                  </select>
-
+                  {isOwner &&
+                  selectedOrder.orderStatus !== "completed" &&
+                  selectedOrder.orderStatus !== "cancelled" ? (
+                    <button
+                      type="button"
+                      disabled={statusSaving}
+                      onClick={() => void handleCancelOrder()}
+                      className="mt-3 w-full rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm font-bold text-red-800 disabled:opacity-60"
+                    >
+                      CANCEL ORDER (OWNER)
+                    </button>
+                  ) : null}
 
                   {statusSaving && (
                     <p className="mt-2 text-xs text-zinc-600">

@@ -177,6 +177,7 @@ export interface IOrder
   acceptedBy?: string | null;
 
   acceptedAt?: Date | null;
+  completedAt?: Date | null;
 
   // ----------------------------------------------------------
   // TIMESTAMPS
@@ -636,6 +637,11 @@ const orderSchema =
       acceptedAt: {
         type: Date,
         default: null,
+      },
+      completedAt: {
+        type: Date,
+        default: null,
+        index: true,
       },
     },
     {

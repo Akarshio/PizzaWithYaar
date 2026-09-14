@@ -17,6 +17,7 @@ import {
 import { Order } from "./order.model.js";
 import { Payment } from "../payments/payment.model.js";
 import { assertOrderStatusTransition } from "./orderStatus.service.js";
+import { sendCustomerOrderPush } from "../customers/customerOrderPush.service.js";
 
 // ============================================================
 // CREATE ORDER ITEM INPUT
@@ -894,6 +895,17 @@ export const createCustomerOrder =
         );
       }
 
+      const createdOrderCustomerId =
+        (createdOrder as InstanceType<typeof Order>).customerId;
+
+      if (createdOrderCustomerId) {
+        await sendCustomerOrderPush(
+          createdOrderCustomerId,
+          (createdOrder as InstanceType<typeof Order>).orderId,
+          "order_placed",
+        );
+      }
+
       return {
         order: createdOrder,
         payment: createdPayment,
@@ -1109,6 +1121,12 @@ export const cancelCustomerOrder = async (
         throw new Error("Order is already cancelled");
       }
 
+      if (order.orderStatus !== "pending") {
+        throw new Error(
+          "Only pending orders can be cancelled by the customer",
+        );
+      }
+
       // ========================================================
       // ONLY CUSTOMER-CANCELLABLE PAYMENT STATES
       // ========================================================
@@ -1206,6 +1224,20 @@ export const cancelCustomerOrder = async (
     if (!cancelledOrder) {
       throw new Error(
         "Order cancellation transaction failed",
+      );
+    }
+
+    const cancelledOrderCustomerId =
+      (cancelledOrder as InstanceType<typeof Order>).customerId;
+
+    if (
+      (cancelledOrder as InstanceType<typeof Order>).source === "customer_app" &&
+      cancelledOrderCustomerId
+    ) {
+      await sendCustomerOrderPush(
+        cancelledOrderCustomerId,
+        (cancelledOrder as InstanceType<typeof Order>).orderId,
+        "cancelled",
       );
     }
 
@@ -1423,6 +1455,20 @@ export const acceptOrder =
     // ----------------------------------------------------------
 
     if (order) {
+      if (order.source === "customer_app" && order.customerId) {
+        await sendCustomerOrderPush(
+          order.customerId,
+          order.orderId,
+          "order_accepted",
+        );
+
+        await sendCustomerOrderPush(
+          order.customerId,
+          order.orderId,
+          "preparing",
+        );
+      }
+
       return {
         accepted: true,
         order,
@@ -1523,6 +1569,112 @@ export const acceptOrder =
     );
   };
 // ============================================================
+// ADMIN / OWNER - CANCEL ORDER
+// ============================================================
+
+export const cancelAdminOrder = async (
+  orderId: string,
+  outletId: string,
+  cancellationReason?: string,
+) => {
+  if (!orderId?.trim()) throw new Error("Order ID is required");
+  if (!outletId?.trim()) throw new Error("Outlet is required");
+
+  const reason =
+    typeof cancellationReason === "string"
+      ? cancellationReason.trim()
+      : "";
+
+  if (reason.length > 200) {
+    throw new Error(
+      "Cancellation reason must be 200 characters or less",
+    );
+  }
+
+  const session = await mongoose.startSession();
+
+  try {
+    let cancelledOrder: InstanceType<typeof Order> | null = null;
+    let updatedPayment: InstanceType<typeof Payment> | null = null;
+
+    await session.withTransaction(async () => {
+      const order = await Order.findOne({
+        orderId: orderId.trim(),
+        outletId: outletId.trim(),
+      }).session(session);
+
+      if (!order) {
+        throw new Error(
+          `Order "${orderId}" not found in this outlet`,
+        );
+      }
+
+      if (order.orderStatus === "completed") {
+        throw new Error("Completed orders cannot be cancelled");
+      }
+
+      if (order.orderStatus === "cancelled") {
+        throw new Error("Order is already cancelled");
+      }
+
+      const now = new Date();
+
+      order.orderStatus = "cancelled";
+      order.cancelledAt = now;
+      order.cancellationReason =
+        reason || "Cancelled by owner";
+
+      if (order.paymentStatus === "pending") {
+        order.paymentStatus = "failed";
+      }
+
+      await order.save({ session });
+      cancelledOrder = order;
+
+      const payment = await Payment.findOne({
+        orderReference: order.orderId,
+        outletId: order.outletId,
+        orderId: order._id,
+      }).session(session);
+
+      if (payment && payment.status === "pending") {
+        payment.status = "failed";
+        await payment.save({ session });
+        updatedPayment = payment;
+      }
+    });
+
+    if (!cancelledOrder) {
+      throw new Error(
+        "Order cancellation transaction failed",
+      );
+    }
+
+    const cancelledOrderCustomerId =
+      (cancelledOrder as InstanceType<typeof Order>).customerId;
+
+    if (
+      (cancelledOrder as InstanceType<typeof Order>).source === "customer_app" &&
+      cancelledOrderCustomerId
+    ) {
+      await sendCustomerOrderPush(
+        cancelledOrderCustomerId,
+        (cancelledOrder as InstanceType<typeof Order>).orderId,
+        "cancelled",
+      );
+    }
+
+    return {
+      cancelled: true,
+      order: cancelledOrder,
+      payment: updatedPayment,
+    };
+  } finally {
+    await session.endSession();
+  }
+};
+
+// ============================================================
 // UPDATE ORDER STATUS
 // ============================================================
 
@@ -1573,7 +1725,39 @@ export const updateOrderStatus =
     }
 
     order.orderStatus = status;
+
+    if (status === "completed" && !order.completedAt) {
+      order.completedAt = new Date();
+    }
+
     await order.save();
+
+    if (order.source === "customer_app" && order.customerId) {
+      if (
+        status === "ready" ||
+        status === "delivery" ||
+        status === "completed" ||
+        status === "cancelled"
+      ) {
+        await sendCustomerOrderPush(
+          order.customerId,
+          order.orderId,
+          status === "ready"
+            ? "ready"
+            : status === "delivery"
+              ? "delivery"
+              : status === "completed"
+                ? "completed"
+                : "cancelled",
+        );
+      } else if (status === "preparing") {
+        await sendCustomerOrderPush(
+          order.customerId,
+          order.orderId,
+          "preparing",
+        );
+      }
+    }
 
     return order;
   };
