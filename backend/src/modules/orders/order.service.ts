@@ -18,6 +18,8 @@ import { Order } from "./order.model.js";
 import { Payment } from "../payments/payment.model.js";
 import { assertOrderStatusTransition } from "./orderStatus.service.js";
 import { sendCustomerOrderPush } from "../customers/customerOrderPush.service.js";
+import { sendRestaurantNewOrderFcm } from "../devices/restaurantOrderNotification.service.js";
+
 
 // ============================================================
 // CREATE ORDER ITEM INPUT
@@ -906,6 +908,24 @@ export const createCustomerOrder =
         );
       }
 
+      // Customer COD orders must notify the restaurant immediately after
+      // the order/payment transaction has committed. Existing UPI/counter
+      // restaurant FCM remains on its existing payment-success path.
+      if (input.paymentMethod === "cash") {
+        await sendRestaurantNewOrderFcm({
+          orderId: (createdOrder as InstanceType<typeof Order>).orderId,
+          outletId: String(
+            (createdOrder as InstanceType<typeof Order>).outletId,
+          ),
+          total: Number(
+            (createdOrder as InstanceType<typeof Order>).total ?? 0,
+          ),
+          paymentMethod: "cash",
+          paymentStatus: "pending",
+          source: "customer_app",
+        });
+      }
+
       return {
         order: createdOrder,
         payment: createdPayment,
@@ -1227,16 +1247,16 @@ export const cancelCustomerOrder = async (
       );
     }
 
-    const cancelledOrderCustomerId =
-      (cancelledOrder as InstanceType<typeof Order>).customerId;
+    const cancelledOrderToNotify =
+      cancelledOrder as InstanceType<typeof Order>;
 
     if (
-      (cancelledOrder as InstanceType<typeof Order>).source === "customer_app" &&
-      cancelledOrderCustomerId
+      cancelledOrderToNotify.source === "customer_app" &&
+      cancelledOrderToNotify.customerId
     ) {
       await sendCustomerOrderPush(
-        cancelledOrderCustomerId,
-        (cancelledOrder as InstanceType<typeof Order>).orderId,
+        cancelledOrderToNotify.customerId,
+        cancelledOrderToNotify.orderId,
         "cancelled",
       );
     }
@@ -1650,16 +1670,16 @@ export const cancelAdminOrder = async (
       );
     }
 
-    const cancelledOrderCustomerId =
-      (cancelledOrder as InstanceType<typeof Order>).customerId;
+    const cancelledOrderToNotify =
+      cancelledOrder as InstanceType<typeof Order>;
 
     if (
-      (cancelledOrder as InstanceType<typeof Order>).source === "customer_app" &&
-      cancelledOrderCustomerId
+      cancelledOrderToNotify.source === "customer_app" &&
+      cancelledOrderToNotify.customerId
     ) {
       await sendCustomerOrderPush(
-        cancelledOrderCustomerId,
-        (cancelledOrder as InstanceType<typeof Order>).orderId,
+        cancelledOrderToNotify.customerId,
+        cancelledOrderToNotify.orderId,
         "cancelled",
       );
     }
