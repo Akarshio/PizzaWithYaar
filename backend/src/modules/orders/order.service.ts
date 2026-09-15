@@ -19,6 +19,7 @@ import { Payment } from "../payments/payment.model.js";
 import { assertOrderStatusTransition } from "./orderStatus.service.js";
 import { sendCustomerOrderPush } from "../customers/customerOrderPush.service.js";
 import { sendRestaurantNewOrderFcm } from "../devices/restaurantOrderNotification.service.js";
+import { calculateEtaForOrder, type CustomerEta } from "../eta/eta.service.js";
 
 
 // ============================================================
@@ -1065,7 +1066,28 @@ export const getCustomerOrderById =
       );
     }
 
-    return order;
+    let customerEta: CustomerEta | null = null;
+
+    try {
+      customerEta =
+        await calculateEtaForOrder(
+          order,
+        );
+    } catch (error) {
+      console.warn(
+        "[ETA] Customer order read ETA calculation failed",
+        error instanceof Error
+          ? error.message
+          : error,
+      );
+    }
+
+    return {
+      ...order,
+      ...(customerEta
+        ? { customerEta }
+        : {}),
+    };
   };
 
 // ============================================================

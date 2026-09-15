@@ -2,6 +2,7 @@
 import { Types } from "mongoose";
 import CustomerAddress from "../addresses/address.model.js";
 import { Outlet } from "../outlets/outlet.model";
+import { calculateCustomerEta, type CustomerEta } from "../eta/eta.service.js";
 
 const DELIVERY_RADIUS_KM = Number(
   process.env.CUSTOMER_DELIVERY_RADIUS_KM ?? "7",
@@ -145,6 +146,7 @@ export interface ServiceabilityResult {
     latitude: number;
     longitude: number;
   } | null;
+  eta?: CustomerEta | null;
 }
 
 type DeliveryScheduleDay =
@@ -466,6 +468,37 @@ export const checkCustomerServiceability =
           )
         : null;
 
+    let eta: CustomerEta | null = null;
+
+    if (available) {
+      try {
+        eta =
+          await calculateCustomerEta({
+            outletId:
+              nearestOutlet._id.toString(),
+            outletLatitude:
+              nearestOutlet.location?.latitude ??
+              0,
+            outletLongitude:
+              nearestOutlet.location?.longitude ??
+              0,
+            customerLatitude: latitude,
+            customerLongitude: longitude,
+            distanceKm: roundedDistance,
+            status: "pre_order",
+          });
+      } catch (error) {
+        // ETA is additive and must never break the existing
+        // serviceability response.
+        console.warn(
+          "[ETA] Pre-order ETA calculation failed",
+          error instanceof Error
+            ? error.message
+            : error,
+        );
+      }
+    }
+
     return {
       available,
       availabilityReason:
@@ -513,6 +546,7 @@ export const checkCustomerServiceability =
               0,
           }
         : null,
+      ...(available ? { eta } : {}),
     };
   };
 

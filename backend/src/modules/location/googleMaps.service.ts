@@ -19,6 +19,9 @@ const GOOGLE_PLACE_DETAILS_BASE_URL =
 const GOOGLE_GEOCODE_LOCATION_URL =
   "https://geocode.googleapis.com/v4/geocode/location";
 
+const GOOGLE_ROUTES_COMPUTE_URL =
+  "https://routes.googleapis.com/directions/v2:computeRoutes";
+
 const getGoogleMapsApiKey = (): string => {
   const apiKey =
     process.env.GOOGLE_MAPS_SERVER_API_KEY?.trim();
@@ -753,3 +756,108 @@ export const isGoogleMapsConfigured =
     Boolean(
       process.env.GOOGLE_MAPS_SERVER_API_KEY?.trim(),
     );
+
+
+// ============================================================
+// DRIVING ROUTE / ETA SUPPORT
+//
+// This is intentionally additive. Existing Places, Place Details,
+// and Reverse Geocoding behaviour is unchanged.
+// ============================================================
+
+export const getDrivingRouteEstimate =
+  async (
+    origin: Coordinates,
+    destination: Coordinates,
+  ): Promise<{
+    durationSeconds: number;
+  }> => {
+    const from = validateCoordinates(
+      origin.latitude,
+      origin.longitude,
+    );
+
+    const to = validateCoordinates(
+      destination.latitude,
+      destination.longitude,
+    );
+
+    try {
+      const response =
+        await googleClient.post(
+          GOOGLE_ROUTES_COMPUTE_URL,
+          {
+            origin: {
+              location: {
+                latLng: {
+                  latitude: from.latitude,
+                  longitude: from.longitude,
+                },
+              },
+            },
+            destination: {
+              location: {
+                latLng: {
+                  latitude: to.latitude,
+                  longitude: to.longitude,
+                },
+              },
+            },
+            travelMode: "DRIVE",
+            routingPreference: "TRAFFIC_AWARE",
+            computeAlternativeRoutes: false,
+            routeModifiers: {
+              avoidTolls: false,
+              avoidHighways: false,
+              avoidFerries: false,
+            },
+            languageCode: getLanguageCode(),
+            units: "METRIC",
+          },
+          {
+            headers: {
+              "Content-Type": "application/json",
+              "X-Goog-Api-Key": getGoogleMapsApiKey(),
+              "X-Goog-FieldMask":
+                "routes.duration",
+            },
+          },
+        );
+
+      const route =
+        response.data?.routes?.[0];
+
+      const durationText =
+        typeof route?.duration === "string"
+          ? route.duration.trim()
+          : "";
+
+      const durationMatch =
+        durationText.match(
+          /^(\d+(?:\.\d+)?)s$/i,
+        );
+
+      const durationSeconds =
+        durationMatch
+          ? Number(durationMatch[1])
+          : NaN;
+
+      if (
+        !Number.isFinite(durationSeconds) ||
+        durationSeconds <= 0
+      ) {
+        throw new Error(
+          "Google Routes API returned no usable route duration",
+        );
+      }
+
+      return {
+        durationSeconds,
+      };
+    } catch (error) {
+      throw normalizeGoogleError(
+        error,
+        "driving route calculation",
+      );
+    }
+  };
