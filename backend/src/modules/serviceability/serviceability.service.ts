@@ -400,6 +400,30 @@ export const checkCustomerServiceability =
         ),
       );
 
+    const nearestOutletInfo = {
+      id:
+        nearestOutlet._id.toString(),
+
+      code:
+        nearestOutlet.code,
+
+      name:
+        nearestOutlet.name,
+
+      address:
+        nearestOutlet.location?.address ??
+        "",
+
+      latitude:
+        nearestOutlet.location?.latitude ??
+        0,
+
+      longitude:
+        nearestOutlet.location?.longitude ??
+        0,
+    };
+
+
     // Delivery ON/OFF is intentionally checked only after the same
     // nearest active outlet has been resolved. This preserves the
     // existing outlet-selection behaviour while adding the new
@@ -414,7 +438,7 @@ export const checkCustomerServiceability =
         distanceKm:
           roundedDistance,
         deliveryCharge: null,
-        outlet: null,
+        outlet: nearestOutletInfo,
       };
     }
 
@@ -449,7 +473,7 @@ export const checkCustomerServiceability =
         distanceKm:
           roundedDistance,
         deliveryCharge: null,
-        outlet: null,
+        outlet: nearestOutletInfo,
       };
     }
 
@@ -520,32 +544,7 @@ export const checkCustomerServiceability =
           activeSlotInfo.endTime,
       },
 
-      outlet: available
-        ? {
-            id:
-              nearestOutlet._id.toString(),
-
-            code:
-              nearestOutlet.code,
-
-            name:
-              nearestOutlet.name,
-
-            address:
-              nearestOutlet.location
-                ?.address ?? "",
-
-            latitude:
-              nearestOutlet.location
-                ?.latitude ??
-              0,
-
-            longitude:
-              nearestOutlet.location
-                ?.longitude ??
-              0,
-          }
-        : null,
+      outlet: nearestOutletInfo,
       ...(available ? { eta } : {}),
     };
   };

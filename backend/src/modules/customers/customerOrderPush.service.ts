@@ -1,6 +1,8 @@
 import type { Types } from 'mongoose';
 import { getFirebaseMessaging } from '../../config/firebaseAdmin.js';
 import { CustomerDevice } from './customerDevice.model.js';
+import { Order } from '../orders/order.model.js';
+import { calculateEtaForOrder, type CustomerEta } from '../eta/eta.service.js';
 
 export type CustomerOrderNotificationEvent =
   | 'order_placed'
@@ -41,7 +43,7 @@ const EVENT_COPY: Record<
     orderStatus: 'delivery',
   },
   completed: {
-    title: 'Completed',
+    title: 'Delivered',
     body: orderId => `Your order #${orderId} has been completed. Enjoy!`,
     orderStatus: 'completed',
   },
@@ -98,6 +100,36 @@ export const sendCustomerOrderPush = async (
     if (!tokens.length) return;
 
     const copy = EVENT_COPY[event];
+
+    let customerEta: CustomerEta | null = null;
+
+    try {
+      const order = await Order.findOne({
+        orderId: orderId.trim(),
+        customerId,
+        source: 'customer_app',
+      }).lean();
+
+      if (order) {
+        customerEta = await calculateEtaForOrder(order);
+      }
+    } catch (error) {
+      console.warn('[CUSTOMER_ORDER_FCM] ETA calculation failed', {
+        orderId,
+        event,
+        error: error instanceof Error ? error.message : error,
+      });
+    }
+
+    const isEtaNotificationEvent =
+      event !== 'completed' &&
+      event !== 'cancelled';
+
+    const notificationBody =
+      isEtaNotificationEvent && customerEta
+        ? `Deliver in ${customerEta.minMinutes} minutes.`
+        : copy.body(orderId);
+
     const messaging = getFirebaseMessaging();
     const invalidTokens: string[] = [];
 
@@ -106,12 +138,19 @@ export const sendCustomerOrderPush = async (
         tokens: tokenChunk,
         notification: {
           title: copy.title,
-          body: copy.body(orderId),
+          body: notificationBody,
         },
         data: {
           type: 'ORDER_STATUS',
           orderId,
           orderStatus: copy.orderStatus,
+          ...(customerEta
+            ? {
+                etaMinMinutes: String(customerEta.minMinutes),
+                etaMaxMinutes: String(customerEta.maxMinutes),
+                etaSource: customerEta.source,
+              }
+            : {}),
         },
       });
 
