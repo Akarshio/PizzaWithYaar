@@ -280,7 +280,7 @@ export const sendOtp = async (
 
   try {
     await axios.post(
-      "https://www.fast2sms.com/dev/bulkV2",
+      "https://www.fast2sms.com/dev/otp/send",
       {
         route: "q",
         message: `Your Pizza With Yaar verification OTP is ${otp}. It is valid for 5 minutes. Do not share this OTP with anyone.`,

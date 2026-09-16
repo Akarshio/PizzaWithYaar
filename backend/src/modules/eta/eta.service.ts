@@ -9,8 +9,8 @@ import { getDrivingRouteEstimate } from "../location/googleMaps.service.js";
 // The travel leg is restaurant -> customer.
 // ============================================================
 
-const DEFAULT_PREP_MINUTES = 20;
-const DEFAULT_PREP_MAX_MINUTES = 30;
+const DEFAULT_PREP_MINUTES = 15;
+const DEFAULT_PREP_MAX_MINUTES = 25;
 const DEFAULT_BUFFER_MINUTES = 3;
 const DEFAULT_LOAD_STEP_ORDERS = 3;
 const DEFAULT_LOAD_STEP_MINUTES = 5;
