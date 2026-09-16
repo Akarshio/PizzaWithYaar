@@ -10,7 +10,7 @@ import { getDrivingRouteEstimate } from "../location/googleMaps.service.js";
 // ============================================================
 
 const DEFAULT_PREP_MINUTES = 15;
-const DEFAULT_PREP_MAX_MINUTES = 25;
+const DEFAULT_PREP_MAX_MINUTES = 20;
 const DEFAULT_BUFFER_MINUTES = 3;
 const DEFAULT_LOAD_STEP_ORDERS = 3;
 const DEFAULT_LOAD_STEP_MINUTES = 5;
