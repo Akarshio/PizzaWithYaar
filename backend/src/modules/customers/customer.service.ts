@@ -247,6 +247,12 @@ export const sendOtp = async (
   const apiKey =
     process.env.FAST2SMS_API_KEY?.trim();
 
+  // Approved Smart OTP Template ID from Fast2SMS dashboard.
+  // Can be overridden through Cloud Run environment variables.
+  const otpId =
+    process.env.FAST2SMS_OTP_ID?.trim() ||
+    "6f4b694c97";
+
   if (!apiKey) {
     throw new Error(
       "Fast2SMS is not configured. Set FAST2SMS_API_KEY on the backend.",
@@ -282,16 +288,19 @@ export const sendOtp = async (
     await axios.post(
       "https://www.fast2sms.com/dev/otp/send",
       {
-        route: "q",
-        message: `Your Pizza With Yaar verification OTP is ${otp}. It is valid for 5 minutes. Do not share this OTP with anyone.`,
-        numbers: normalizedPhone,
-        sms_details: "0",
+        mobile: normalizedPhone,
+        otp_id: otpId,
+        otp_expiry: Math.max(
+          1,
+          Math.floor(OTP_TTL_MS / 60000),
+        ),
+        otp_length: otp.length,
+        otp,
       },
       {
         headers: {
           Authorization: apiKey,
-          "Content-Type":
-            "application/json",
+          "Content-Type": "application/json",
         },
         timeout: 10000,
       },
