@@ -18,7 +18,10 @@ import { Order } from "./order.model.js";
 import { Payment } from "../payments/payment.model.js";
 import { assertOrderStatusTransition } from "./orderStatus.service.js";
 import { sendCustomerOrderPush } from "../customers/customerOrderPush.service.js";
-import { sendRestaurantNewOrderFcm } from "../devices/restaurantOrderNotification.service.js";
+import {
+  sendRestaurantNewOrderFcm,
+  sendRestaurantOrderAcceptedFcm,
+} from "../devices/restaurantOrderNotification.service.js";
 import { calculateEtaForOrder, type CustomerEta } from "../eta/eta.service.js";
 
 
@@ -1497,6 +1500,15 @@ export const acceptOrder =
     // ----------------------------------------------------------
 
     if (order) {
+      // Notify every active restaurant device in this outlet that this
+      // specific order has been accepted. The Restaurant App uses this
+      // data-only event to stop the native background/lock-screen alert
+      // for this order while keeping any other pending orders active.
+      await sendRestaurantOrderAcceptedFcm({
+        orderId: order.orderId,
+        outletId: String(order.outletId),
+      });
+
       if (order.source === "customer_app" && order.customerId) {
         await sendCustomerOrderPush(
           order.customerId,
