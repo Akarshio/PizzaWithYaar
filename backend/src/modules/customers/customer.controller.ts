@@ -10,6 +10,7 @@ import {
   verifyOtp,
   getCustomerById,
   updateCustomerProfile,
+  deleteCustomerAccount,
 } from "./customer.service.js";
 
 import type {
@@ -434,3 +435,51 @@ export const createCustomerOrderController =
       });
     }
   };
+
+// ============================================================
+// CUSTOMER - DELETE ACCOUNT
+// ============================================================
+
+export const deleteMyAccountController =
+  async (
+    req: AuthenticatedCustomerRequest,
+    res: Response,
+  ): Promise<void> => {
+    try {
+      const customerId =
+        req.customer?.id;
+
+      if (!customerId) {
+        res.status(401).json({
+          success: false,
+          message:
+            "Customer authentication required",
+        });
+
+        return;
+      }
+
+      const result =
+        await deleteCustomerAccount(
+          customerId,
+        );
+
+      res.status(200).json({
+        success: true,
+        message:
+          "Customer account deleted successfully",
+        data: {
+          deleted: result.deleted,
+        },
+      });
+    } catch (error) {
+      res.status(400).json({
+        success: false,
+        message:
+          error instanceof Error
+            ? error.message
+            : "Failed to delete customer account",
+      });
+    }
+  };
+
