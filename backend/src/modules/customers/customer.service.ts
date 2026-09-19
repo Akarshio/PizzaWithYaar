@@ -1,9 +1,20 @@
 import crypto from "node:crypto";
 import axios from "axios";
 import jwt from "jsonwebtoken";
+import mongoose from "mongoose";
 
 import Customer from "./customer.model.js";
 import CustomerSession from "./customerSession.model.js";
+import { CustomerDevice } from "./customerDevice.model.js";
+import CustomerAddress from "../addresses/address.model.js";
+import {
+  blockCustomerCodByPhone,
+  getCustomerCodRestriction,
+  getCustomerIdentityHash,
+  normalizeCustomerPhone as normalizePhone,
+  releaseCustomerCodByPhone,
+  resolveCustomerCodEligibility,
+} from "./customerCodRestriction.service.js";
 
 const OTP_TTL_MS =
   Number(
@@ -30,27 +41,6 @@ const REFRESH_TOKEN_TTL_DAYS =
       "180",
   );
 
-const normalizePhone = (
-  phone: string,
-): string => {
-  const normalized = phone.replace(/\D/g, "");
-
-  if (
-    normalized.length === 12 &&
-    normalized.startsWith("91")
-  ) {
-    return normalized.slice(2);
-  }
-
-  if (normalized.length !== 10) {
-    throw new Error(
-      "Valid 10-digit Indian phone number is required",
-    );
-  }
-
-  return normalized;
-};
-
 const hashValue = (
   value: string,
 ): string =>
@@ -63,6 +53,61 @@ const generateOtp = (): string =>
   crypto
     .randomInt(100000, 1000000)
     .toString();
+
+/**
+ * Optional Google Play reviewer access.
+ *
+ * Disabled unless PLAY_REVIEW_ACCESS_ENABLED=true. When enabled, only the
+ * specifically configured reviewer phone receives the configured reviewer OTP
+ * through the normal OTP verification flow. Each request re-issues the same
+ * configured credential, while normal single-use/expiry verification remains
+ * unchanged; no OTP is returned to the app.
+ * Keep both values in secret-managed backend environment variables.
+ */
+const getPlayReviewOtp = (
+  normalizedPhone: string,
+): string | null => {
+  if (
+    process.env.PLAY_REVIEW_ACCESS_ENABLED?.trim() !==
+    "true"
+  ) {
+    return null;
+  }
+
+  const configuredPhone =
+    process.env.PLAY_REVIEW_PHONE?.trim();
+  const configuredOtp =
+    process.env.PLAY_REVIEW_OTP?.trim();
+
+  if (!configuredPhone || !configuredOtp) {
+    throw new Error(
+      "Play reviewer access is enabled but PLAY_REVIEW_PHONE or PLAY_REVIEW_OTP is not configured.",
+    );
+  }
+
+  let normalizedConfiguredPhone: string;
+
+  try {
+    normalizedConfiguredPhone =
+      normalizePhone(configuredPhone);
+  } catch {
+    throw new Error(
+      "PLAY_REVIEW_PHONE must be a valid 10-digit Indian mobile number.",
+    );
+  }
+
+  if (normalizedConfiguredPhone !== normalizedPhone) {
+    return null;
+  }
+
+  if (!/^\d{6}$/.test(configuredOtp)) {
+    throw new Error(
+      "PLAY_REVIEW_OTP must be exactly 6 digits.",
+    );
+  }
+
+  return configuredOtp;
+};
 
 const generateRefreshToken =
   (): string =>
@@ -135,23 +180,64 @@ export const setCustomerCodEligibility = async (
   customerId: string,
   enabled: boolean,
 ) => {
-  const customer =
-    await Customer.findById(customerId);
+  const session =
+    await mongoose.startSession();
 
-  if (!customer) {
-    throw new Error(
-      "Customer account not found",
+  try {
+    let updatedCustomer:
+      | InstanceType<typeof Customer>
+      | null = null;
+
+    await session.withTransaction(
+      async () => {
+        const customer =
+          await Customer.findById(
+            customerId,
+          ).session(session);
+
+        if (!customer) {
+          throw new Error(
+            "Customer account not found",
+          );
+        }
+
+        if (enabled) {
+          await releaseCustomerCodByPhone(
+            customer.phone,
+            session,
+          );
+        } else {
+          await blockCustomerCodByPhone(
+            customer.phone,
+            "ADMIN_COD_BLOCK",
+            session,
+          );
+        }
+
+        customer.cashOnDeliveryEnabled =
+          enabled;
+
+        await customer.save({
+          session,
+        });
+
+        updatedCustomer =
+          customer;
+      },
     );
+
+    if (!updatedCustomer) {
+      throw new Error(
+        "Customer COD update failed",
+      );
+    }
+
+    return getCustomerResponse(
+      updatedCustomer,
+    );
+  } finally {
+    await session.endSession();
   }
-
-  customer.cashOnDeliveryEnabled =
-    enabled;
-
-  await customer.save();
-
-  return getCustomerResponse(
-    customer,
-  );
 };
 
 export const getCustomerById = async (
@@ -174,6 +260,22 @@ export const getCustomerById = async (
     );
   }
 
+  const codEligibility =
+    await resolveCustomerCodEligibility(
+      customer.phone,
+      customer.cashOnDeliveryEnabled,
+    );
+
+  if (
+    customer.cashOnDeliveryEnabled !==
+    codEligibility.enabled
+  ) {
+    customer.cashOnDeliveryEnabled =
+      codEligibility.enabled;
+
+    await customer.save();
+  }
+
   return getCustomerResponse(
     customer,
   );
@@ -191,12 +293,33 @@ export const sendOtp = async (
     });
 
   if (!customer) {
+    const restriction =
+      await getCustomerCodRestriction(
+        normalizedPhone,
+      );
+
     customer = await Customer.create({
       phone: normalizedPhone,
       name: "",
       active: true,
-      cashOnDeliveryEnabled: true,
+      cashOnDeliveryEnabled:
+        !restriction,
     });
+  } else {
+    const codEligibility =
+      await resolveCustomerCodEligibility(
+        customer.phone,
+        customer.cashOnDeliveryEnabled,
+      );
+
+    if (
+      customer.cashOnDeliveryEnabled !==
+      codEligibility.enabled
+    ) {
+      customer.cashOnDeliveryEnabled =
+        codEligibility.enabled;
+      await customer.save();
+    }
   }
 
   if (!customer.active) {
@@ -226,7 +349,12 @@ export const sendOtp = async (
     );
   }
 
-  const otp = generateOtp();
+  const playReviewOtp =
+    getPlayReviewOtp(normalizedPhone);
+
+  const otp =
+    playReviewOtp ??
+    generateOtp();
 
   customer.otpHash =
     hashValue(otp);
@@ -252,6 +380,21 @@ export const sendOtp = async (
   const otpId =
     process.env.FAST2SMS_OTP_ID?.trim() ||
     "6f4b694c97";
+
+  if (playReviewOtp) {
+    return {
+      customerId:
+        customer._id.toString(),
+
+      expiresInSeconds:
+        Math.floor(OTP_TTL_MS / 1000),
+
+      resendAfterSeconds:
+        Math.floor(
+          OTP_RESEND_COOLDOWN_MS / 1000,
+        ),
+    };
+  }
 
   if (!apiKey) {
     throw new Error(
@@ -638,6 +781,185 @@ export const logout = async (
       },
     },
   );
+};
+
+export const setCustomerCodEligibilityByPhone =
+  async (
+    phone: string,
+    enabled: boolean,
+  ) => {
+    const normalizedPhone =
+      normalizePhone(phone);
+
+    const session =
+      await mongoose.startSession();
+
+    try {
+      let customer:
+        | InstanceType<typeof Customer>
+        | null = null;
+
+      await session.withTransaction(
+        async () => {
+          if (enabled) {
+            await releaseCustomerCodByPhone(
+              normalizedPhone,
+              session,
+            );
+          } else {
+            await blockCustomerCodByPhone(
+              normalizedPhone,
+              "ADMIN_COD_BLOCK",
+              session,
+            );
+          }
+
+          customer =
+            await Customer.findOne({
+              phone: normalizedPhone,
+            }).session(session);
+
+          if (customer) {
+            customer.cashOnDeliveryEnabled =
+              enabled;
+
+            await customer.save({
+              session,
+            });
+          }
+        },
+      );
+
+      return {
+        identityHash:
+          getCustomerIdentityHash(
+            normalizedPhone,
+          ),
+        customer: customer
+          ? getCustomerResponse(
+              customer,
+            )
+          : null,
+        cashOnDeliveryEnabled:
+          enabled,
+      };
+    } finally {
+      await session.endSession();
+    }
+  };
+
+export const deleteCustomerAccount = async (
+  customerId: string,
+) => {
+  if (
+    !customerId ||
+    !customerId.trim()
+  ) {
+    throw new Error(
+      "Customer is required",
+    );
+  }
+
+  if (!mongoose.isValidObjectId(customerId)) {
+    throw new Error(
+      "Invalid customer ID",
+    );
+  }
+
+  const session =
+    await mongoose.startSession();
+
+  try {
+    let codRestrictionRetained =
+      false;
+
+    await session.withTransaction(
+      async () => {
+        const customer =
+          await Customer.findById(
+            customerId,
+          ).session(session);
+
+        if (!customer) {
+          throw new Error(
+            "Customer account not found",
+          );
+        }
+
+        if (!customer.active) {
+          throw new Error(
+            "Customer account is inactive",
+          );
+        }
+
+        /*
+         * Preserve an existing active identity-level COD
+         * restriction. For legacy blocked customers that
+         * only have cashOnDeliveryEnabled=false, create the
+         * minimum identity-level restriction before deleting
+         * the account so account recreation cannot bypass it.
+         */
+        let restriction =
+          await getCustomerCodRestriction(
+            customer.phone,
+            session,
+          );
+
+        if (
+          !restriction &&
+          !customer.cashOnDeliveryEnabled
+        ) {
+          restriction =
+            await blockCustomerCodByPhone(
+              customer.phone,
+              "LEGACY_COD_BLOCK",
+              session,
+            );
+        }
+
+        codRestrictionRetained =
+          Boolean(restriction);
+
+        /*
+         * Delete account-scoped authentication and
+         * notification records immediately.
+         */
+        await CustomerSession.deleteMany({
+          customerId: customer._id,
+        }).session(session);
+
+        await CustomerDevice.deleteMany({
+          customerId: customer._id,
+        }).session(session);
+
+        /*
+         * Saved addresses are direct account data and are
+         * removed with the deleted account.
+         */
+        await CustomerAddress.deleteMany({
+          customerId: customer._id,
+        }).session(session);
+
+        /*
+         * Historical order/payment records are intentionally
+         * not deleted here. They can be required for order,
+         * payment, accounting, audit, dispute, and security
+         * purposes and are covered by the application's
+         * documented retention policy.
+         */
+        await Customer.deleteOne({
+          _id: customer._id,
+        }).session(session);
+      },
+    );
+
+    return {
+      deleted: true,
+      codRestrictionRetained,
+    };
+  } finally {
+    await session.endSession();
+  }
 };
 
 export const updateCustomerProfile = async (

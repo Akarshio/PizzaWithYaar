@@ -23,6 +23,7 @@ import {
   sendRestaurantOrderAcceptedFcm,
 } from "../devices/restaurantOrderNotification.service.js";
 import { calculateEtaForOrder, type CustomerEta } from "../eta/eta.service.js";
+import { resolveCustomerCodEligibility } from "../customers/customerCodRestriction.service.js";
 
 
 // ============================================================
@@ -745,15 +746,40 @@ export const createCustomerOrder =
     // ========================================================
     // COD PERMISSION
     // ========================================================
+    //
+    // The legacy customer flag remains the UI-facing state,
+    // but the backend identity-level restriction is authoritative.
+    // This prevents account deletion + re-registration from
+    // bypassing an existing COD restriction.
+    // ========================================================
 
     if (
       input.paymentMethod ===
-        "cash" &&
-      !customer.cashOnDeliveryEnabled
+        "cash"
     ) {
-      throw new Error(
-        "Cash on Delivery is disabled for this customer",
-      );
+      const codEligibility =
+        await resolveCustomerCodEligibility(
+          customer.phone,
+          customer.cashOnDeliveryEnabled,
+        );
+
+      if (
+        customer.cashOnDeliveryEnabled !==
+        codEligibility.enabled
+      ) {
+        customer.cashOnDeliveryEnabled =
+          codEligibility.enabled;
+
+        await customer.save();
+      }
+
+      if (
+        !codEligibility.enabled
+      ) {
+        throw new Error(
+          "Cash on Delivery is disabled for this customer",
+        );
+      }
     }
 
     // ========================================================

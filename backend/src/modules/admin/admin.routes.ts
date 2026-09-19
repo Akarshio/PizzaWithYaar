@@ -32,6 +32,7 @@ import {
 
 import {
   updateCustomerCodEligibility,
+  updateCustomerCodEligibilityByPhone,
 } from "../customers/customer.admin.controller.js";
 
 const router =
@@ -153,6 +154,15 @@ router.get(
 // This changes only the customer's future COD eligibility.
 // It does NOT mark an existing COD payment as paid.
 // ============================================================
+
+router.patch(
+  "/customer/cod-status-by-phone",
+  requireAdminAuth,
+  requireAdminRole(
+    "owner",
+  ),
+  updateCustomerCodEligibilityByPhone,
+);
 
 router.patch(
   "/customer/:customerId/cod-status",

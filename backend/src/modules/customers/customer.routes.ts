@@ -9,6 +9,7 @@ import {
   sendOtpController,
   updateMeController,
   verifyOtpController,
+  deleteMyAccountController,
 } from "./customer.controller.js";
 
 import {
@@ -75,6 +76,12 @@ router.patch(
   "/me",
   requireCustomerAuth,
   updateMeController,
+);
+
+router.delete(
+  "/me",
+  requireCustomerAuth,
+  deleteMyAccountController,
 );
 
 router.post(
