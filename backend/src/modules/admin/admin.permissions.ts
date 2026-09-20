@@ -10,7 +10,10 @@ export type AdminPermission =
   | "customer_coupons.push"
   | "festivals.read"
   | "festivals.write"
-  | "festivals.delete";
+  | "festivals.delete"
+  | "animated_hero.read"
+  | "animated_hero.write"
+  | "animated_hero.delete";
 
 const MANAGER_PERMISSIONS: ReadonlySet<AdminPermission> = new Set([
   "customer_coupons.read",

@@ -24,6 +24,10 @@ import appConfigRoutes from "./modules/app-config/app-config.routes.js";
 import couponRoutes from "./modules/coupons/coupon.routes.js";
 import customerHomeRoutes from "./modules/customerHome/customerHome.routes.js";
 import appConfigAdminRoutes from "./modules/admin/app-config.admin.routes.js";
+import {
+  animatedHeroAdminRoutes,
+  animatedHeroRoutes,
+} from "./modules/animated-hero/animated-hero.routes.js";
 
 const app = express();
 
@@ -58,6 +62,11 @@ app.use(
     message:
       "Too many API requests. Please try again later.",
   }),
+);
+
+app.use(
+  "/api/animated-hero",
+  animatedHeroRoutes,
 );
 
 // ============================================================
@@ -131,6 +140,11 @@ app.use(
 app.use(
   "/api/admin/app-config",
   appConfigAdminRoutes
+);
+
+app.use(
+  "/api/admin/animated-hero",
+  animatedHeroAdminRoutes,
 );
 
 app.get(
