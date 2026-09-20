@@ -79,6 +79,12 @@ const navigation: NavigationGroup[] = [
         href: "/admin/festivals",
         icon: "✦",
       },
+      {
+        label: "Animated Hero",
+        href: "/admin/animated-hero",
+        icon: "▶",
+        ownerOnly: true,
+      },
     ],
   },
   {

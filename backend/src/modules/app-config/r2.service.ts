@@ -52,3 +52,60 @@ export async function assertFestivalAssetExists(assetKey: string): Promise<void>
   const client = getClient();
   await client.send(new HeadObjectCommand({ Bucket: bucket, Key: assetKey }));
 }
+
+export function buildAnimatedHeroAssetKey(
+  heroId: string,
+  prefix = "lottie",
+  extension = "json",
+): string {
+  const safeId = heroId
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, "-");
+  const safePrefix = prefix
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, "-") || "lottie";
+  const safeExtension =
+    extension.toLowerCase().replace(/[^a-z0-9]/g, "") || "json";
+  const stamp = new Date()
+    .toISOString()
+    .replace(/[-:TZ.]/g, "")
+    .slice(0, 14);
+  const random = Math.random().toString(36).slice(2, 8);
+
+  return `${safePrefix}/animated-hero/${safeId}/hero-${stamp}-${random}.${safeExtension}`;
+}
+
+export async function createAnimatedHeroUploadUrl(
+  assetKey: string,
+  contentType: string,
+): Promise<string> {
+  const client = getClient();
+  return getSignedUrl(
+    client,
+    new PutObjectCommand({
+      Bucket: bucket,
+      Key: assetKey,
+      ContentType: contentType,
+    }),
+    { expiresIn: 900 },
+  );
+}
+
+export async function assertAnimatedHeroAssetExists(
+  assetKey: string,
+): Promise<{ size?: number; contentType?: string }> {
+  const client = getClient();
+  const result = await client.send(
+    new HeadObjectCommand({ Bucket: bucket, Key: assetKey }),
+  );
+
+  return {
+    size:
+      typeof result.ContentLength === "number"
+        ? result.ContentLength
+        : undefined,
+    contentType: result.ContentType,
+  };
+}
