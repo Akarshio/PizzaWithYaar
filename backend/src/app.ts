@@ -28,6 +28,10 @@ import {
   animatedHeroAdminRoutes,
   animatedHeroRoutes,
 } from "./modules/animated-hero/animated-hero.routes.js";
+import {
+  featuredCollectionAdminRoutes,
+  featuredCollectionRoutes,
+} from "./modules/featured-collections/featured-collection.routes.js";
 
 const app = express();
 
@@ -67,6 +71,11 @@ app.use(
 app.use(
   "/api/animated-hero",
   animatedHeroRoutes,
+);
+
+app.use(
+  "/api/featured-collections",
+  featuredCollectionRoutes,
 );
 
 // ============================================================
@@ -145,6 +154,11 @@ app.use(
 app.use(
   "/api/admin/animated-hero",
   animatedHeroAdminRoutes,
+);
+
+app.use(
+  "/api/admin/featured-collections",
+  featuredCollectionAdminRoutes,
 );
 
 app.get(

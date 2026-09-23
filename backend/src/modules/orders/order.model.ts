@@ -22,6 +22,15 @@ export interface IOrderItem {
   }[];
 
   itemTotal: number;
+
+  promotionReward?: {
+    collectionId: string;
+    promotionId: string;
+    collectionName: string;
+    promotionName: string;
+    promotionType: string;
+    label: string;
+  };
 }
 
 // ============================================================
@@ -35,6 +44,16 @@ export interface IOrderOffer {
     | "flat"
     | "percentage";
   discountValue: number;
+}
+
+export interface IOrderCollectionPromotion {
+  collectionId: string;
+  promotionId: string;
+  collectionName: string;
+  promotionName: string;
+  promotionType: string;
+  label: string;
+  discount: number;
 }
 
 export interface IOrderCoupon {
@@ -142,6 +161,8 @@ export interface IOrder
   offer?: IOrderOffer | null;
 
   coupon?: IOrderCoupon | null;
+
+  collectionPromotions?: IOrderCollectionPromotion[];
 
   discount: number;
   deliveryCharge: number;
@@ -253,6 +274,21 @@ const orderItemSchema =
         type: Number,
         required: true,
         min: 0,
+      },
+
+      promotionReward: {
+        type: new Schema(
+          {
+            collectionId: { type: String, required: true },
+            promotionId: { type: String, required: true },
+            collectionName: { type: String, required: true },
+            promotionName: { type: String, required: true },
+            promotionType: { type: String, required: true },
+            label: { type: String, required: true },
+          },
+          { _id: false },
+        ),
+        default: undefined,
       },
     },
     {
@@ -559,6 +595,24 @@ const orderSchema =
       coupon: {
         type: orderCouponSchema,
         default: null,
+      },
+
+      collectionPromotions: {
+        type: [
+          new Schema(
+            {
+              collectionId: { type: String, required: true },
+              promotionId: { type: String, required: true },
+              collectionName: { type: String, required: true },
+              promotionName: { type: String, required: true },
+              promotionType: { type: String, required: true },
+              label: { type: String, required: true },
+              discount: { type: Number, required: true, min: 0 },
+            },
+            { _id: false },
+          ),
+        ],
+        default: undefined,
       },
 
       discount: {

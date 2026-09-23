@@ -52,6 +52,14 @@ const homeSections: AppConfigSection[] = [
     },
   },
   {
+    id: 'home-featured-collections',
+    type: 'featuredCollections',
+    variant: 'rail',
+    enabled: true,
+    title: 'Featured this week',
+    subtitle: 'Curated offers picked for you',
+  },
+  {
     id: 'home-popular',
     type: 'productCarousel',
     variant: 'featured',

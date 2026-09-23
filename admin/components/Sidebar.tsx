@@ -85,6 +85,12 @@ const navigation: NavigationGroup[] = [
         icon: "▶",
         ownerOnly: true,
       },
+      {
+        label: "Featured Collections",
+        href: "/admin/featured-collections",
+        icon: "✦",
+        ownerOnly: true,
+      },
     ],
   },
   {

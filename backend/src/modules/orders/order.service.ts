@@ -24,6 +24,12 @@ import {
 } from "../devices/restaurantOrderNotification.service.js";
 import { calculateEtaForOrder, type CustomerEta } from "../eta/eta.service.js";
 import { resolveCustomerCodEligibility } from "../customers/customerCodRestriction.service.js";
+import {
+  applyFeaturedCollectionPricing,
+} from "../featured-collections/collection-order.service.js";
+import {
+  getCollectionContextsForItems,
+} from "../featured-collections/featured-collection.service.js";
 
 
 // ============================================================
@@ -39,6 +45,12 @@ export interface CreateOrderItemInput {
     name: string;
     quantity?: number;
   }[];
+
+  promotional?: {
+    type: "collection_reward";
+    collectionId: string;
+    promotionId: string;
+  };
 }
 
 // ============================================================
@@ -784,10 +796,77 @@ export const createCustomerOrder =
 
     // ========================================================
     // CALCULATE
+    // CUSTOMER COLLECTION PROMOTIONS
     // ========================================================
 
-    const calculated =
+    const rewardInputs = input.items.filter(
+      (item) => item.promotional?.type === "collection_reward",
+    );
+    const paidItems = input.items.filter(
+      (item) => item.promotional?.type !== "collection_reward",
+    );
+
+    if (paidItems.length === 0) {
+      throw new Error("At least one purchasable item is required");
+    }
+
+    const baseCalculation =
       await calculateOrder(
+        paidItems,
+        resolvedOutletId,
+        customerId,
+        undefined,
+        false,
+        deliveryDistanceKm,
+      );
+
+    const collectionContexts =
+      await getCollectionContextsForItems(
+        resolvedOutletId,
+        baseCalculation.items.map((item) => String(item.itemId)),
+      );
+
+    if (collectionContexts.length > 0 && input.couponCode?.trim()) {
+      throw new Error(
+        "Customer coupons cannot be used when a Featured Collection item is in the cart",
+      );
+    }
+
+    if (collectionContexts.length === 0 && rewardInputs.length > 0) {
+      throw new Error("Collection reward item is no longer valid for this cart");
+    }
+
+    type CustomerOrderCalculation = Awaited<ReturnType<typeof calculateOrder>> & {
+      collectionPromotions?: NonNullable<
+        Awaited<ReturnType<typeof applyFeaturedCollectionPricing>>
+      >["promotions"];
+    };
+
+    let calculated: CustomerOrderCalculation;
+
+    if (collectionContexts.length > 0) {
+      const collectionCalculation =
+        await applyFeaturedCollectionPricing({
+          outletId: resolvedOutletId,
+          baseItems: baseCalculation.items,
+          contexts: collectionContexts,
+          deliveryCharge: baseCalculation.deliveryCharge,
+          rewardInputs,
+        });
+
+      if (!collectionCalculation) {
+        throw new Error("Failed to calculate customer order");
+      }
+
+      calculated = {
+        ...collectionCalculation,
+        offer: null,
+        coupon: null,
+        couponDiscount: 0,
+        collectionPromotions: collectionCalculation.promotions,
+      } as CustomerOrderCalculation;
+    } else {
+      calculated = await calculateOrder(
         input.items,
         resolvedOutletId,
         customerId,
@@ -795,6 +874,7 @@ export const createCustomerOrder =
         false,
         deliveryDistanceKm,
       );
+    }
 
     const createdAt =
       new Date();
@@ -828,8 +908,7 @@ export const createCustomerOrder =
       let createdPayment: InstanceType<typeof Payment> | null = null;
 
       await session.withTransaction(async () => {
-        const orders = await Order.create(
-          [
+        createdOrder = new Order(
             {
               orderId,
               outletId: new mongoose.Types.ObjectId(resolvedOutletId),
@@ -864,6 +943,9 @@ export const createCustomerOrder =
                     discount: calculated.couponDiscount,
                   }
                 : null,
+              collectionPromotions: "promotions" in calculated
+                ? calculated.promotions
+                : undefined,
               discount: calculated.discount,
               deliveryCharge: calculated.deliveryCharge,
               total: calculated.total,
@@ -875,17 +957,15 @@ export const createCustomerOrder =
               createdAt,
               updatedAt: createdAt,
             },
-          ],
-          { session },
-        );
 
-        createdOrder = orders[0] ?? null;
+        );
+        await createdOrder.save({ session });
 
         if (!createdOrder) {
           throw new Error("Failed to create customer order");
         }
 
-        if (input.couponCode?.trim()) {
+        if (collectionContexts.length === 0 && input.couponCode?.trim()) {
           await claimCouponForOrder(
             session,
             {
