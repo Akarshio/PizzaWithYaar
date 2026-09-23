@@ -5,6 +5,7 @@ import {
   useEffect,
   useMemo,
   useState,
+  useRef,
 } from "react";
 import {
   commitAnimatedHeroUpload,
@@ -116,18 +117,41 @@ export default function AnimatedHeroManager() {
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  const load = async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      const heroes = await getAnimatedHeroes();
-      setItems(Array.isArray(heroes) ? heroes : []);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load animated heroes");
-    } finally {
+const loadRequestRef = useRef(0);
+
+const load = async () => {
+  const requestId = ++loadRequestRef.current;
+
+  try {
+    setLoading(true);
+    setError(null);
+
+    const heroes = await getAnimatedHeroes();
+
+    // Ignore stale results from an older request.
+    if (requestId !== loadRequestRef.current) {
+      return;
+    }
+
+    setItems(Array.isArray(heroes) ? heroes : []);
+    setError(null);
+  } catch (e) {
+    // Ignore stale errors from an older request.
+    if (requestId !== loadRequestRef.current) {
+      return;
+    }
+
+    setError(
+      e instanceof Error
+        ? e.message
+        : "Failed to load animated heroes",
+    );
+  } finally {
+    if (requestId === loadRequestRef.current) {
       setLoading(false);
     }
-  };
+  }
+};
 
   useEffect(() => {
     void load();
