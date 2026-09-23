@@ -20,7 +20,7 @@ import {
   updateFeaturedCollection,
   updateFeaturedCollectionSettings,
   uploadFeaturedCollectionImage,
-} from '../lib/FeaturedCollectionsApi';
+} from '@/lib/featuredCollectionsApi';
 import { useAdminOutlet } from './AdminOutletProvider';
 
 const REWARD_PROMOTION_TYPES = new Set<CollectionPromotionType>([
