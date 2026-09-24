@@ -336,16 +336,33 @@ const buildOutletInfo = (outlet: {
   longitude: outlet.location?.longitude ?? 0,
 });
 
-const getMainOutlet = async (
-  activeOutlets: Array<{
-    _id: unknown;
-    code: string;
-    name: string;
-    active: boolean;
-    isMain?: boolean;
-    location?: { address?: string; latitude?: number; longitude?: number };
-  }>,
-) => {
+type MainOutletCandidate = {
+  _id: unknown;
+  code: string;
+  name: string;
+  active: boolean;
+  isMain?: boolean;
+  deliveryEnabled: boolean;
+  deliverySchedule?: Partial<
+    Record<
+      DeliveryScheduleDay,
+      Array<{
+        startTime: string;
+        endTime: string;
+        deliveryRangeKm?: number;
+      }>
+    >
+  >;
+  location?: {
+    address?: string;
+    latitude?: number;
+    longitude?: number;
+  };
+};
+
+const getMainOutlet = <T extends MainOutletCandidate>(
+  activeOutlets: T[],
+): T | null => {
   const configuredId = String(process.env.MAIN_OUTLET_ID ?? "").trim();
   if (configuredId && Types.ObjectId.isValid(configuredId)) {
     const configured = activeOutlets.find(
@@ -466,7 +483,7 @@ export const checkCustomerServiceability =
     let outletResolution: "SERVICEABLE" | "MAIN_FALLBACK" = "SERVICEABLE";
 
     if (!candidate) {
-      const mainOutlet = await getMainOutlet(outlets);
+      const mainOutlet = getMainOutlet(outlets);
       if (mainOutlet && mainOutlet.location?.latitude != null && mainOutlet.location?.longitude != null) {
         const distanceKm = calculateDistanceKm(
           { latitude, longitude },
