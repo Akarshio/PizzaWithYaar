@@ -382,16 +382,6 @@ export const getFeaturedCollectionsHome = async (
       ? configuredLimit
       : Math.min(configuredLimit, requested);
 
-  if (!outletId) {
-    return {
-      enabled: Boolean(settings.enabled),
-      title: settings.title,
-      subtitle: settings.subtitle,
-      limit,
-      collections: [],
-    };
-  }
-
   if (!settings.enabled) {
     return {
       enabled: false,
@@ -412,11 +402,18 @@ export const getFeaturedCollectionsHome = async (
 
   const ids = collections.flatMap((collection) => collection.productIds);
   const items = ids.length
-    ? await MenuItem.find({
-        _id: { $in: ids },
-        outletId: toObjectId(outletId),
-        active: true,
-      }).lean()
+    ? await MenuItem.find(
+        outletId
+          ? {
+              _id: { $in: ids },
+              outletId: toObjectId(outletId),
+              active: true,
+            }
+          : {
+              _id: { $in: ids },
+              active: true,
+            },
+      ).lean()
     : [];
   const itemMap = new Map(items.map((item) => [String(item._id), item]));
 

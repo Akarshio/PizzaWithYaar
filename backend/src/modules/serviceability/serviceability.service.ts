@@ -134,7 +134,6 @@ export interface ServiceabilityResult {
   distanceKm: number | null;
   deliveryCharge: number | null;
   deliveryRangeKm?: number | null;
-  outletResolution?: "SERVICEABLE" | "MAIN_FALLBACK";
   deliveryWindow?: {
     startTime: string;
     endTime: string;
@@ -147,6 +146,11 @@ export interface ServiceabilityResult {
     latitude: number;
     longitude: number;
   } | null;
+  /**
+   * Outlet used only for outlet-scoped Featured Collections.
+   * Existing serviceability/outlet resolution remains unchanged.
+   */
+  featuredCollectionOutletId?: string | null;
   eta?: CustomerEta | null;
 }
 
@@ -297,114 +301,85 @@ const getActiveDeliverySlotRangeKm =
     );
   };
 
-const getMaxConfiguredDeliveryRangeKm = (outlet: {
-  deliverySchedule?: Partial<Record<DeliveryScheduleDay, Array<{ deliveryRangeKm?: number }>>>;
-}): number => {
-  const configuredRanges: number[] = [];
-  const schedule = outlet.deliverySchedule;
+const getMainOutletForFeaturedCollections = (
+  outlets: Array<{
+    _id: unknown;
+    code: string;
+    name: string;
+    location?: {
+      address?: string;
+      latitude?: number;
+      longitude?: number;
+    };
+  }>,
+) => {
+  const configuredId = String(
+    process.env.MAIN_OUTLET_ID ?? "",
+  ).trim();
 
-  if (schedule) {
-    for (const day of Object.values(schedule)) {
-      for (const slot of day ?? []) {
-        if (
-          typeof slot.deliveryRangeKm === "number" &&
-          Number.isFinite(slot.deliveryRangeKm) &&
-          slot.deliveryRangeKm > 0
-        ) {
-          configuredRanges.push(slot.deliveryRangeKm);
-        }
-      }
+  if (
+    configuredId &&
+    Types.ObjectId.isValid(configuredId)
+  ) {
+    const configured = outlets.find(
+      (outlet) =>
+        String(outlet._id) === configuredId,
+    );
+
+    if (configured) {
+      return configured;
     }
   }
 
-  return configuredRanges.length
-    ? Math.max(...configuredRanges)
-    : DELIVERY_RADIUS_KM;
-};
+  const configuredCode = String(
+    process.env.MAIN_OUTLET_CODE ?? "",
+  )
+    .trim()
+    .toUpperCase();
 
-const buildOutletInfo = (outlet: {
-  _id: unknown;
-  code: string;
-  name: string;
-  location?: { address?: string; latitude?: number; longitude?: number };
-}) => ({
-  id: String(outlet._id),
-  code: outlet.code,
-  name: outlet.name,
-  address: outlet.location?.address ?? "",
-  latitude: outlet.location?.latitude ?? 0,
-  longitude: outlet.location?.longitude ?? 0,
-});
-
-type MainOutletCandidate = {
-  _id: unknown;
-  code: string;
-  name: string;
-  active: boolean;
-  isMain?: boolean;
-  deliveryEnabled: boolean;
-  deliverySchedule?: Partial<
-    Record<
-      DeliveryScheduleDay,
-      Array<{
-        startTime: string;
-        endTime: string;
-        deliveryRangeKm?: number;
-      }>
-    >
-  >;
-  location?: {
-    address?: string;
-    latitude?: number;
-    longitude?: number;
-  };
-};
-
-const getMainOutlet = <T extends MainOutletCandidate>(
-  activeOutlets: T[],
-): T | null => {
-  const configuredId = String(process.env.MAIN_OUTLET_ID ?? "").trim();
-  if (configuredId && Types.ObjectId.isValid(configuredId)) {
-    const configured = activeOutlets.find(
-      (outlet) => String(outlet._id) === configuredId,
-    );
-    if (configured) return configured;
-  }
-
-  const configuredCode = String(process.env.MAIN_OUTLET_CODE ?? "").trim().toUpperCase();
   if (configuredCode) {
-    const configured = activeOutlets.find(
-      (outlet) => outlet.code.toUpperCase() === configuredCode,
+    const configured = outlets.find(
+      (outlet) =>
+        outlet.code.toUpperCase() === configuredCode,
     );
-    if (configured) return configured;
+
+    if (configured) {
+      return configured;
+    }
   }
 
-  const marked = activeOutlets.filter((outlet) => outlet.isMain === true);
-  if (marked.length === 1) return marked[0];
-  if (marked.length > 1) {
-    return [...marked].sort((a, b) => a.code.localeCompare(b.code))[0];
+  const chandmariMotihari = outlets.filter(
+    (outlet) => {
+      const haystack =
+        `${outlet.name} ${outlet.location?.address ?? ""}`.toLowerCase();
+
+      return (
+        haystack.includes("chandmari") &&
+        haystack.includes("motihari")
+      );
+    },
+  );
+
+  if (chandmariMotihari.length === 1) {
+    return chandmariMotihari[0];
   }
 
-  // Legacy-safe automatic recognition for the existing Chandmari, Motihari
-  // business outlet. Explicit env/database configuration always wins.
-  const chandmariMotihari = activeOutlets.filter((outlet) => {
-    const haystack = `${outlet.name} ${outlet.location?.address ?? ""}`.toLowerCase();
-    return haystack.includes("chandmari") && haystack.includes("motihari");
-  });
-  if (chandmariMotihari.length === 1) return chandmariMotihari[0];
+  const chandmariOnly = outlets.filter(
+    (outlet) => {
+      const haystack =
+        `${outlet.name} ${outlet.location?.address ?? ""}`.toLowerCase();
 
-  // If the existing legacy outlet record identifies the business location
-  // only as Chandmari (without Motihari in the stored address), use it when
-  // it is uniquely identifiable. This is still only a fallback; explicit
-  // environment/database configuration takes precedence.
-  const chandmariOnly = activeOutlets.filter((outlet) => {
-    const haystack = `${outlet.name} ${outlet.location?.address ?? ""}`.toLowerCase();
-    return haystack.includes("chandmari");
-  });
-  if (chandmariOnly.length === 1) return chandmariOnly[0];
+      return haystack.includes("chandmari");
+    },
+  );
 
-  // Single-outlet deployments have no ambiguity and preserve legacy behavior.
-  if (activeOutlets.length === 1) return activeOutlets[0];
+  if (chandmariOnly.length === 1) {
+    return chandmariOnly[0];
+  }
+
+  if (outlets.length === 1) {
+    return outlets[0];
+  }
 
   return null;
 };
@@ -414,17 +389,28 @@ export const checkCustomerServiceability =
     latitude: number,
     longitude: number,
     cartSubtotal?: number,
-  ): Promise<ServiceabilityResult & { outletResolution?: "SERVICEABLE" | "MAIN_FALLBACK" }> => {
-    validateCoordinates(latitude, longitude);
+  ): Promise<ServiceabilityResult> => {
+    validateCoordinates(
+      latitude,
+      longitude,
+    );
 
     if (
       cartSubtotal !== undefined &&
-      (!Number.isFinite(cartSubtotal) || cartSubtotal < 0)
+      (
+        !Number.isFinite(cartSubtotal) ||
+        cartSubtotal < 0
+      )
     ) {
-      throw new Error("Invalid cart subtotal");
+      throw new Error(
+        "Invalid cart subtotal",
+      );
     }
 
-    const outlets = await Outlet.find({ active: true }).lean();
+    const outlets =
+      await Outlet.find({
+        active: true,
+      }).lean();
 
     if (!outlets.length) {
       return {
@@ -436,75 +422,56 @@ export const checkCustomerServiceability =
       };
     }
 
-    const evaluated = outlets
-      .filter(
-        (outlet) =>
-          typeof outlet.location?.latitude === "number" &&
-          typeof outlet.location?.longitude === "number",
-      )
-      .map((outlet) => {
-        const distanceKm = calculateDistanceKm(
-          { latitude, longitude },
+    let nearestOutlet:
+      | (typeof outlets)[number]
+      | null = null;
+
+    let nearestDistanceKm =
+      Number.POSITIVE_INFINITY;
+
+    for (const outlet of outlets) {
+      const outletLatitude =
+        outlet.location?.latitude;
+
+      const outletLongitude =
+        outlet.location?.longitude;
+
+      if (
+        typeof outletLatitude !==
+          "number" ||
+        typeof outletLongitude !==
+          "number"
+      ) {
+        continue;
+      }
+
+      const distanceKm =
+        calculateDistanceKm(
           {
-            latitude: outlet.location!.latitude as number,
-            longitude: outlet.location!.longitude as number,
+            latitude,
+            longitude,
+          },
+          {
+            latitude:
+              outletLatitude,
+            longitude:
+              outletLongitude,
           },
         );
-        const activeSlotInfo = getActiveDeliverySlotInfo(outlet);
-        const activeSlotRangeKm = getActiveDeliverySlotRangeKm(outlet);
-        const contextRangeKm = activeSlotRangeKm ?? getMaxConfiguredDeliveryRangeKm(outlet);
-        const withinContextRange = distanceKm <= contextRangeKm;
-        const availableNow =
-          outlet.deliveryEnabled !== false &&
-          activeSlotInfo !== null &&
-          activeSlotRangeKm !== null &&
-          distanceKm <= activeSlotRangeKm;
 
-        return {
-          outlet,
-          distanceKm,
-          activeSlotInfo,
-          activeSlotRangeKm,
-          withinContextRange,
-          availableNow,
-        };
-      });
+      if (
+        distanceKm <
+        nearestDistanceKm
+      ) {
+        nearestDistanceKm =
+          distanceKm;
 
-    const inRange = evaluated.filter((candidate) => candidate.withinContextRange);
-    const selected = [...inRange]
-      .sort((a, b) => {
-        if (a.availableNow !== b.availableNow) {
-          return a.availableNow ? -1 : 1;
-        }
-        return a.distanceKm - b.distanceKm;
-      })[0];
-
-    let candidate = selected;
-    let outletResolution: "SERVICEABLE" | "MAIN_FALLBACK" = "SERVICEABLE";
-
-    if (!candidate) {
-      const mainOutlet = getMainOutlet(outlets);
-      if (mainOutlet && mainOutlet.location?.latitude != null && mainOutlet.location?.longitude != null) {
-        const distanceKm = calculateDistanceKm(
-          { latitude, longitude },
-          {
-            latitude: mainOutlet.location.latitude,
-            longitude: mainOutlet.location.longitude,
-          },
-        );
-        candidate = {
-          outlet: mainOutlet,
-          distanceKm,
-          activeSlotInfo: getActiveDeliverySlotInfo(mainOutlet),
-          activeSlotRangeKm: getActiveDeliverySlotRangeKm(mainOutlet),
-          withinContextRange: false,
-          availableNow: false,
-        };
-        outletResolution = "MAIN_FALLBACK";
+        nearestOutlet =
+          outlet;
       }
     }
 
-    if (!candidate) {
+    if (!nearestOutlet) {
       return {
         available: false,
         availabilityReason: "NO_OUTLETS",
@@ -514,69 +481,178 @@ export const checkCustomerServiceability =
       };
     }
 
-    const roundedDistance = Number(candidate.distanceKm.toFixed(2));
-    const currentDay = getCurrentIndiaDayAndMinutes().day;
-    const currentDaySlots = candidate.outlet.deliverySchedule?.[currentDay] ?? [];
+    const roundedDistance =
+      Number(
+        nearestDistanceKm.toFixed(
+          2,
+        ),
+      );
 
-    if (candidate.outlet.deliveryEnabled === false) {
+    const nearestOutletInfo = {
+      id:
+        nearestOutlet._id.toString(),
+
+      code:
+        nearestOutlet.code,
+
+      name:
+        nearestOutlet.name,
+
+      address:
+        nearestOutlet.location?.address ??
+        "",
+
+      latitude:
+        nearestOutlet.location?.latitude ??
+        0,
+
+      longitude:
+        nearestOutlet.location?.longitude ??
+        0,
+    };
+
+
+    // Featured Collections have their own outlet target. This does not
+    // change `serviceability.outlet`, menu loading, or legacy home-track
+    // behavior.
+    const activeSlotRangeKmForFeaturedCollections =
+      getActiveDeliverySlotRangeKm(nearestOutlet);
+    const mainOutletForFeaturedCollections =
+      getMainOutletForFeaturedCollections(outlets);
+
+    const featuredCollectionOutletId =
+      activeSlotRangeKmForFeaturedCollections !== null &&
+      roundedDistance <= activeSlotRangeKmForFeaturedCollections
+        ? nearestOutlet._id.toString()
+        : mainOutletForFeaturedCollections
+          ? String(mainOutletForFeaturedCollections._id)
+          : nearestOutlet._id.toString();
+
+    // Delivery ON/OFF is intentionally checked only after the same
+    // nearest active outlet has been resolved. This preserves the
+    // existing outlet-selection behaviour while adding the new
+    // delivery availability control. Missing legacy values are treated
+    // as enabled so existing outlets do not silently stop serving.
+    if (
+      nearestOutlet.deliveryEnabled === false
+    ) {
       return {
         available: false,
         availabilityReason: "DELIVERY_OFF",
-        distanceKm: roundedDistance,
+        distanceKm:
+          roundedDistance,
         deliveryCharge: null,
-        deliveryRangeKm: candidate.activeSlotRangeKm ?? getMaxConfiguredDeliveryRangeKm(candidate.outlet),
-        deliveryWindow: candidate.activeSlotInfo,
-        outlet: buildOutletInfo(candidate.outlet),
-        outletResolution,
+        outlet: nearestOutletInfo,
+        featuredCollectionOutletId,
       };
     }
 
-    if (!candidate.activeSlotInfo || candidate.activeSlotRangeKm === null) {
+    // Delivery is available only during a configured
+    // delivery slot for the current day.
+    // No slot means delivery is unavailable.
+    const activeSlotInfo =
+      getActiveDeliverySlotInfo(
+        nearestOutlet,
+      );
+
+    const activeSlotRangeKm =
+      getActiveDeliverySlotRangeKm(
+        nearestOutlet,
+      );
+
+    const { day: currentDay } =
+      getCurrentIndiaDayAndMinutes();
+    const currentDaySlots =
+      nearestOutlet.deliverySchedule?.[currentDay] ?? [];
+
+    if (
+      activeSlotInfo === null ||
+      activeSlotRangeKm === null
+    ) {
       return {
         available: false,
-        availabilityReason: currentDaySlots.length === 0 ? "NO_SCHEDULE_TODAY" : "OUTSIDE_SCHEDULE",
-        distanceKm: roundedDistance,
+        availabilityReason:
+          currentDaySlots.length === 0
+            ? "NO_SCHEDULE_TODAY"
+            : "OUTSIDE_SCHEDULE",
+        distanceKm:
+          roundedDistance,
         deliveryCharge: null,
-        deliveryRangeKm: candidate.activeSlotRangeKm ?? getMaxConfiguredDeliveryRangeKm(candidate.outlet),
-        deliveryWindow: null,
-        outlet: buildOutletInfo(candidate.outlet),
-        outletResolution,
+        outlet: nearestOutletInfo,
+        featuredCollectionOutletId,
       };
     }
 
-    const available = candidate.withinContextRange && candidate.distanceKm <= candidate.activeSlotRangeKm;
+    // Existing serviceability rule remains unchanged except that the
+    // active schedule slot now supplies the maximum delivery radius.
+    const available =
+      roundedDistance <=
+      activeSlotRangeKm;
+
     const deliveryCharge =
-      available && cartSubtotal !== undefined
-        ? getCustomerDeliveryCharge(candidate.distanceKm, cartSubtotal)
+      available &&
+      cartSubtotal !== undefined
+        ? getCustomerDeliveryCharge(
+            roundedDistance,
+            cartSubtotal,
+          )
         : null;
 
     let eta: CustomerEta | null = null;
+
     if (available) {
       try {
-        eta = await calculateCustomerEta({
-          outletId: String(candidate.outlet._id),
-          outletLatitude: candidate.outlet.location?.latitude ?? 0,
-          outletLongitude: candidate.outlet.location?.longitude ?? 0,
-          customerLatitude: latitude,
-          customerLongitude: longitude,
-          distanceKm: roundedDistance,
-          status: "pre_order",
-        });
+        eta =
+          await calculateCustomerEta({
+            outletId:
+              nearestOutlet._id.toString(),
+            outletLatitude:
+              nearestOutlet.location?.latitude ??
+              0,
+            outletLongitude:
+              nearestOutlet.location?.longitude ??
+              0,
+            customerLatitude: latitude,
+            customerLongitude: longitude,
+            distanceKm: roundedDistance,
+            status: "pre_order",
+          });
       } catch (error) {
-        console.warn("[ETA] Pre-order ETA calculation failed", error instanceof Error ? error.message : error);
+        // ETA is additive and must never break the existing
+        // serviceability response.
+        console.warn(
+          "[ETA] Pre-order ETA calculation failed",
+          error instanceof Error
+            ? error.message
+            : error,
+        );
       }
     }
 
     return {
       available,
-      availabilityReason: available ? "AVAILABLE" : "OUT_OF_RANGE",
-      distanceKm: roundedDistance,
+      availabilityReason:
+        available
+          ? "AVAILABLE"
+          : "OUT_OF_RANGE",
+      distanceKm:
+        roundedDistance,
+
       deliveryCharge,
-      deliveryRangeKm: candidate.activeSlotRangeKm,
-      deliveryWindow: candidate.activeSlotInfo,
-      outlet: buildOutletInfo(candidate.outlet),
+
+      deliveryRangeKm:
+        activeSlotRangeKm,
+
+      deliveryWindow: {
+        startTime:
+          activeSlotInfo.startTime,
+        endTime:
+          activeSlotInfo.endTime,
+      },
+
+      outlet: nearestOutletInfo,
+      featuredCollectionOutletId,
       ...(available ? { eta } : {}),
-      outletResolution,
     };
   };
 
@@ -617,8 +693,9 @@ export const checkCustomerTakeawayAvailability =
   ): Promise<TakeawayAvailabilityResult> => {
     validateCoordinates(latitude, longitude);
 
-    const options = await getCustomerTakeawayOutlets(latitude, longitude);
-    if (!options.length) {
+    const outlets = await Outlet.find({ active: true }).lean();
+
+    if (!outlets.length) {
       return {
         available: false,
         availabilityReason: "NO_OUTLETS",
@@ -630,26 +707,91 @@ export const checkCustomerTakeawayAvailability =
       };
     }
 
-    // Prefer the nearest outlet that is actually open for pickup. If none is
-    // open right now, keep the nearest outlet as the informative fallback so
-    // the customer can still see the closest branch and change it manually.
-    const selected = options.find((item) => item.available) ?? options[0];
+    let nearestOutlet:
+      | (typeof outlets)[number]
+      | null = null;
+    let nearestDistanceKm = Number.POSITIVE_INFINITY;
+
+    for (const outlet of outlets) {
+      const outletLatitude = outlet.location?.latitude;
+      const outletLongitude = outlet.location?.longitude;
+
+      if (
+        typeof outletLatitude !== "number" ||
+        typeof outletLongitude !== "number"
+      ) {
+        continue;
+      }
+
+      const distanceKm = calculateDistanceKm(
+        { latitude, longitude },
+        { latitude: outletLatitude, longitude: outletLongitude },
+      );
+
+      if (distanceKm < nearestDistanceKm) {
+        nearestDistanceKm = distanceKm;
+        nearestOutlet = outlet;
+      }
+    }
+
+    if (!nearestOutlet) {
+      return {
+        available: false,
+        availabilityReason: "NO_OUTLETS",
+        distanceKm: null,
+        deliveryCharge: null,
+        deliveryRangeKm: null,
+        deliveryWindow: null,
+        outlet: null,
+      };
+    }
+
+    const roundedDistance = Number(nearestDistanceKm.toFixed(2));
+    const { day } = getCurrentIndiaDayAndMinutes();
+    const currentDaySlots = nearestOutlet.deliverySchedule?.[day] ?? [];
+    const activeSlotInfo = getActiveDeliverySlotInfo(nearestOutlet);
+
+    const outlet = {
+      id: nearestOutlet._id.toString(),
+      code: nearestOutlet.code,
+      name: nearestOutlet.name,
+      address: nearestOutlet.location?.address ?? "",
+      latitude: nearestOutlet.location?.latitude ?? 0,
+      longitude: nearestOutlet.location?.longitude ?? 0,
+    };
+
+    if (!currentDaySlots.length) {
+      return {
+        available: false,
+        availabilityReason: "NO_SCHEDULE_TODAY",
+        distanceKm: roundedDistance,
+        deliveryCharge: null,
+        deliveryRangeKm: null,
+        deliveryWindow: null,
+        outlet,
+      };
+    }
+
+    if (!activeSlotInfo) {
+      return {
+        available: false,
+        availabilityReason: "OUTSIDE_SCHEDULE",
+        distanceKm: roundedDistance,
+        deliveryCharge: null,
+        deliveryRangeKm: null,
+        deliveryWindow: null,
+        outlet,
+      };
+    }
 
     return {
-      available: selected.available,
-      availabilityReason: selected.availabilityReason,
-      distanceKm: selected.distanceKm,
+      available: true,
+      availabilityReason: "AVAILABLE",
+      distanceKm: roundedDistance,
       deliveryCharge: null,
       deliveryRangeKm: null,
-      deliveryWindow: selected.deliveryWindow,
-      outlet: {
-        id: selected.id,
-        code: selected.code,
-        name: selected.name,
-        address: selected.address,
-        latitude: selected.latitude,
-        longitude: selected.longitude,
-      },
+      deliveryWindow: activeSlotInfo,
+      outlet,
     };
   };
 
