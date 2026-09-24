@@ -27,7 +27,42 @@ export type CollectionPromotionType =
   | 'quantity_percentage'
   | 'quantity_flat';
 
-export type CollectionPromotionConfig = Record<string, unknown>;
+export type CollectionPromotionItemSelector = {
+  itemId: string;
+  variants?: string[];
+};
+
+export type CollectionPromotionConfig = Record<string, unknown> & {
+  discountValue?: number;
+  minQuantity?: number;
+  buyQuantity?: number;
+  getQuantity?: number;
+  getDiscountPercentage?: number;
+  nth?: number;
+  fixedPrice?: number;
+  bundleQuantity?: number;
+  thresholdAmount?: number;
+  rewardItemId?: string;
+  rewardQuantity?: number;
+  rewardVariant?: string;
+  addonIds?: string[];
+  addonDiscountPercentage?: number;
+  tiers?: Array<{
+    threshold: number;
+    discountType?: 'flat' | 'percentage';
+    discountValue?: number;
+    freeItemId?: string;
+    freeQuantity?: number;
+    rewardVariant?: string;
+  }>;
+  eligibleItems?: CollectionPromotionItemSelector[];
+  buyItems?: CollectionPromotionItemSelector[];
+  getItems?: CollectionPromotionItemSelector[];
+  bundleItems?: CollectionPromotionItemSelector[];
+  thresholdBasis?: 'eligible' | 'collection';
+  maxApplicationsPerOrder?: number;
+  maxDiscountAmount?: number;
+};
 
 export interface FeaturedCollectionPromotion {
   id: string;
@@ -109,6 +144,24 @@ const request = async <T>(
 
   return result.data as T;
 };
+
+
+export interface FeaturedCollectionAdminAddOn {
+  _id: string;
+  outletId: string;
+  name: string;
+  prices: {
+    regular?: number;
+    medium?: number;
+    big?: number;
+  };
+  active: boolean;
+}
+
+export const getFeaturedCollectionAddOns = (outletId: string) =>
+  request<FeaturedCollectionAdminAddOn[]>(
+    `/api/admin/addons?outletId=${encodeURIComponent(outletId)}`,
+  );
 
 export const getFeaturedCollections = (outletId: string) =>
   request<FeaturedCollection[]>(

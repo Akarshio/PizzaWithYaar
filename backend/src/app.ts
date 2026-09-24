@@ -1,4 +1,4 @@
-﻿import express from "express";
+import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 
@@ -32,6 +32,7 @@ import {
   featuredCollectionAdminRoutes,
   featuredCollectionRoutes,
 } from "./modules/featured-collections/featured-collection.routes.js";
+import addonAdminRoutes from "./modules/addon/addon.admin.routes.js";
 
 const app = express();
 
@@ -159,6 +160,11 @@ app.use(
 app.use(
   "/api/admin/featured-collections",
   featuredCollectionAdminRoutes,
+);
+
+app.use(
+  "/api/admin/addons",
+  addonAdminRoutes,
 );
 
 app.get(

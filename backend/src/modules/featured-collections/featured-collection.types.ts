@@ -26,6 +26,16 @@ export const COLLECTION_PROMOTION_TYPES = [
 export type CollectionPromotionType =
   (typeof COLLECTION_PROMOTION_TYPES)[number];
 
+export type CollectionPromotionItemSelector = {
+  itemId: string;
+  variants?: string[];
+};
+
+export type CollectionPromotionLimits = {
+  maxApplicationsPerOrder?: number;
+  maxDiscountAmount?: number;
+};
+
 export type CollectionPromotionTier = {
   threshold: number;
   discountType?: "flat" | "percentage";
@@ -51,6 +61,15 @@ export type CollectionPromotionConfig = {
   addonIds?: string[];
   addonDiscountPercentage?: number;
   tiers?: CollectionPromotionTier[];
+
+  eligibleItems?: CollectionPromotionItemSelector[];
+  buyItems?: CollectionPromotionItemSelector[];
+  getItems?: CollectionPromotionItemSelector[];
+  bundleItems?: CollectionPromotionItemSelector[];
+
+  thresholdBasis?: "eligible" | "collection";
+  maxApplicationsPerOrder?: number;
+  maxDiscountAmount?: number;
 };
 
 export interface CollectionPromotionInput {
