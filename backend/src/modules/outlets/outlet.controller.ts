@@ -29,6 +29,7 @@ export const createOutletController =
       const {
         code,
         name,
+        isMain,
         location,
       } =
         req.body ?? {};
@@ -49,6 +50,17 @@ export const createOutletController =
             "code and name are required",
         });
 
+        return;
+      }
+
+      if (
+        isMain !== undefined &&
+        typeof isMain !== "boolean"
+      ) {
+        res.status(400).json({
+          success: false,
+          message: "isMain must be a boolean",
+        });
         return;
       }
 
@@ -80,7 +92,8 @@ export const createOutletController =
         await createOutlet(
           code,
           name,
-          location
+          location,
+          isMain === true,
         );
 
       res.status(201).json({
@@ -189,9 +202,21 @@ export const updateOutletController =
       const {
         code,
         name,
+        isMain,
         location,
       } =
         req.body ?? {};
+
+      if (
+        isMain !== undefined &&
+        typeof isMain !== "boolean"
+      ) {
+        res.status(400).json({
+          success: false,
+          message: "isMain must be a boolean",
+        });
+        return;
+      }
 
       if (
         code !== undefined &&
@@ -247,6 +272,7 @@ export const updateOutletController =
           {
             code,
             name,
+            isMain,
             location,
           }
         );

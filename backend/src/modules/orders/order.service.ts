@@ -646,7 +646,7 @@ export const createCustomerOrder =
         !serviceability.available
       ) {
         throw new Error(
-          "This delivery address is outside the 7 km delivery range",
+          "This delivery address is outside the available outlet delivery range",
         );
       }
 

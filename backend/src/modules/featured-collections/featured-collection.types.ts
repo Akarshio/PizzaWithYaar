@@ -26,14 +26,15 @@ export const COLLECTION_PROMOTION_TYPES = [
 export type CollectionPromotionType =
   (typeof COLLECTION_PROMOTION_TYPES)[number];
 
-export type CollectionPromotionItemSelector = {
-  itemId: string;
-  variants?: string[];
+export type CollectionPromotionTimeWindow = {
+  start: string;
+  end: string;
 };
 
-export type CollectionPromotionLimits = {
-  maxApplicationsPerOrder?: number;
-  maxDiscountAmount?: number;
+export type CollectionPromotionSchedule = {
+  timezone: string;
+  daysOfWeek: number[];
+  timeWindows: CollectionPromotionTimeWindow[];
 };
 
 export type CollectionPromotionTier = {
@@ -61,15 +62,7 @@ export type CollectionPromotionConfig = {
   addonIds?: string[];
   addonDiscountPercentage?: number;
   tiers?: CollectionPromotionTier[];
-
-  eligibleItems?: CollectionPromotionItemSelector[];
-  buyItems?: CollectionPromotionItemSelector[];
-  getItems?: CollectionPromotionItemSelector[];
-  bundleItems?: CollectionPromotionItemSelector[];
-
-  thresholdBasis?: "eligible" | "collection";
-  maxApplicationsPerOrder?: number;
-  maxDiscountAmount?: number;
+  schedule?: CollectionPromotionSchedule;
 };
 
 export interface CollectionPromotionInput {

@@ -23,7 +23,11 @@ export const getPublicFeaturedCollections = async (
   res: Response,
 ): Promise<void> => {
   try {
-    const outletId = readOutletId(req.query.outletId) || undefined;
+    const outletId = readOutletId(req.query.outletId);
+    if (!outletId) {
+      res.status(400).json({ success: false, message: "Outlet is required" });
+      return;
+    }
     const limit = req.query.limit ? Number(req.query.limit) : undefined;
     res.setHeader("Cache-Control", "no-store");
     res.json({

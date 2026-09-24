@@ -45,5 +45,3 @@ router.patch(
   requireAdminRole("owner", "manager"),
   toggleAdminAddOnController,
 );
-
-export default router;

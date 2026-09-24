@@ -263,6 +263,7 @@ export interface OutletLocationInput {
 export interface UpdateOutletInput {
   code?: string;
   name?: string;
+  isMain?: boolean;
   location?: OutletLocationInput | null;
 }
 
@@ -369,7 +370,8 @@ export const createOutlet =
   async (
     code: string,
     name: string,
-    location?: OutletLocationInput
+    location?: OutletLocationInput,
+    isMain = false,
   ) => {
 
     const normalizedCode =
@@ -419,12 +421,21 @@ export const createOutlet =
       );
     }
 
+    if (isMain) {
+      await Outlet.updateMany(
+        { isMain: true },
+        { $set: { isMain: false } },
+      );
+    }
+
     return await Outlet.create({
       code:
         normalizedCode,
 
       name:
         normalizedName,
+
+      isMain: Boolean(isMain),
 
       active:
         true,
@@ -516,6 +527,7 @@ export const updateOutlet =
     const updateData: {
       code?: string;
       name?: string;
+      isMain?: boolean;
       location?: OutletLocationInput;
     } = {};
 
@@ -567,6 +579,14 @@ export const updateOutlet =
 
       updateData.code =
         normalizedCode;
+    }
+
+    // --------------------------------------------------------
+    // MAIN OUTLET
+    // --------------------------------------------------------
+
+    if (input.isMain !== undefined) {
+      updateData.isMain = Boolean(input.isMain);
     }
 
     // --------------------------------------------------------
@@ -660,6 +680,14 @@ export const updateOutlet =
     }
 
     if (
+      updateData.isMain !==
+      undefined
+    ) {
+      setData.isMain =
+        updateData.isMain;
+    }
+
+    if (
       updateData.location !==
       undefined
     ) {
@@ -676,6 +704,16 @@ export const updateOutlet =
       updateOperation.$unset = {
         location: 1,
       };
+    }
+
+    if (updateData.isMain === true) {
+      await Outlet.updateMany(
+        {
+          isMain: true,
+          _id: { $ne: outletId },
+        },
+        { $set: { isMain: false } },
+      );
     }
 
     const outlet =

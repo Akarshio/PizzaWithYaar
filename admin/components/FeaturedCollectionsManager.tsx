@@ -390,7 +390,7 @@ function TierBuilder({
                     value={tier.rewardVariant ?? ''}
                     onChange={(event) => updateTier(index, { rewardVariant: event.target.value || undefined })}
                   >
-                    <option value="">Cheapest variant</option>
+                    <option value="">Auto · cheapest active variant</option>
                     {rewardItem?.variants.map((variant) => (
                       <option key={variant.name} value={variant.name}>{variant.name} · ₹{variant.price}</option>
                     ))}
@@ -566,10 +566,11 @@ export default function FeaturedCollectionsManager() {
   const selectedRewardItem = menu.find((item) => item._id === selectedRewardItemId);
 
   const setRewardItem = (itemId: string) => {
-    const rewardItem = menu.find((candidate) => candidate._id === itemId);
     updatePromotionConfig({
       rewardItemId: itemId || undefined,
-      rewardVariant: itemId ? rewardItem?.variants?.[0]?.name : undefined,
+      // Blank means “auto”: the backend chooses the cheapest active variant.
+      // Do not silently force the first menu variant.
+      rewardVariant: undefined,
     });
   };
 
@@ -600,6 +601,17 @@ export default function FeaturedCollectionsManager() {
     'tiered_flat',
   ].includes(promotionType);
   const showTiers = promotionType === 'tiered_percentage' || promotionType === 'tiered_flat';
+  const showMaxApplications = [
+    'bogo',
+    'buy_x_get_y_free',
+    'buy_x_get_y_discount',
+    'second_item_percentage',
+    'nth_item_free',
+    'nth_item_percentage',
+    'fixed_combo_price',
+    'mix_match_fixed_price',
+    'any_x_fixed_price',
+  ].includes(promotionType);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -923,10 +935,12 @@ export default function FeaturedCollectionsManager() {
                 <span className="mb-1 block text-[11px] font-semibold text-zinc-600">Max discount amount (optional)</span>
                 <input className={inputClass} type="number" min="0" value={String(config.maxDiscountAmount ?? '')} onChange={(e) => updatePromotionConfig({ maxDiscountAmount: e.target.value === '' ? undefined : Number(e.target.value) })} placeholder="No cap" />
               </label>
-              <label className="block">
-                <span className="mb-1 block text-[11px] font-semibold text-zinc-600">Max applications per order (optional)</span>
-                <input className={inputClass} type="number" min="1" value={String(config.maxApplicationsPerOrder ?? '')} onChange={(e) => updatePromotionConfig({ maxApplicationsPerOrder: e.target.value === '' ? undefined : Number(e.target.value) })} placeholder="Unlimited" />
-              </label>
+              {showMaxApplications ? (
+                <label className="block">
+                  <span className="mb-1 block text-[11px] font-semibold text-zinc-600">Max applications per order (optional)</span>
+                  <input className={inputClass} type="number" min="1" value={String(config.maxApplicationsPerOrder ?? '')} onChange={(e) => updatePromotionConfig({ maxApplicationsPerOrder: e.target.value === '' ? undefined : Number(e.target.value) })} placeholder="Unlimited" />
+                </label>
+              ) : null}
             </div>
 
             {showThresholdBasis ? (
@@ -964,7 +978,7 @@ export default function FeaturedCollectionsManager() {
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block sm:col-span-2"><span className="mb-1 block text-[11px] font-semibold text-zinc-600">Free reward item</span><select className={inputClass} value={selectedRewardItemId} onChange={(e) => setRewardItem(e.target.value)}><option value="">Select reward item</option>{menu.map((item) => <option key={item._id} value={item._id}>{item.name} · {item.category}</option>)}</select></label>
                 <label className="block"><span className="mb-1 block text-[11px] font-semibold text-zinc-600">Reward quantity</span><input className={inputClass} type="number" min="1" value={String(config.rewardQuantity ?? '')} onChange={(e) => updatePromotionConfig({ rewardQuantity: e.target.value === '' ? undefined : Number(e.target.value) })} /></label>
-                <label className="block"><span className="mb-1 block text-[11px] font-semibold text-zinc-600">Reward variant</span><select className={inputClass} value={String(config.rewardVariant ?? '')} disabled={!selectedRewardItem} onChange={(e) => updatePromotionConfig({ rewardVariant: e.target.value || undefined })}><option value="">Cheapest variant</option>{selectedRewardItem?.variants.map((variant) => <option key={variant.name} value={variant.name}>{variant.name} · ₹{variant.price}</option>)}</select></label>
+                <label className="block"><span className="mb-1 block text-[11px] font-semibold text-zinc-600">Reward variant</span><select className={inputClass} value={String(config.rewardVariant ?? '')} disabled={!selectedRewardItem} onChange={(e) => updatePromotionConfig({ rewardVariant: e.target.value || undefined })}><option value="">Auto · cheapest active variant</option>{selectedRewardItem?.variants.map((variant) => <option key={variant.name} value={variant.name}>{variant.name} · ₹{variant.price}</option>)}</select></label>
               </div>
             ) : null}
 
