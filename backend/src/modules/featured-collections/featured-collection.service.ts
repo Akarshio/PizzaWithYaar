@@ -1,7 +1,5 @@
 import mongoose from "mongoose";
-import FeaturedCollectionModel, {
-  type FeaturedCollectionRecord,
-} from "./featured-collection.model.js";
+import FeaturedCollectionModel from "./featured-collection.model.js";
 import CollectionPromotionModel, {
   type CollectionPromotionRecord,
 } from "./collection-promotion.model.js";
@@ -13,6 +11,7 @@ import type {
   FeaturedCollectionMembership,
   FeaturedCollectionPublic,
   FeaturedCollectionProductPreview,
+  CollectionContext,
 } from "./featured-collection.types.js";
 import { COLLECTION_PROMOTION_TYPES } from "./featured-collection.types.js";
 import {
@@ -336,7 +335,7 @@ const validatePromotionRewardItems = async (
 };
 
 export const getFeaturedCollectionsHome = async (
-  outletId: string,
+  outletId?: string,
   requestedLimit?: number,
 ): Promise<FeaturedCollectionHomeResponse> => {
   const settings = await ensureSettings();
@@ -368,27 +367,28 @@ export const getFeaturedCollectionsHome = async (
     };
   }
 
-  const collections = await FeaturedCollectionModel.find({
-    outletId: toObjectId(outletId),
-    active: true,
-    showOnHome: true,
-  })
+  const collectionFilter = outletId
+    ? { outletId: toObjectId(outletId), active: true, showOnHome: true }
+    : { active: true, showOnHome: true };
+
+  const collections = await FeaturedCollectionModel.find(collectionFilter)
     .sort({ displayOrder: 1, createdAt: -1 })
-    .lean() as unknown as FeaturedCollectionRecord[];
+    .lean();
 
   const ids = collections.flatMap((collection) => collection.productIds);
   const items = ids.length
-    ? await MenuItem.find({ _id: { $in: ids }, outletId: toObjectId(outletId), active: true }).lean()
+    ? await MenuItem.find({ _id: { $in: ids }, active: true }).lean()
     : [];
   const itemMap = new Map(items.map((item) => [String(item._id), item]));
 
   const data = await Promise.all(
     collections.map(async (collection) => {
       const promotion = toPublicPromotion(await getPromotionForCollection(collection.id));
-      const products = collection.productIds
-        .map((id) => itemMap.get(String(id)))
-        .filter(Boolean)
-        .map((item) => toProductPreview(item, promotion));
+      const collectionProductIds = (collection.productIds as unknown[]).map((id: unknown) => String(id));
+      const products = collectionProductIds
+        .map((id: string) => itemMap.get(id))
+        .filter((item): item is (typeof items)[number] => Boolean(item))
+        .map((item: (typeof items)[number]) => toProductPreview(item, promotion));
 
       return {
         id: collection.id,
@@ -426,7 +426,7 @@ export const getFeaturedCollectionDetail = async (
     id: normalizeId(id),
     outletId: toObjectId(outletId),
     active: true,
-  }).lean() as unknown as FeaturedCollectionRecord;
+  }).lean();
 
   if (!collection) throw new Error("Featured Collection not found");
 
@@ -453,10 +453,11 @@ export const getFeaturedCollectionDetail = async (
     showOnHome: collection.showOnHome,
     active: collection.active,
     promotion,
-    products: collection.productIds
-      .map((id) => itemMap.get(String(id)))
-      .filter(Boolean)
-      .map((item) => toProductPreview(item, promotion)),
+    products: (collection.productIds as unknown[])
+      .map((id: unknown) => String(id))
+      .map((id: string) => itemMap.get(id))
+      .filter((item): item is (typeof items)[number] => Boolean(item))
+      .map((item: (typeof items)[number]) => toProductPreview(item, promotion)),
   };
 };
 
@@ -492,7 +493,7 @@ export const getFeaturedCollectionMembership = async (
 export const getCollectionContextsForItems = async (
   outletId: string,
   itemIds: string[],
-) => {
+): Promise<CollectionContext[]> => {
   const uniqueIds = [...new Set(itemIds.map(String))];
   if (uniqueIds.length === 0) return [];
 
@@ -502,7 +503,7 @@ export const getCollectionContextsForItems = async (
     productIds: { $in: uniqueIds.map(toObjectId) },
   })
     .sort({ displayOrder: 1, createdAt: -1 })
-    .lean() as unknown as FeaturedCollectionRecord[];
+    .lean();
 
   if (collections.length === 0) return [];
 
@@ -515,7 +516,7 @@ export const getCollectionContextsForItems = async (
       if (!promotion) return null;
 
       const productIds = new Set<string>(
-        collection.productIds.map((id: mongoose.Types.ObjectId) => String(id)),
+        (collection.productIds as unknown[]).map((id: unknown) => String(id)),
       );
       if (!uniqueIds.some((id) => productIds.has(id))) return null;
 
