@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  type ReactNode,
   FormEvent,
   useEffect,
   useMemo,
@@ -459,6 +460,68 @@ function TierBuilder({
   );
 }
 
+
+
+type BuilderSectionId =
+  | 'scope'
+  | 'products'
+  | 'offerType'
+  | 'offerRules'
+  | 'reward'
+  | 'eligibility'
+  | 'schedule'
+  | 'usage'
+  | 'stacking'
+  | 'priority'
+  | 'preview'
+  | 'save';
+
+function BuilderSection({
+  id,
+  number,
+  title,
+  summary,
+  description,
+  activeSection,
+  onToggle,
+  children,
+}: {
+  id: BuilderSectionId;
+  number: number;
+  title: string;
+  summary: string;
+  description?: string;
+  activeSection: BuilderSectionId;
+  onToggle: (id: BuilderSectionId) => void;
+  children: ReactNode;
+}) {
+  const open = activeSection === id;
+
+  return (
+    <section className={`overflow-hidden rounded-2xl border bg-white transition-shadow ${open ? 'border-zinc-300 shadow-sm' : 'border-zinc-200'}`}>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => onToggle(id)}
+        className="flex w-full items-center gap-3 px-4 py-4 text-left hover:bg-zinc-50"
+      >
+        <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold ${open ? 'bg-zinc-950 text-white' : 'bg-zinc-100 text-zinc-600'}`}>
+          {number}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-bold text-zinc-950">{title}</span>
+            {!open && summary ? <span className="truncate text-[11px] font-medium text-zinc-500">{summary}</span> : null}
+          </span>
+          {open && description ? <span className="mt-1 block text-[11px] leading-4 text-zinc-500">{description}</span> : null}
+        </span>
+        <span className={`text-lg leading-none text-zinc-400 transition-transform ${open ? 'rotate-180' : ''}`}>⌄</span>
+      </button>
+      {open ? <div className="border-t border-zinc-100 p-4 sm:p-5">{children}</div> : null}
+    </section>
+  );
+}
+
 function promotionHelp(type: CollectionPromotionType) {
   switch (type) {
     case 'percentage': return 'Discount every eligible variant by the configured percentage.';
@@ -493,6 +556,7 @@ export default function FeaturedCollectionsManager() {
   const [previewItems, setPreviewItems] = useState<Array<{ itemId: string; variant: string; quantity: number }>>([]);
   const [previewResult, setPreviewResult] = useState<{ subtotal: number; discount: number; payableSubtotal: number; label: string; rewardUnits: Array<{ itemId: string; variant?: string; quantity: number; unitPrice: number }>; freeItemId?: string; freeQuantity?: number; rewardVariant?: string } | null>(null);
   const [previewing, setPreviewing] = useState(false);
+  const [activeBuilderSection, setActiveBuilderSection] = useState<BuilderSectionId>('scope');
   const loadRequestRef = useRef(0);
 
   const load = async () => {
@@ -564,6 +628,7 @@ export default function FeaturedCollectionsManager() {
     setError(null);
     setNotice(null);
     setPreviewResult(null);
+    setActiveBuilderSection('scope');
   };
 
   const openEdit = (item: FeaturedCollection) => {
@@ -592,6 +657,7 @@ export default function FeaturedCollectionsManager() {
     setError(null);
     setNotice(null);
     setPreviewResult(null);
+    setActiveBuilderSection('scope');
   };
 
   const selectedPromotion = form.promotion;
@@ -703,6 +769,37 @@ export default function FeaturedCollectionsManager() {
     }
   };
 
+  const promotionTypeLabel = PROMOTION_TYPES.find((option) => option.value === promotionType)?.label ?? promotionType;
+  const audienceLabel = {
+    everyone: 'Everyone',
+    new_users: 'New users',
+    existing_users: 'Existing users',
+    returning_users: 'Returning users',
+  }[config.eligibility?.audience ?? 'everyone'] ?? 'Everyone';
+  const scheduleDaysLabel = (schedule?.daysOfWeek ?? []).map((value) => SCHEDULE_DAYS.find((day) => day.value === value)?.label).filter(Boolean).join(', ') || 'No days';
+  const scopeSummary = `${form.name.trim() || 'Untitled collection'} · ${form.productIds.length} products`;
+  const productsSummary = `${form.productIds.length} collection products · exact variants configured in rules`;
+  const offerTypeSummary = `${selectedPromotion?.name?.trim() || 'Untitled promotion'} · ${promotionTypeLabel}`;
+  const offerRulesSummary = `${eligibleItems.length} eligible · ${buyItems.length} buy · ${getItems.length} get · ${bundleItems.length} bundle`;
+  const rewardSummary = showTiers ? `${tiers.length} tier${tiers.length === 1 ? '' : 's'}` : showAddonPicker ? `${(config.addonIds ?? []).length} add-on${(config.addonIds ?? []).length === 1 ? '' : 's'}` : config.rewardItemId ? 'Reward item configured' : ['nth_item_free', 'nth_item_percentage'].includes(promotionType) ? `Nth reward: ${rewardSelection?.mode ?? 'cheapest'}` : 'Configured as applicable';
+  const eligibilitySummary = `${audienceLabel} · ${config.eligibility?.minimumOrderCount ?? 0}–${config.eligibility?.maximumOrderCount ?? '∞'} previous orders`;
+  const scheduleSummary = `${selectedPromotion?.startsAt || selectedPromotion?.endsAt ? `${selectedPromotion?.startsAt ? new Date(selectedPromotion.startsAt).toLocaleDateString() : 'Now'} → ${selectedPromotion?.endsAt ? new Date(selectedPromotion.endsAt).toLocaleDateString() : 'Open'}` : 'No date range'} · ${scheduleEnabled ? `${scheduleDaysLabel} · ${(schedule?.timeWindows ?? []).length} window${(schedule?.timeWindows ?? []).length === 1 ? '' : 's'}` : 'No weekly schedule'}`;
+  const usageSummary = `Per customer: ${config.limits?.perCustomer ?? '∞'} · Daily: ${config.limits?.daily ?? '∞'} · Total: ${config.limits?.campaign ?? '∞'}`;
+  const stackingSummary = `${config.stacking?.blockCustomerCoupons !== false ? 'Coupons blocked' : 'Coupons allowed'} · ${config.stacking?.allowOutletOffers === true ? 'Outlet offers allowed' : 'Outlet offers blocked'}`;
+  const prioritySummary = `Priority ${config.priority ?? 100} · lower number wins`;
+  const previewSummary = previewResult ? `₹${previewResult.payableSubtotal.toFixed(2)} final · -₹${previewResult.discount.toFixed(2)} discount` : `${previewItems.length} test item${previewItems.length === 1 ? '' : 's'} · preview not calculated`;
+  const saveSummary = editing ? `Update “${editing.name}”` : 'Create new Featured Collection';
+
+
+  const sectionForError = (message: string): BuilderSectionId => {
+    const normalized = message.toLowerCase();
+    if (normalized.includes('collection id') || normalized.includes('collection name') || normalized.includes('active collections')) return 'scope';
+    if (normalized.includes('menu product')) return 'products';
+    if (normalized.includes('promotion')) return 'offerType';
+    if (normalized.includes('fixed combo') || normalized.includes('buy/get')) return 'offerRules';
+    return activeBuilderSection;
+  };
+
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (!outletId) return;
@@ -777,7 +874,9 @@ export default function FeaturedCollectionsManager() {
       setImageFile(null);
       await load();
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : 'Failed to save Featured Collection');
+      const message = saveError instanceof Error ? saveError.message : 'Failed to save Featured Collection';
+      setError(message);
+      setActiveBuilderSection(sectionForError(message));
     } finally {
       setSaving(false);
     }
@@ -905,53 +1004,77 @@ export default function FeaturedCollectionsManager() {
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-pink-600">PROMOTION BUILDER</p>
             <h2 className="mt-1 text-xl font-bold text-zinc-950">{editing ? `Edit ${editing.name}` : 'Build a Featured Collection'}</h2>
-            <p className="mt-1 max-w-3xl text-sm text-zinc-500">Every promotion is validated and calculated on the backend. Pick the exact products and variants that qualify; fields not relevant to the chosen offer type are not used.</p>
+            <p className="mt-1 max-w-3xl text-sm text-zinc-500">Configure the campaign in twelve focused sections. Only the section you open expands, while every existing backend field and calculation remains unchanged.</p>
           </div>
           <button type="button" onClick={openCreate} className="rounded-xl border border-zinc-300 px-4 py-2.5 text-sm font-semibold text-zinc-800">Reset form</button>
         </div>
 
-        <div className="mt-6 grid gap-4 lg:grid-cols-4">
-          <label className="block">
-            <span className="mb-1 block text-xs font-semibold text-zinc-600">Collection ID</span>
-            <input className={inputClass} value={form.id} disabled={Boolean(editing)} onChange={(e) => setForm({ ...form, id: e.target.value })} placeholder="newly-launched" />
-          </label>
-          <label className="block">
-            <span className="mb-1 block text-xs font-semibold text-zinc-600">Name</span>
-            <input className={inputClass} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Newly Launched" />
-          </label>
-          <label className="block">
-            <span className="mb-1 block text-xs font-semibold text-zinc-600">Display order</span>
-            <input className={inputClass} type="number" value={form.displayOrder ?? 0} onChange={(e) => setForm({ ...form, displayOrder: Number(e.target.value) })} />
-          </label>
-          <label className="block">
-            <span className="mb-1 block text-xs font-semibold text-zinc-600">Card image</span>
-            <input className="w-full text-sm" type="file" accept="image/webp,image/png,image/jpeg" onChange={(e) => setImageFile(e.target.files?.[0] ?? null)} />
-          </label>
+        <div className="mt-5 rounded-2xl border border-zinc-200 bg-zinc-50 px-4 py-3 text-xs text-zinc-600">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <span><strong className="text-zinc-900">12 sections</strong> · one open at a time</span>
+            <span>{selectedPromotion?.enabled !== false ? 'Promotion enabled' : 'Promotion paused'}</span>
+            <span>Status: <strong className="text-zinc-900">{selectedPromotion ? promotionStatus(selectedPromotion as FeaturedCollection['promotion']) : 'NO PROMOTION'}</strong></span>
+          </div>
         </div>
 
-        <label className="mt-4 block">
-          <span className="mb-1 block text-xs font-semibold text-zinc-600">Description</span>
-          <textarea className={inputClass} rows={2} value={form.description ?? ''} onChange={(e) => setForm({ ...form, description: e.target.value })} />
-        </label>
+        <div className="mt-4 space-y-3">
+          <BuilderSection
+            id="scope"
+            number={1}
+            title="Scope"
+            summary={scopeSummary}
+            description="Define the collection itself. These fields control collection identity and home visibility, not promotion calculation."
+            activeSection={activeBuilderSection}
+            onToggle={setActiveBuilderSection}
+          >
+            <div className="grid gap-4 lg:grid-cols-4">
+              <label className="block">
+                <span className="mb-1 block text-xs font-semibold text-zinc-600">Collection ID</span>
+                <input className={inputClass} value={form.id} disabled={Boolean(editing)} onChange={(e) => setForm({ ...form, id: e.target.value })} placeholder="newly-launched" />
+              </label>
+              <label className="block">
+                <span className="mb-1 block text-xs font-semibold text-zinc-600">Name</span>
+                <input className={inputClass} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Newly Launched" />
+              </label>
+              <label className="block">
+                <span className="mb-1 block text-xs font-semibold text-zinc-600">Display order</span>
+                <input className={inputClass} type="number" value={form.displayOrder ?? 0} onChange={(e) => setForm({ ...form, displayOrder: Number(e.target.value) })} />
+              </label>
+              <label className="block">
+                <span className="mb-1 block text-xs font-semibold text-zinc-600">Card image</span>
+                <input className="w-full text-sm" type="file" accept="image/webp,image/png,image/jpeg" onChange={(e) => setImageFile(e.target.files?.[0] ?? null)} />
+              </label>
+            </div>
 
-        <div className="mt-4 flex flex-wrap gap-5 text-sm font-semibold text-zinc-700">
-          <label className="flex items-center gap-2"><input type="checkbox" checked={form.active !== false} onChange={(e) => setForm({ ...form, active: e.target.checked })} /> Active</label>
-          <label className="flex items-center gap-2"><input type="checkbox" checked={form.showOnHome !== false} onChange={(e) => setForm({ ...form, showOnHome: e.target.checked })} /> Show on home</label>
-          <label className="flex items-center gap-2"><input type="checkbox" checked={selectedPromotion?.enabled !== false} onChange={(e) => updatePromotion({ enabled: e.target.checked })} /> Promotion enabled</label>
-          {selectedPromotion ? <span className="rounded-full bg-zinc-100 px-2.5 py-1 text-[10px] font-bold text-zinc-600">Status: {promotionStatus(selectedPromotion as FeaturedCollection['promotion'])}</span> : null}
-        </div>
+            <label className="mt-4 block">
+              <span className="mb-1 block text-xs font-semibold text-zinc-600">Description</span>
+              <textarea className={inputClass} rows={2} value={form.description ?? ''} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+            </label>
 
-        <div className="mt-6 grid gap-6 xl:grid-cols-[1fr_1fr]">
-          <section className="rounded-2xl border border-zinc-200 p-4">
+            <div className="mt-4 flex flex-wrap gap-5 text-sm font-semibold text-zinc-700">
+              <label className="flex items-center gap-2"><input type="checkbox" checked={form.active !== false} onChange={(e) => setForm({ ...form, active: e.target.checked })} /> Active</label>
+              <label className="flex items-center gap-2"><input type="checkbox" checked={form.showOnHome !== false} onChange={(e) => setForm({ ...form, showOnHome: e.target.checked })} /> Show on home</label>
+            </div>
+          </BuilderSection>
+
+          <BuilderSection
+            id="products"
+            number={2}
+            title="Products & Variants"
+            summary={productsSummary}
+            description="Choose the products that belong to the collection. Exact variant targeting for the promotion stays in Offer Rules so collection membership and discount logic remain separate."
+            activeSection={activeBuilderSection}
+            onToggle={setActiveBuilderSection}
+          >
             <div className="flex items-center justify-between gap-4">
               <div>
                 <h3 className="font-bold text-zinc-950">Collection products</h3>
-                <p className="text-xs text-zinc-500">These products are the collection membership. Promotion selectors below decide exactly which variants receive the offer.</p>
+                <p className="text-xs text-zinc-500">These products are the collection membership.</p>
               </div>
               <span className="rounded-full bg-zinc-100 px-2.5 py-1 text-xs font-semibold text-zinc-600">{form.productIds.length} selected</span>
             </div>
             <input className={`${inputClass} mt-3`} value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search menu products…" />
-            <div className="mt-3 max-h-[360px] overflow-auto rounded-xl border border-zinc-200 divide-y divide-zinc-100">
+            <div className="mt-3 max-h-[380px] overflow-auto rounded-xl border border-zinc-200 divide-y divide-zinc-100">
               {filteredMenu.map((item) => (
                 <label key={item._id} className="flex cursor-pointer items-center gap-3 px-3 py-3 hover:bg-zinc-50">
                   <input type="checkbox" checked={form.productIds.includes(item._id)} onChange={() => toggleProduct(item._id)} />
@@ -961,15 +1084,19 @@ export default function FeaturedCollectionsManager() {
                   </div>
                 </label>
               ))}
+              {filteredMenu.length === 0 ? <div className="px-4 py-8 text-center text-sm text-zinc-500">No menu products match the search.</div> : null}
             </div>
-          </section>
+          </BuilderSection>
 
-          <section className="space-y-4 rounded-2xl border border-zinc-200 p-4">
-            <div>
-              <h3 className="font-bold text-zinc-950">Offer definition</h3>
-              <p className="mt-1 text-xs text-zinc-500">{promotionHelp(promotionType)}</p>
-            </div>
-
+          <BuilderSection
+            id="offerType"
+            number={3}
+            title="Offer Type"
+            summary={offerTypeSummary}
+            description="Name and enable the promotion, then select exactly one promotion type. Changing the type resets only its type-specific config, matching the existing behavior."
+            activeSection={activeBuilderSection}
+            onToggle={setActiveBuilderSection}
+          >
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="block sm:col-span-2">
                 <span className="mb-1 block text-[11px] font-semibold text-zinc-600">Promotion name</span>
@@ -982,155 +1109,182 @@ export default function FeaturedCollectionsManager() {
                   value={promotionType}
                   onChange={(e) => {
                     const type = e.target.value as CollectionPromotionType;
-                    updatePromotion({
-                      type,
-                      config: defaultPromotionConfig(type),
-                    });
+                    updatePromotion({ type, config: defaultPromotionConfig(type) });
                   }}
                 >
                   {PROMOTION_TYPES.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                 </select>
               </label>
+              <label className="flex items-center gap-2 text-sm font-semibold text-zinc-700 sm:col-span-2">
+                <input type="checkbox" checked={selectedPromotion?.enabled !== false} onChange={(e) => updatePromotion({ enabled: e.target.checked })} /> Promotion enabled
+              </label>
+            </div>
+            <div className="mt-4 rounded-xl border border-pink-100 bg-pink-50 p-3 text-xs text-pink-900">
+              {promotionHelp(promotionType)}
+            </div>
+          </BuilderSection>
 
-              {['percentage', 'flat', 'second_item_percentage', 'nth_item_percentage', 'quantity_percentage', 'quantity_flat', 'spend_threshold_flat', 'spend_threshold_percentage', 'discounted_addon'].includes(promotionType) ? (
+          <BuilderSection
+            id="offerRules"
+            number={4}
+            title="Offer Rules"
+            summary={offerRulesSummary}
+            description="Set quantities, thresholds, caps, and exact qualifying products or variants. Fields not used by the selected offer type are hidden."
+            activeSection={activeBuilderSection}
+            onToggle={setActiveBuilderSection}
+          >
+            <div className="space-y-4">
+              <div className="grid gap-3 sm:grid-cols-2">
+                {['percentage', 'flat', 'second_item_percentage', 'nth_item_percentage', 'quantity_percentage', 'quantity_flat', 'spend_threshold_flat', 'spend_threshold_percentage', 'discounted_addon'].includes(promotionType) ? (
+                  <label className="block">
+                    <span className="mb-1 block text-[11px] font-semibold text-zinc-600">{promotionType === 'flat' || promotionType === 'quantity_flat' || promotionType === 'spend_threshold_flat' ? 'Discount amount' : 'Discount %'}</span>
+                    <input className={inputClass} type="number" min="0" value={String(config.discountValue ?? '')} onChange={(e) => updatePromotionConfig({ discountValue: e.target.value === '' ? undefined : Number(e.target.value) })} />
+                  </label>
+                ) : null}
+
+                {['quantity_percentage', 'quantity_flat'].includes(promotionType) ? (
+                  <label className="block">
+                    <span className="mb-1 block text-[11px] font-semibold text-zinc-600">Minimum quantity</span>
+                    <input className={inputClass} type="number" min="1" value={String(config.minQuantity ?? '')} onChange={(e) => updatePromotionConfig({ minQuantity: e.target.value === '' ? undefined : Number(e.target.value) })} />
+                  </label>
+                ) : null}
+
+                {['buy_x_get_y_free', 'buy_x_get_y_discount'].includes(promotionType) ? (
+                  <>
+                    <label className="block"><span className="mb-1 block text-[11px] font-semibold text-zinc-600">Buy quantity</span><input className={inputClass} type="number" min="1" value={String(config.buyQuantity ?? '')} onChange={(e) => updatePromotionConfig({ buyQuantity: e.target.value === '' ? undefined : Number(e.target.value) })} /></label>
+                    <label className="block"><span className="mb-1 block text-[11px] font-semibold text-zinc-600">Get quantity</span><input className={inputClass} type="number" min="1" value={String(config.getQuantity ?? '')} onChange={(e) => updatePromotionConfig({ getQuantity: e.target.value === '' ? undefined : Number(e.target.value) })} /></label>
+                    {promotionType === 'buy_x_get_y_discount' ? <label className="block sm:col-span-2"><span className="mb-1 block text-[11px] font-semibold text-zinc-600">Get discount %</span><input className={inputClass} type="number" min="0" max="100" value={String(config.getDiscountPercentage ?? '')} onChange={(e) => updatePromotionConfig({ getDiscountPercentage: e.target.value === '' ? undefined : Number(e.target.value) })} /></label> : null}
+                  </>
+                ) : null}
+
+                {['nth_item_free', 'nth_item_percentage'].includes(promotionType) ? (
+                  <label className="block"><span className="mb-1 block text-[11px] font-semibold text-zinc-600">Every Nth item</span><input className={inputClass} type="number" min="2" value={String(config.nth ?? '')} onChange={(e) => updatePromotionConfig({ nth: e.target.value === '' ? undefined : Number(e.target.value) })} /></label>
+                ) : null}
+
+                {['fixed_combo_price', 'mix_match_fixed_price', 'any_x_fixed_price'].includes(promotionType) ? (
+                  <>
+                    <label className="block"><span className="mb-1 block text-[11px] font-semibold text-zinc-600">Bundle quantity</span><input className={inputClass} type="number" min="1" value={String(config.bundleQuantity ?? '')} onChange={(e) => updatePromotionConfig({ bundleQuantity: e.target.value === '' ? undefined : Number(e.target.value) })} /></label>
+                    <label className="block"><span className="mb-1 block text-[11px] font-semibold text-zinc-600">Fixed price</span><input className={inputClass} type="number" min="0" value={String(config.fixedPrice ?? '')} onChange={(e) => updatePromotionConfig({ fixedPrice: e.target.value === '' ? undefined : Number(e.target.value) })} /></label>
+                  </>
+                ) : null}
+
+                {['spend_threshold_free_item', 'spend_threshold_flat', 'spend_threshold_percentage'].includes(promotionType) ? (
+                  <label className="block"><span className="mb-1 block text-[11px] font-semibold text-zinc-600">Threshold amount</span><input className={inputClass} type="number" min="0" value={String(config.thresholdAmount ?? '')} onChange={(e) => updatePromotionConfig({ thresholdAmount: e.target.value === '' ? undefined : Number(e.target.value) })} /></label>
+                ) : null}
+
                 <label className="block">
-                  <span className="mb-1 block text-[11px] font-semibold text-zinc-600">{promotionType === 'flat' || promotionType === 'quantity_flat' || promotionType === 'spend_threshold_flat' ? 'Discount amount' : 'Discount %'}</span>
-                  <input className={inputClass} type="number" min="0" value={String(config.discountValue ?? '')} onChange={(e) => updatePromotionConfig({ discountValue: e.target.value === '' ? undefined : Number(e.target.value) })} />
+                  <span className="mb-1 block text-[11px] font-semibold text-zinc-600">Max discount amount (optional)</span>
+                  <input className={inputClass} type="number" min="0" value={String(config.maxDiscountAmount ?? '')} onChange={(e) => updatePromotionConfig({ maxDiscountAmount: e.target.value === '' ? undefined : Number(e.target.value) })} placeholder="No cap" />
+                </label>
+              </div>
+
+              {showThresholdBasis ? (
+                <label className="block">
+                  <span className="mb-1 block text-[11px] font-semibold text-zinc-600">Threshold / tier basis</span>
+                  <select className={inputClass} value={config.thresholdBasis ?? 'collection'} onChange={(e) => updatePromotionConfig({ thresholdBasis: e.target.value as CollectionPromotionConfig['thresholdBasis'] })}>
+                    <option value="collection">Entire collection subtotal</option>
+                    <option value="eligible">Eligible product/variant subtotal</option>
+                  </select>
                 </label>
               ) : null}
 
-              {['quantity_percentage', 'quantity_flat'].includes(promotionType) ? (
-                <label className="block">
-                  <span className="mb-1 block text-[11px] font-semibold text-zinc-600">Minimum quantity</span>
-                  <input className={inputClass} type="number" min="1" value={String(config.minQuantity ?? '')} onChange={(e) => updatePromotionConfig({ minQuantity: e.target.value === '' ? undefined : Number(e.target.value) })} />
-                </label>
+              {showEligibleBuilder ? (
+                <SelectorBuilder
+                  label="Eligible products & variants"
+                  helper="Leave variants on All variants to include every variant. Turn it off and choose exact variants for granular control."
+                  menu={collectionMenu}
+                  value={eligibleItems}
+                  onChange={(next) => updatePromotionConfig({ eligibleItems: next })}
+                />
               ) : null}
 
-              {['buy_x_get_y_free', 'buy_x_get_y_discount'].includes(promotionType) ? (
-                <>
-                  <label className="block"><span className="mb-1 block text-[11px] font-semibold text-zinc-600">Buy quantity</span><input className={inputClass} type="number" min="1" value={String(config.buyQuantity ?? '')} onChange={(e) => updatePromotionConfig({ buyQuantity: e.target.value === '' ? undefined : Number(e.target.value) })} /></label>
-                  <label className="block"><span className="mb-1 block text-[11px] font-semibold text-zinc-600">Get quantity</span><input className={inputClass} type="number" min="1" value={String(config.getQuantity ?? '')} onChange={(e) => updatePromotionConfig({ getQuantity: e.target.value === '' ? undefined : Number(e.target.value) })} /></label>
-                  {promotionType === 'buy_x_get_y_discount' ? <label className="block sm:col-span-2"><span className="mb-1 block text-[11px] font-semibold text-zinc-600">Get discount %</span><input className={inputClass} type="number" min="0" max="100" value={String(config.getDiscountPercentage ?? '')} onChange={(e) => updatePromotionConfig({ getDiscountPercentage: e.target.value === '' ? undefined : Number(e.target.value) })} /></label> : null}
-                </>
-              ) : null}
-
-              {['nth_item_free', 'nth_item_percentage'].includes(promotionType) ? (
-                <label className="block"><span className="mb-1 block text-[11px] font-semibold text-zinc-600">Every Nth item</span><input className={inputClass} type="number" min="2" value={String(config.nth ?? '')} onChange={(e) => updatePromotionConfig({ nth: e.target.value === '' ? undefined : Number(e.target.value) })} /></label>
-              ) : null}
-
-              {['nth_item_free', 'nth_item_percentage'].includes(promotionType) ? (
-                <div className="rounded-2xl border border-zinc-200 bg-zinc-50 p-3 sm:col-span-2">
-                  <p className="text-sm font-bold text-zinc-950">Nth-item reward selection</p>
-                  <p className="mt-1 text-[11px] text-zinc-500">Choose which eligible unit receives the reward. Cheapest is the legacy-safe default.</p>
-                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                    <select
-                      className={inputClass}
-                      value={rewardSelection?.mode ?? 'cheapest'}
-                      onChange={(e) => updatePromotionConfig({ rewardSelection: { ...(rewardSelection ?? { mode: 'cheapest' }), mode: e.target.value as NonNullable<CollectionPromotionConfig['rewardSelection']>['mode'] } })}
-                    >
-                      <option value="cheapest">Cheapest eligible item</option>
-                      <option value="most_expensive">Most expensive eligible item</option>
-                      <option value="same_product">Same product</option>
-                      <option value="specific_product">Specific product</option>
-                      <option value="specific_variant">Specific variant</option>
-                    </select>
-                    {(rewardSelection?.mode === 'specific_product' || rewardSelection?.mode === 'specific_variant') ? (
-                      <select
-                        className={inputClass}
-                        value={rewardSelection?.itemId ?? ''}
-                        onChange={(e) => updatePromotionConfig({ rewardSelection: { ...(rewardSelection ?? { mode: 'specific_product' }), itemId: e.target.value || undefined, variants: [] } })}
-                      >
-                        <option value="">Select reward product</option>
-                        {collectionMenu.map((item) => <option key={item._id} value={item._id}>{item.name}</option>)}
-                      </select>
-                    ) : null}
-                  </div>
-                  {rewardSelection?.mode === 'specific_variant' && rewardSelection.itemId ? (
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      {(collectionMenu.find((item) => item._id === rewardSelection.itemId)?.variants ?? []).map((variant) => {
-                        const selected = rewardSelection?.variants?.some((name) => name.toLowerCase() === variant.name.toLowerCase()) ?? false;
-                        return (
-                          <label key={variant.name} className="flex items-center gap-2 rounded-lg border border-zinc-200 bg-white px-2.5 py-2 text-[10px] font-semibold text-zinc-700">
-                            <input
-                              type="checkbox"
-                              checked={selected}
-                              onChange={() => updatePromotionConfig({ rewardSelection: { ...(rewardSelection ?? { mode: 'specific_variant' }), variants: selected ? (rewardSelection?.variants ?? []).filter((name) => name !== variant.name) : [...(rewardSelection?.variants ?? []), variant.name] } })}
-                            />
-                            {variant.name} · ₹{variant.price}
-                          </label>
-                        );
-                      })}
-                    </div>
-                  ) : null}
+              {showBuyGetBuilder ? (
+                <div className="grid gap-3">
+                  <SelectorBuilder label="BUY — qualifying products/variants" helper="Only these items count toward Buy quantity." menu={collectionMenu} value={buyItems} onChange={(next) => updatePromotionConfig({ buyItems: next })} />
+                  <SelectorBuilder label="GET — rewarded products/variants" helper="These units receive the free/discounted reward. If empty, the eligible collection scope is used." menu={collectionMenu} value={getItems} onChange={(next) => updatePromotionConfig({ getItems: next })} />
                 </div>
               ) : null}
 
-              {['fixed_combo_price', 'mix_match_fixed_price', 'any_x_fixed_price'].includes(promotionType) ? (
-                <>
-                  <label className="block"><span className="mb-1 block text-[11px] font-semibold text-zinc-600">Bundle quantity</span><input className={inputClass} type="number" min="1" value={String(config.bundleQuantity ?? '')} onChange={(e) => updatePromotionConfig({ bundleQuantity: e.target.value === '' ? undefined : Number(e.target.value) })} /></label>
-                  <label className="block"><span className="mb-1 block text-[11px] font-semibold text-zinc-600">Fixed price</span><input className={inputClass} type="number" min="0" value={String(config.fixedPrice ?? '')} onChange={(e) => updatePromotionConfig({ fixedPrice: e.target.value === '' ? undefined : Number(e.target.value) })} /></label>
-                </>
+              {showBundleBuilder ? (
+                <SelectorBuilder
+                  label={promotionType === 'fixed_combo_price' ? 'Exact combo slots' : 'Bundle eligibility'}
+                  helper={promotionType === 'fixed_combo_price'
+                    ? 'Exactly one selector per slot. A slot may target all or specific variants, including the same product in multiple slots.'
+                    : 'Choose the products/variants that may fill the bundle. The engine selects the highest-value eligible units without reusing a cart unit.'}
+                  menu={collectionMenu}
+                  value={bundleItems}
+                  onChange={(next) => updatePromotionConfig({ bundleItems: next })}
+                  slotCount={promotionType === 'fixed_combo_price' ? Math.max(1, Number(config.bundleQuantity ?? 1)) : undefined}
+                  allowDuplicateItems={promotionType === 'fixed_combo_price'}
+                />
               ) : null}
 
-              {['spend_threshold_free_item', 'spend_threshold_flat', 'spend_threshold_percentage'].includes(promotionType) ? (
-                <label className="block"><span className="mb-1 block text-[11px] font-semibold text-zinc-600">Threshold amount</span><input className={inputClass} type="number" min="0" value={String(config.thresholdAmount ?? '')} onChange={(e) => updatePromotionConfig({ thresholdAmount: e.target.value === '' ? undefined : Number(e.target.value) })} /></label>
-              ) : null}
-
-              <label className="block">
-                <span className="mb-1 block text-[11px] font-semibold text-zinc-600">Max discount amount (optional)</span>
-                <input className={inputClass} type="number" min="0" value={String(config.maxDiscountAmount ?? '')} onChange={(e) => updatePromotionConfig({ maxDiscountAmount: e.target.value === '' ? undefined : Number(e.target.value) })} placeholder="No cap" />
-              </label>
-              {showMaxApplications ? (
-                <label className="block">
-                  <span className="mb-1 block text-[11px] font-semibold text-zinc-600">Max applications per order (optional)</span>
-                  <input className={inputClass} type="number" min="1" value={String(config.maxApplicationsPerOrder ?? '')} onChange={(e) => updatePromotionConfig({ maxApplicationsPerOrder: e.target.value === '' ? undefined : Number(e.target.value) })} placeholder="Unlimited" />
-                </label>
-              ) : null}
+              <details className="rounded-2xl border border-zinc-200 bg-zinc-50 p-3">
+                <summary className="cursor-pointer text-sm font-semibold text-zinc-900">Advanced config JSON</summary>
+                <p className="mt-2 text-[11px] text-zinc-500">Optional escape hatch for future rule properties. The server still validates the final config.</p>
+                <textarea className={`${inputClass} mt-3 font-mono text-xs`} rows={10} value={JSON.stringify(config, null, 2)} onChange={(e) => { try { const parsed = JSON.parse(e.target.value || '{}') as CollectionPromotionConfig; updatePromotion({ config: parsed }); setError(null); } catch { setError('Advanced config JSON is invalid.'); setActiveBuilderSection('offerRules'); } }} />
+              </details>
             </div>
+          </BuilderSection>
 
-            {showThresholdBasis ? (
-              <label className="block">
-                <span className="mb-1 block text-[11px] font-semibold text-zinc-600">Threshold / tier basis</span>
-                <select className={inputClass} value={config.thresholdBasis ?? 'collection'} onChange={(e) => updatePromotionConfig({ thresholdBasis: e.target.value as CollectionPromotionConfig['thresholdBasis'] })}>
-                  <option value="collection">Entire collection subtotal</option>
-                  <option value="eligible">Eligible product/variant subtotal</option>
-                </select>
-              </label>
-            ) : null}
-
-            {showEligibleBuilder ? (
-              <SelectorBuilder
-                label="Eligible products & variants"
-                helper="Leave variants on All variants to include every variant. Turn it off and choose exact variants for granular control."
-                menu={collectionMenu}
-                value={eligibleItems}
-                onChange={(next) => updatePromotionConfig({ eligibleItems: next })}
-              />
-            ) : null}
-
-            {showBuyGetBuilder ? (
-              <div className="grid gap-3">
-                <SelectorBuilder label="BUY — qualifying products/variants" helper="Only these items count toward Buy quantity." menu={collectionMenu} value={buyItems} onChange={(next) => updatePromotionConfig({ buyItems: next })} />
-                <SelectorBuilder label="GET — rewarded products/variants" helper="These units receive the free/discounted reward. If empty, the eligible collection scope is used." menu={collectionMenu} value={getItems} onChange={(next) => updatePromotionConfig({ getItems: next })} />
+          <BuilderSection
+            id="reward"
+            number={5}
+            title="Reward"
+            summary={rewardSummary}
+            description="Configure the actual reward behavior for nth-item, spend-threshold, add-on, and tiered promotions."
+            activeSection={activeBuilderSection}
+            onToggle={setActiveBuilderSection}
+          >
+            {['nth_item_free', 'nth_item_percentage'].includes(promotionType) ? (
+              <div className="rounded-2xl border border-zinc-200 bg-zinc-50 p-3">
+                <p className="text-sm font-bold text-zinc-950">Nth-item reward selection</p>
+                <p className="mt-1 text-[11px] text-zinc-500">Choose which eligible unit receives the reward. Cheapest is the legacy-safe default.</p>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <select
+                    className={inputClass}
+                    value={rewardSelection?.mode ?? 'cheapest'}
+                    onChange={(e) => updatePromotionConfig({ rewardSelection: { ...(rewardSelection ?? { mode: 'cheapest' }), mode: e.target.value as NonNullable<CollectionPromotionConfig['rewardSelection']>['mode'] } })}
+                  >
+                    <option value="cheapest">Cheapest eligible item</option>
+                    <option value="most_expensive">Most expensive eligible item</option>
+                    <option value="same_product">Same product</option>
+                    <option value="specific_product">Specific product</option>
+                    <option value="specific_variant">Specific variant</option>
+                  </select>
+                  {(rewardSelection?.mode === 'specific_product' || rewardSelection?.mode === 'specific_variant') ? (
+                    <select
+                      className={inputClass}
+                      value={rewardSelection?.itemId ?? ''}
+                      onChange={(e) => updatePromotionConfig({ rewardSelection: { ...(rewardSelection ?? { mode: 'specific_product' }), itemId: e.target.value || undefined, variants: [] } })}
+                    >
+                      <option value="">Select reward product</option>
+                      {collectionMenu.map((item) => <option key={item._id} value={item._id}>{item.name}</option>)}
+                    </select>
+                  ) : null}
+                </div>
+                {rewardSelection?.mode === 'specific_variant' && rewardSelection.itemId ? (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {(collectionMenu.find((item) => item._id === rewardSelection.itemId)?.variants ?? []).map((variant) => {
+                      const selected = rewardSelection?.variants?.some((name) => name.toLowerCase() === variant.name.toLowerCase()) ?? false;
+                      return (
+                        <label key={variant.name} className="flex items-center gap-2 rounded-lg border border-zinc-200 bg-white px-2.5 py-2 text-[10px] font-semibold text-zinc-700">
+                          <input
+                            type="checkbox"
+                            checked={selected}
+                            onChange={() => updatePromotionConfig({ rewardSelection: { ...(rewardSelection ?? { mode: 'specific_variant' }), variants: selected ? (rewardSelection?.variants ?? []).filter((name) => name !== variant.name) : [...(rewardSelection?.variants ?? []), variant.name] } })}
+                          />
+                          {variant.name} · ₹{variant.price}
+                        </label>
+                      );
+                    })}
+                  </div>
+                ) : null}
               </div>
             ) : null}
 
-            {showBundleBuilder ? (
-              <SelectorBuilder
-                label={promotionType === 'fixed_combo_price' ? 'Exact combo slots' : 'Bundle eligibility'}
-                helper={promotionType === 'fixed_combo_price'
-                  ? 'Exactly one selector per slot. A slot may target all or specific variants, including the same product in multiple slots.'
-                  : 'Choose the products/variants that may fill the bundle. The engine selects the highest-value eligible units without reusing a cart unit.'}
-                menu={collectionMenu}
-                value={bundleItems}
-                onChange={(next) => updatePromotionConfig({ bundleItems: next })}
-                slotCount={promotionType === 'fixed_combo_price' ? Math.max(1, Number(config.bundleQuantity ?? 1)) : undefined}
-                allowDuplicateItems={promotionType === 'fixed_combo_price'}
-              />
-            ) : null}
-
             {promotionType === 'spend_threshold_free_item' ? (
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-3 rounded-2xl border border-zinc-200 bg-zinc-50 p-3 sm:grid-cols-2">
                 <label className="block sm:col-span-2"><span className="mb-1 block text-[11px] font-semibold text-zinc-600">Free reward item</span><select className={inputClass} value={selectedRewardItemId} onChange={(e) => setRewardItem(e.target.value)}><option value="">Select reward item</option>{menu.map((item) => <option key={item._id} value={item._id}>{item.name} · {item.category}</option>)}</select></label>
                 <label className="block"><span className="mb-1 block text-[11px] font-semibold text-zinc-600">Reward quantity</span><input className={inputClass} type="number" min="1" value={String(config.rewardQuantity ?? '')} onChange={(e) => updatePromotionConfig({ rewardQuantity: e.target.value === '' ? undefined : Number(e.target.value) })} /></label>
                 <label className="block"><span className="mb-1 block text-[11px] font-semibold text-zinc-600">Reward variant</span><select className={inputClass} value={String(config.rewardVariant ?? '')} disabled={!selectedRewardItem} onChange={(e) => updatePromotionConfig({ rewardVariant: e.target.value || undefined })}><option value="">Auto · cheapest active variant</option>{selectedRewardItem?.variants.map((variant) => <option key={variant.name} value={variant.name}>{variant.name} · ₹{variant.price}</option>)}</select></label>
@@ -1138,7 +1292,7 @@ export default function FeaturedCollectionsManager() {
             ) : null}
 
             {showAddonPicker ? (
-              <div className="rounded-2xl border border-zinc-200 bg-zinc-50 p-3">
+              <div className="mt-4 rounded-2xl border border-zinc-200 bg-zinc-50 p-3">
                 <p className="text-sm font-bold text-zinc-950">Eligible add-ons</p>
                 <p className="mt-1 text-[11px] text-zinc-500">Select exact add-ons from this outlet. The server resolves them by ID at checkout.</p>
                 <div className="mt-3 grid gap-2 sm:grid-cols-2">
@@ -1164,9 +1318,41 @@ export default function FeaturedCollectionsManager() {
             ) : null}
 
             {showTiers ? (
-              <TierBuilder menu={menu} tiers={tiers} onChange={(next) => updatePromotionConfig({ tiers: next })} />
+              <div className="mt-4">
+                <TierBuilder menu={menu} tiers={tiers} onChange={(next) => updatePromotionConfig({ tiers: next })} />
+              </div>
             ) : null}
 
+            {!['nth_item_free', 'nth_item_percentage', 'spend_threshold_free_item', 'free_addon', 'discounted_addon', 'tiered_percentage', 'tiered_flat'].includes(promotionType) ? (
+              <div className="rounded-xl border border-dashed border-zinc-200 bg-zinc-50 px-4 py-5 text-center text-xs text-zinc-500">This promotion type does not need a separate reward selector. Its reward is defined directly by the Offer Rules fields.</div>
+            ) : null}
+          </BuilderSection>
+
+          <BuilderSection
+            id="eligibility"
+            number={6}
+            title="Customer Eligibility"
+            summary={eligibilitySummary}
+            description="Limit the promotion by customer audience and prior order count without changing the existing backend eligibility checks."
+            activeSection={activeBuilderSection}
+            onToggle={setActiveBuilderSection}
+          >
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block"><span className="mb-1 block text-[11px] font-semibold text-zinc-600">Customer audience</span><select className={inputClass} value={config.eligibility?.audience ?? 'everyone'} onChange={(e) => updatePromotionConfig({ eligibility: { ...(config.eligibility ?? {}), audience: e.target.value as NonNullable<CollectionPromotionConfig['eligibility']>['audience'] } })}><option value="everyone">Everyone</option><option value="new_users">New users only</option><option value="existing_users">Existing users only</option><option value="returning_users">Returning users (2+ previous orders)</option></select></label>
+              <label className="block"><span className="mb-1 block text-[11px] font-semibold text-zinc-600">Minimum previous orders</span><input className={inputClass} type="number" min="0" value={String(config.eligibility?.minimumOrderCount ?? '')} onChange={(e) => updatePromotionConfig({ eligibility: { ...(config.eligibility ?? {}), minimumOrderCount: e.target.value === '' ? undefined : Number(e.target.value) } })} /></label>
+              <label className="block"><span className="mb-1 block text-[11px] font-semibold text-zinc-600">Maximum previous orders</span><input className={inputClass} type="number" min="0" value={String(config.eligibility?.maximumOrderCount ?? '')} onChange={(e) => updatePromotionConfig({ eligibility: { ...(config.eligibility ?? {}), maximumOrderCount: e.target.value === '' ? undefined : Number(e.target.value) } })} /></label>
+            </div>
+          </BuilderSection>
+
+          <BuilderSection
+            id="schedule"
+            number={7}
+            title="Schedule"
+            summary={scheduleSummary}
+            description="Control the overall start/end date and, optionally, recurring weekly windows."
+            activeSection={activeBuilderSection}
+            onToggle={setActiveBuilderSection}
+          >
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="block">
                 <span className="mb-1 block text-[11px] font-semibold text-zinc-600">Starts at (optional)</span>
@@ -1178,18 +1364,14 @@ export default function FeaturedCollectionsManager() {
               </label>
             </div>
 
-            <section className="rounded-2xl border border-zinc-200 bg-zinc-50 p-3">
+            <div className="mt-4 rounded-2xl border border-zinc-200 bg-zinc-50 p-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <p className="text-sm font-bold text-zinc-950">Recurring schedule</p>
                   <p className="mt-1 text-[11px] text-zinc-500">The campaign must be inside the date range and an allowed weekday/time window to be live.</p>
                 </div>
                 <label className="flex items-center gap-2 text-xs font-semibold text-zinc-700">
-                  <input
-                    type="checkbox"
-                    checked={scheduleEnabled}
-                    onChange={(e) => updatePromotionConfig({ schedule: e.target.checked ? (schedule ?? defaultSchedule()) : undefined })}
-                  />
+                  <input type="checkbox" checked={scheduleEnabled} onChange={(e) => updatePromotionConfig({ schedule: e.target.checked ? (schedule ?? defaultSchedule()) : undefined })} />
                   Use weekly schedule
                 </label>
               </div>
@@ -1219,36 +1401,75 @@ export default function FeaturedCollectionsManager() {
                   </div>
                 </div>
               ) : null}
-            </section>
+            </div>
+          </BuilderSection>
 
-            <section className="rounded-2xl border border-zinc-200 bg-zinc-50 p-3">
-              <p className="text-sm font-bold text-zinc-950">Customer eligibility & usage limits</p>
-              <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                <label className="block"><span className="mb-1 block text-[11px] font-semibold text-zinc-600">Customer audience</span><select className={inputClass} value={config.eligibility?.audience ?? 'everyone'} onChange={(e) => updatePromotionConfig({ eligibility: { ...(config.eligibility ?? {}), audience: e.target.value as NonNullable<CollectionPromotionConfig['eligibility']>['audience'] } })}><option value="everyone">Everyone</option><option value="new_users">New users only</option><option value="existing_users">Existing users only</option><option value="returning_users">Returning users (2+ previous orders)</option></select></label>
-                <label className="block"><span className="mb-1 block text-[11px] font-semibold text-zinc-600">Minimum previous orders</span><input className={inputClass} type="number" min="0" value={String(config.eligibility?.minimumOrderCount ?? '')} onChange={(e) => updatePromotionConfig({ eligibility: { ...(config.eligibility ?? {}), minimumOrderCount: e.target.value === '' ? undefined : Number(e.target.value) } })} /></label>
-                <label className="block"><span className="mb-1 block text-[11px] font-semibold text-zinc-600">Maximum previous orders</span><input className={inputClass} type="number" min="0" value={String(config.eligibility?.maximumOrderCount ?? '')} onChange={(e) => updatePromotionConfig({ eligibility: { ...(config.eligibility ?? {}), maximumOrderCount: e.target.value === '' ? undefined : Number(e.target.value) } })} /></label>
-                <label className="block"><span className="mb-1 block text-[11px] font-semibold text-zinc-600">Per customer limit</span><input className={inputClass} type="number" min="1" value={String(config.limits?.perCustomer ?? '')} onChange={(e) => updatePromotionConfig({ limits: { ...(config.limits ?? {}), perCustomer: e.target.value === '' ? undefined : Number(e.target.value) } })} placeholder="Unlimited" /></label>
-                <label className="block"><span className="mb-1 block text-[11px] font-semibold text-zinc-600">Daily campaign limit</span><input className={inputClass} type="number" min="1" value={String(config.limits?.daily ?? '')} onChange={(e) => updatePromotionConfig({ limits: { ...(config.limits ?? {}), daily: e.target.value === '' ? undefined : Number(e.target.value) } })} placeholder="Unlimited" /></label>
-                <label className="block"><span className="mb-1 block text-[11px] font-semibold text-zinc-600">Total campaign limit</span><input className={inputClass} type="number" min="1" value={String(config.limits?.campaign ?? '')} onChange={(e) => updatePromotionConfig({ limits: { ...(config.limits ?? {}), campaign: e.target.value === '' ? undefined : Number(e.target.value) } })} placeholder="Unlimited" /></label>
-              </div>
-            </section>
+          <BuilderSection
+            id="usage"
+            number={8}
+            title="Usage Limits"
+            summary={usageSummary}
+            description="Control per-order application count plus campaign-level customer, daily, and total usage limits."
+            activeSection={activeBuilderSection}
+            onToggle={setActiveBuilderSection}
+          >
+            <div className="grid gap-3 sm:grid-cols-2">
+              {showMaxApplications ? (
+                <label className="block"><span className="mb-1 block text-[11px] font-semibold text-zinc-600">Max applications per order (optional)</span><input className={inputClass} type="number" min="1" value={String(config.maxApplicationsPerOrder ?? '')} onChange={(e) => updatePromotionConfig({ maxApplicationsPerOrder: e.target.value === '' ? undefined : Number(e.target.value) })} placeholder="Unlimited" /></label>
+              ) : null}
+              <label className="block"><span className="mb-1 block text-[11px] font-semibold text-zinc-600">Per customer limit</span><input className={inputClass} type="number" min="1" value={String(config.limits?.perCustomer ?? '')} onChange={(e) => updatePromotionConfig({ limits: { ...(config.limits ?? {}), perCustomer: e.target.value === '' ? undefined : Number(e.target.value) } })} placeholder="Unlimited" /></label>
+              <label className="block"><span className="mb-1 block text-[11px] font-semibold text-zinc-600">Daily campaign limit</span><input className={inputClass} type="number" min="1" value={String(config.limits?.daily ?? '')} onChange={(e) => updatePromotionConfig({ limits: { ...(config.limits ?? {}), daily: e.target.value === '' ? undefined : Number(e.target.value) } })} placeholder="Unlimited" /></label>
+              <label className="block"><span className="mb-1 block text-[11px] font-semibold text-zinc-600">Total campaign limit</span><input className={inputClass} type="number" min="1" value={String(config.limits?.campaign ?? '')} onChange={(e) => updatePromotionConfig({ limits: { ...(config.limits ?? {}), campaign: e.target.value === '' ? undefined : Number(e.target.value) } })} placeholder="Unlimited" /></label>
+            </div>
+          </BuilderSection>
 
-            <section className="rounded-2xl border border-zinc-200 bg-zinc-50 p-3">
-              <p className="text-sm font-bold text-zinc-950">Stacking & priority</p>
-              <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                <label className="flex items-center gap-2 text-xs font-semibold text-zinc-700"><input type="checkbox" checked={config.stacking?.blockCustomerCoupons !== false} onChange={(e) => updatePromotionConfig({ stacking: { ...(config.stacking ?? {}), blockCustomerCoupons: e.target.checked } })} />Block customer coupons</label>
-                <label className="flex items-center gap-2 text-xs font-semibold text-zinc-700"><input type="checkbox" checked={config.stacking?.allowFeaturedCollectionStacking !== false} onChange={(e) => updatePromotionConfig({ stacking: { ...(config.stacking ?? {}), allowFeaturedCollectionStacking: e.target.checked } })} />Allow another Featured Collection promotion to stack</label>
-                <label className="flex items-center gap-2 text-xs font-semibold text-zinc-700"><input type="checkbox" checked={config.stacking?.allowOutletOffers === true} onChange={(e) => updatePromotionConfig({ stacking: { ...(config.stacking ?? {}), allowOutletOffers: e.target.checked } })} />Allow outlet offer to stack</label>
-                <label className="block"><span className="mb-1 block text-[11px] font-semibold text-zinc-600">Promotion priority (lower wins)</span><input className={inputClass} type="number" min="0" value={String(config.priority ?? 100)} onChange={(e) => updatePromotionConfig({ priority: e.target.value === '' ? 100 : Number(e.target.value) })} /></label>
-              </div>
-              <p className="mt-2 text-[10px] text-zinc-500">Customer coupons are controlled above. Outlet offers are only added when this switch is enabled; otherwise the legacy single-outlet-offer behavior remains unchanged.</p>
-            </section>
+          <BuilderSection
+            id="stacking"
+            number={9}
+            title="Stacking"
+            summary={stackingSummary}
+            description="Decide how this Featured Collection promotion interacts with customer coupons, other Featured Collections, and outlet offers."
+            activeSection={activeBuilderSection}
+            onToggle={setActiveBuilderSection}
+          >
+            <div className="space-y-3">
+              <label className="flex items-center gap-2 text-xs font-semibold text-zinc-700"><input type="checkbox" checked={config.stacking?.blockCustomerCoupons !== false} onChange={(e) => updatePromotionConfig({ stacking: { ...(config.stacking ?? {}), blockCustomerCoupons: e.target.checked } })} />Block customer coupons</label>
+              <label className="flex items-center gap-2 text-xs font-semibold text-zinc-700"><input type="checkbox" checked={config.stacking?.allowFeaturedCollectionStacking !== false} onChange={(e) => updatePromotionConfig({ stacking: { ...(config.stacking ?? {}), allowFeaturedCollectionStacking: e.target.checked } })} />Allow another Featured Collection promotion to stack</label>
+              <label className="flex items-center gap-2 text-xs font-semibold text-zinc-700"><input type="checkbox" checked={config.stacking?.allowOutletOffers === true} onChange={(e) => updatePromotionConfig({ stacking: { ...(config.stacking ?? {}), allowOutletOffers: e.target.checked } })} />Allow outlet offer to stack</label>
+            </div>
+            <p className="mt-3 text-[10px] text-zinc-500">Outlet offers are only added when this switch is enabled; otherwise the legacy single-outlet-offer behavior remains unchanged.</p>
+          </BuilderSection>
 
-            <section className="rounded-2xl border border-zinc-200 bg-zinc-50 p-3">
+          <BuilderSection
+            id="priority"
+            number={10}
+            title="Priority"
+            summary={prioritySummary}
+            description="Set the promotion priority used by the existing stacking resolution."
+            activeSection={activeBuilderSection}
+            onToggle={setActiveBuilderSection}
+          >
+            <label className="block max-w-sm">
+              <span className="mb-1 block text-[11px] font-semibold text-zinc-600">Promotion priority (lower wins)</span>
+              <input className={inputClass} type="number" min="0" value={String(config.priority ?? 100)} onChange={(e) => updatePromotionConfig({ priority: e.target.value === '' ? 100 : Number(e.target.value) })} />
+            </label>
+          </BuilderSection>
+
+          <BuilderSection
+            id="preview"
+            number={11}
+            title="Preview"
+            summary={previewSummary}
+            description="Run the same server-side promotion preview used by the current builder before saving."
+            activeSection={activeBuilderSection}
+            onToggle={setActiveBuilderSection}
+          >
+            <div className="rounded-2xl border border-zinc-200 bg-zinc-50 p-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div><p className="text-sm font-bold text-zinc-950">Live price preview</p><p className="mt-1 text-[11px] text-zinc-500">Use a test cart to see the exact backend promotion calculation before saving.</p></div>
                 <button type="button" onClick={() => void previewPromotion()} disabled={previewing || previewItems.length === 0} className="rounded-lg bg-zinc-950 px-3 py-2 text-[10px] font-semibold text-white disabled:opacity-50">{previewing ? 'Calculating…' : 'Calculate preview'}</button>
               </div>
+              {previewItems.length === 0 ? <p className="mt-3 rounded-xl border border-dashed border-zinc-300 bg-white px-3 py-4 text-center text-xs text-zinc-500">Select collection products first to build a test cart.</p> : null}
               <div className="mt-3 space-y-2">
                 {previewItems.map((item) => {
                   const menuItem = collectionMenu.find((candidate) => candidate._id === item.itemId);
@@ -1257,9 +1478,9 @@ export default function FeaturedCollectionsManager() {
                 })}
               </div>
               {previewResult ? <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm"><div className="flex justify-between"><span>Subtotal</span><strong>₹{previewResult.subtotal.toFixed(2)}</strong></div><div className="mt-1 flex justify-between"><span>{previewResult.label || 'Discount'}</span><strong>-₹{previewResult.discount.toFixed(2)}</strong></div><div className="mt-2 flex justify-between border-t border-emerald-200 pt-2 font-bold"><span>Final</span><span>₹{previewResult.payableSubtotal.toFixed(2)}</span></div>{previewResult.rewardUnits.length || previewResult.freeItemId ? <p className="mt-2 text-xs font-semibold text-emerald-800">Reward configured and validated by backend.</p> : null}</div> : null}
-            </section>
+            </div>
 
-            <div className="rounded-2xl border border-pink-100 bg-pink-50 p-4">
+            <div className="mt-4 rounded-2xl border border-pink-100 bg-pink-50 p-4">
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-pink-600">LIVE RULE SUMMARY</p>
@@ -1276,18 +1497,30 @@ export default function FeaturedCollectionsManager() {
                 <div>Reward variant: <strong>{config.rewardVariant || 'Auto / N/A'}</strong></div>
               </div>
             </div>
+          </BuilderSection>
 
-            <details className="rounded-2xl border border-zinc-200 bg-zinc-50 p-3">
-              <summary className="cursor-pointer text-sm font-semibold text-zinc-900">Advanced config JSON</summary>
-              <p className="mt-2 text-[11px] text-zinc-500">Optional escape hatch for future rule properties. The server still validates the final config.</p>
-              <textarea className={`${inputClass} mt-3 font-mono text-xs`} rows={10} value={JSON.stringify(config, null, 2)} onChange={(e) => { try { const parsed = JSON.parse(e.target.value || '{}') as CollectionPromotionConfig; updatePromotion({ config: parsed }); setError(null); } catch { setError('Advanced config JSON is invalid.'); } }} />
-            </details>
-          </section>
-        </div>
-
-        <div className="mt-6 flex flex-wrap justify-end gap-3">
-          <button type="button" onClick={() => { setEditing(null); setForm(emptyForm()); setImageFile(null); }} className="rounded-xl border border-zinc-300 px-5 py-3 text-sm font-semibold text-zinc-800">Clear</button>
-          <button type="submit" disabled={saving} className="rounded-xl bg-zinc-950 px-5 py-3 text-sm font-semibold text-white hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-60">{saving ? 'Saving…' : editing ? 'Save collection' : 'Create collection'}</button>
+          <BuilderSection
+            id="save"
+            number={12}
+            title="Save"
+            summary={saveSummary}
+            description="Final review and save. The existing submit handler, backend payload, image upload, and validation flow are unchanged."
+            activeSection={activeBuilderSection}
+            onToggle={setActiveBuilderSection}
+          >
+            <div className="rounded-2xl border border-zinc-200 bg-zinc-50 p-4">
+              <div className="grid gap-2 text-xs text-zinc-700 sm:grid-cols-2">
+                <div>Collection: <strong>{form.name || 'Untitled'}</strong></div>
+                <div>Products: <strong>{form.productIds.length}</strong></div>
+                <div>Offer: <strong>{promotionTypeLabel}</strong></div>
+                <div>Promotion: <strong>{selectedPromotion?.enabled !== false ? 'Enabled' : 'Paused'}</strong></div>
+              </div>
+            </div>
+            <div className="mt-4 flex flex-wrap justify-end gap-3">
+              <button type="button" onClick={() => { setEditing(null); setForm({ ...emptyForm(), outletId: outletId ?? undefined }); setImageFile(null); setSearch(''); setPreviewResult(null); setActiveBuilderSection('scope'); }} className="rounded-xl border border-zinc-300 px-5 py-3 text-sm font-semibold text-zinc-800">Clear</button>
+              <button type="submit" disabled={saving || !outletId} className="rounded-xl bg-zinc-950 px-5 py-3 text-sm font-semibold text-white hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-60">{saving ? 'Saving…' : editing ? 'Save collection' : 'Create collection'}</button>
+            </div>
+          </BuilderSection>
         </div>
       </form>
     </div>
