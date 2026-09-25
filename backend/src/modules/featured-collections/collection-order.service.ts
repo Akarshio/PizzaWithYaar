@@ -41,7 +41,7 @@ export type CollectionOrderPromotion = {
   promotionId: string;
   collectionName: string;
   promotionName: string;
-  type: CollectionPromotionType;
+  promotionType: CollectionPromotionType;
   label: string;
   discount: number;
 };
@@ -173,7 +173,7 @@ export const applyFeaturedCollectionPricing = async (args: {
       promotionId: context.promotion.id,
       collectionName: context.collectionName,
       promotionName: context.promotion.name,
-      type: context.promotion.type,
+      promotionType: context.promotion.type,
       label: calculation.label || context.promotion.label,
       discount: baseDiscount,
     });
