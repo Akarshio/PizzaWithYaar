@@ -384,6 +384,56 @@ const getMainOutletForFeaturedCollections = (
   return null;
 };
 
+const resolveFeaturedCollectionOutletId = <T extends {
+  _id: unknown;
+  code: string;
+  name: string;
+  deliveryEnabled?: boolean;
+  deliverySchedule?: Partial<Record<DeliveryScheduleDay, Array<{
+    startTime: string;
+    endTime: string;
+    deliveryRangeKm?: number;
+  }>>>;
+  location?: { latitude?: number; longitude?: number; address?: string };
+}>(
+  outlets: T[],
+  latitude: number,
+  longitude: number,
+) => {
+  let bestServiceable: { outlet: T; distanceKm: number } | null = null;
+  let nearest: { outlet: T; distanceKm: number } | null = null;
+
+  for (const outlet of outlets) {
+    const outletLatitude = outlet.location?.latitude;
+    const outletLongitude = outlet.location?.longitude;
+    if (typeof outletLatitude !== "number" || typeof outletLongitude !== "number") continue;
+
+    const distanceKm = calculateDistanceKm(
+      { latitude, longitude },
+      { latitude: outletLatitude, longitude: outletLongitude },
+    );
+
+    if (!nearest || distanceKm < nearest.distanceKm) {
+      nearest = { outlet, distanceKm };
+    }
+
+    if (outlet.deliveryEnabled === false) continue;
+    const activeRange = getActiveDeliverySlotRangeKm(outlet);
+    if (activeRange == null || distanceKm > activeRange) continue;
+
+    if (!bestServiceable || distanceKm < bestServiceable.distanceKm) {
+      bestServiceable = { outlet, distanceKm };
+    }
+  }
+
+  if (bestServiceable) return String(bestServiceable.outlet._id);
+
+  const mainOutlet = getMainOutletForFeaturedCollections(outlets);
+  if (mainOutlet) return String(mainOutlet._id);
+
+  return nearest ? String(nearest.outlet._id) : null;
+};
+
 export const checkCustomerServiceability =
   async (
     latitude: number,
@@ -512,21 +562,11 @@ export const checkCustomerServiceability =
     };
 
 
-    // Featured Collections have their own outlet target. This does not
-    // change `serviceability.outlet`, menu loading, or legacy home-track
-    // behavior.
-    const activeSlotRangeKmForFeaturedCollections =
-      getActiveDeliverySlotRangeKm(nearestOutlet);
-    const mainOutletForFeaturedCollections =
-      getMainOutletForFeaturedCollections(outlets);
-
+    // Featured Collections resolve against ANY currently serviceable outlet.
+    // Existing `serviceability.outlet` and its legacy nearest-outlet behaviour
+    // remain untouched.
     const featuredCollectionOutletId =
-      activeSlotRangeKmForFeaturedCollections !== null &&
-      roundedDistance <= activeSlotRangeKmForFeaturedCollections
-        ? nearestOutlet._id.toString()
-        : mainOutletForFeaturedCollections
-          ? String(mainOutletForFeaturedCollections._id)
-          : nearestOutlet._id.toString();
+      resolveFeaturedCollectionOutletId(outlets, latitude, longitude);
 
     // Delivery ON/OFF is intentionally checked only after the same
     // nearest active outlet has been resolved. This preserves the

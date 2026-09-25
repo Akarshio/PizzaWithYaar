@@ -37,6 +37,37 @@ export type CollectionPromotionSchedule = {
   timeWindows: CollectionPromotionTimeWindow[];
 };
 
+export type CollectionPromotionItemSelector = {
+  itemId: string;
+  variants?: string[];
+};
+
+export type CollectionPromotionCustomerEligibility = {
+  audience?: 'everyone' | 'new_users' | 'existing_users' | 'returning_users';
+  minimumOrderCount?: number;
+  maximumOrderCount?: number;
+};
+
+export type CollectionPromotionLimits = {
+  perCustomer?: number;
+  daily?: number;
+  campaign?: number;
+};
+
+export type CollectionPromotionStacking = {
+  blockCustomerCoupons?: boolean;
+  allowFeaturedCollectionStacking?: boolean;
+  allowOutletOffers?: boolean;
+};
+
+export type CollectionPromotionRewardSelection = {
+  mode: 'cheapest' | 'most_expensive' | 'same_product' | 'specific_product' | 'specific_variant';
+  itemId?: string;
+  variants?: string[];
+};
+
+export type CollectionPromotionAddOnTarget = CollectionPromotionItemSelector;
+
 export type CollectionPromotionTier = {
   threshold: number;
   discountType?: "flat" | "percentage";
@@ -62,6 +93,20 @@ export type CollectionPromotionConfig = {
   addonIds?: string[];
   addonDiscountPercentage?: number;
   tiers?: CollectionPromotionTier[];
+  eligibleItems?: CollectionPromotionItemSelector[];
+  buyItems?: CollectionPromotionItemSelector[];
+  getItems?: CollectionPromotionItemSelector[];
+  bundleItems?: CollectionPromotionItemSelector[];
+  thresholdBasis?: 'eligible' | 'collection';
+  maxApplicationsPerOrder?: number;
+  maxDiscountAmount?: number;
+  eligibility?: CollectionPromotionCustomerEligibility;
+  limits?: CollectionPromotionLimits;
+  stacking?: CollectionPromotionStacking;
+  priority?: number;
+  rewardSelection?: CollectionPromotionRewardSelection;
+  addonMaxQuantity?: number;
+  addonTarget?: CollectionPromotionAddOnTarget;
   schedule?: CollectionPromotionSchedule;
 };
 

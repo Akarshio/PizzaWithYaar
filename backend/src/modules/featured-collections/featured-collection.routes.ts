@@ -9,6 +9,7 @@ import {
   getPublicFeaturedCollectionDetail,
   getPublicFeaturedCollectionMembership,
   previewPublicFeaturedCollectionCart,
+  previewAdminFeaturedCollectionPromotion,
   getPublicFeaturedCollections,
   updateAdminFeaturedCollection,
   updateAdminFeaturedCollectionSettings,
@@ -24,6 +25,11 @@ featuredCollectionRoutes.get("/:id", getPublicFeaturedCollectionDetail);
 
 export const featuredCollectionAdminRoutes = Router();
 featuredCollectionAdminRoutes.use(requireAdminAuth);
+featuredCollectionAdminRoutes.post(
+  "/preview",
+  requireAdminPermission("featured_collections.read"),
+  previewAdminFeaturedCollectionPromotion,
+);
 featuredCollectionAdminRoutes.get(
   "/",
   requireAdminPermission("featured_collections.read"),

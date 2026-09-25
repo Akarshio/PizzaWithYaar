@@ -135,7 +135,15 @@ export const applyFeaturedCollectionPricing = async (args: {
       lines,
     );
 
-    const discount = roundMoney(calculation.discount);
+    const baseSubtotal = roundMoney(
+      args.baseItems.reduce((sum, item) => sum + item.itemTotal, 0),
+    );
+    const discount = roundMoney(
+      Math.min(
+        Math.max(0, baseSubtotal - collectionDiscount),
+        Math.max(0, Number(calculation.discount) || 0),
+      ),
+    );
     collectionDiscount = roundMoney(collectionDiscount + discount);
 
     promotions.push({

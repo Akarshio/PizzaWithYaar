@@ -21,6 +21,8 @@ import {
   publicUrlForFeaturedCollectionKey,
 } from "./featured-collection.storage.js";
 import { MenuItem } from "../menu/menu.model.js";
+import { AddOn } from "../menu/addon.model.js";
+import { calculateCollectionPromotion } from "./collection-promotion.engine.js";
 import {
   isPromotionScheduleActive,
   isValidPromotionSchedule,
@@ -35,6 +37,8 @@ const toObjectId = (value: string | mongoose.Types.ObjectId) => {
 
 const normalizeId = (value: string) =>
   value.trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-");
+
+const roundMoney = (value: number) => Math.round(Math.max(0, value) * 100) / 100;
 
 const parseOptionalDate = (value: string | undefined, fieldName: string) => {
   if (!value?.trim()) return undefined;
@@ -202,9 +206,13 @@ const validatePromotionConfig = (
 ) => {
   const numberValue = (key: string) => Number((config as Record<string, unknown>)[key] ?? 0);
   const positiveInteger = (key: string, fallback = 1) => {
-    const value = numberValue(key);
-    const normalized = Number.isFinite(value) ? Math.floor(value) : 0;
-    return normalized >= 1 ? normalized : fallback;
+    const raw = (config as Record<string, unknown>)[key];
+    if (raw == null || raw === "") return fallback;
+    const value = Number(raw);
+    if (!Number.isFinite(value) || !Number.isInteger(value) || value < 1) {
+      throw new Error(`${key} must be an integer of at least 1`);
+    }
+    return value;
   };
   const percentValue = (key = "discountValue") => {
     const value = numberValue(key);
@@ -212,6 +220,55 @@ const validatePromotionConfig = (
       throw new Error(`${key} must be between 0 and 100`);
     }
   };
+  const requirePositiveInteger = (key: string) => {
+    const raw = (config as Record<string, unknown>)[key];
+    const value = Number(raw);
+    if (!Number.isFinite(value) || value < 1 || !Number.isInteger(value)) {
+      throw new Error(`${key} must be an integer of at least 1`);
+    }
+  };
+
+  const validateCommon = () => {
+    if (config.maxDiscountAmount != null && (!Number.isFinite(Number(config.maxDiscountAmount)) || Number(config.maxDiscountAmount) < 0)) {
+      throw new Error("maxDiscountAmount cannot be negative");
+    }
+    if (config.maxApplicationsPerOrder != null) {
+      requirePositiveInteger("maxApplicationsPerOrder");
+    }
+    if (config.priority != null && (!Number.isFinite(Number(config.priority)) || Number(config.priority) < 0)) {
+      throw new Error("priority must be a non-negative number");
+    }
+    if (config.limits) {
+      for (const [key, value] of Object.entries(config.limits)) {
+        if (value == null) continue;
+        if (!Number.isFinite(Number(value)) || Number(value) < 1 || !Number.isInteger(Number(value))) {
+          throw new Error(`limits.${key} must be an integer of at least 1`);
+        }
+      }
+    }
+    if (config.eligibility) {
+      const min = config.eligibility.minimumOrderCount;
+      const max = config.eligibility.maximumOrderCount;
+      const validAudiences = new Set(["everyone", "new_users", "existing_users", "returning_users"]);
+      if (config.eligibility.audience != null && !validAudiences.has(config.eligibility.audience)) {
+        throw new Error("Invalid customer eligibility audience");
+      }
+      if (min != null && (!Number.isFinite(Number(min)) || Number(min) < 0 || !Number.isInteger(Number(min)))) {
+        throw new Error("eligibility.minimumOrderCount must be a non-negative integer");
+      }
+      if (max != null && (!Number.isFinite(Number(max)) || Number(max) < 0 || !Number.isInteger(Number(max)))) {
+        throw new Error("eligibility.maximumOrderCount must be a non-negative integer");
+      }
+      if (min != null && max != null && Number(min) > Number(max)) {
+        throw new Error("eligibility.minimumOrderCount must not exceed maximumOrderCount");
+      }
+    }
+    if (config.addonMaxQuantity != null) {
+      requirePositiveInteger("addonMaxQuantity");
+    }
+  };
+
+  validateCommon();
 
   switch (type) {
     case "percentage":
@@ -224,8 +281,8 @@ const validatePromotionConfig = (
         throw new Error("thresholdAmount must be greater than 0");
       }
       if (type === "quantity_percentage") positiveInteger("minQuantity");
-      if (type === "nth_item_percentage") {
-        if (positiveInteger("nth", 2) < 2) throw new Error("nth must be at least 2");
+      if (type === "nth_item_percentage" && positiveInteger("nth", 2) < 2) {
+        throw new Error("nth must be at least 2");
       }
       break;
 
@@ -301,6 +358,131 @@ const validatePromotionConfig = (
   }
 };
 
+const validatePromotionSelectors = async (
+  outletId: string,
+  collectionProductIds: string[],
+  promotion: ReturnType<typeof normalizePromotion>,
+) => {
+  const config = promotion.config;
+  const selectorGroups = [
+    ["eligibleItems", config.eligibleItems],
+    ["buyItems", config.buyItems],
+    ["getItems", config.getItems],
+    ["bundleItems", config.bundleItems],
+    ["rewardSelection", config.rewardSelection?.itemId ? [{ itemId: config.rewardSelection.itemId, variants: config.rewardSelection.variants }] : undefined],
+  ] as const;
+
+  const allIds = new Set<string>();
+  for (const [, selectors] of selectorGroups) {
+    for (const selector of selectors ?? []) {
+      if (!selector?.itemId) throw new Error("Promotion selectors require an itemId");
+      allIds.add(String(selector.itemId));
+    }
+  }
+  if (config.rewardItemId) allIds.add(String(config.rewardItemId));
+  for (const tier of config.tiers ?? []) {
+    if (tier?.freeItemId) allIds.add(String(tier.freeItemId));
+  }
+
+  if (allIds.size > 0) {
+    const validItems = await MenuItem.find({
+      outletId: toObjectId(outletId),
+      _id: { $in: [...allIds].map(toObjectId) },
+      active: true,
+    }).lean();
+    const validMap = new Map(validItems.map((item) => [String(item._id), item]));
+
+    for (const [, selectors] of selectorGroups) {
+      for (const selector of selectors ?? []) {
+        const item = validMap.get(String(selector.itemId));
+        if (!item) throw new Error("Every promotion selector must reference an active product in the selected outlet");
+        if (selector === undefined) continue;
+        const variants = Array.isArray(selector.variants) ? selector.variants : [];
+        for (const variant of variants) {
+          if (!item.variants.some((candidate: any) => String(candidate.name).toLowerCase() === String(variant).toLowerCase())) {
+            throw new Error(`Variant "${variant}" is not available for the selected promotion product`);
+          }
+        }
+      }
+    }
+
+    const collectionIds = new Set(collectionProductIds.map(String));
+    for (const key of ["eligibleItems", "buyItems", "getItems", "bundleItems"] as const) {
+      for (const selector of config[key] ?? []) {
+        if (!collectionIds.has(String(selector.itemId))) {
+          throw new Error(`${key} can only target products inside this Featured Collection`);
+        }
+      }
+    }
+
+    if (config.rewardSelection?.itemId && !collectionIds.has(String(config.rewardSelection.itemId))) {
+      throw new Error("Nth-item reward selection must target a product inside this Featured Collection");
+    }
+
+    if (promotion.type === "fixed_combo_price" && config.bundleItems?.length) {
+      const bundleQuantity = Number(config.bundleQuantity ?? 0);
+      const slotCount = config.bundleItems.length;
+      if (!Number.isInteger(bundleQuantity) || bundleQuantity < 1 || slotCount !== bundleQuantity) {
+        throw new Error("Fixed combo requires exactly one selector per configured bundle slot");
+      }
+    }
+  }
+
+  if (config.rewardSelection?.mode === "specific_product" && !config.rewardSelection.itemId) {
+    throw new Error("Specific-product reward selection requires a product");
+  }
+  if (config.rewardSelection?.mode === "specific_variant") {
+    if (!config.rewardSelection.itemId || !config.rewardSelection.variants?.length) {
+      throw new Error("Specific-variant reward selection requires a product and at least one variant");
+    }
+  }
+
+  if (config.addonTarget) {
+    if (!collectionProductIds.map(String).includes(String(config.addonTarget.itemId))) {
+      throw new Error("Add-on target must reference a product inside this Featured Collection");
+    }
+    const targetItem = await MenuItem.findOne({
+      _id: toObjectId(config.addonTarget.itemId),
+      outletId: toObjectId(outletId),
+      active: true,
+    }).lean();
+    if (!targetItem) throw new Error("Add-on target product is not active in the selected outlet");
+    for (const variant of config.addonTarget.variants ?? []) {
+      if (!targetItem.variants.some((candidate: any) => String(candidate.name).toLowerCase() === String(variant).toLowerCase())) {
+        throw new Error(`Add-on target variant "${variant}" is not available for that product`);
+      }
+    }
+  }
+
+  if (config.addonIds?.length) {
+    const activeAddons = await AddOn.find({
+      outletId: toObjectId(outletId),
+      _id: { $in: config.addonIds.map(toObjectId) },
+      active: true,
+    }).select("_id").lean();
+    if (activeAddons.length !== new Set(config.addonIds.map(String)).size) {
+      throw new Error("Every selected promotion add-on must belong to the selected outlet and be active");
+    }
+  }
+
+  const rewardChecks: Array<{ itemId: string; variant?: string }> = [];
+  if (config.rewardItemId) rewardChecks.push({ itemId: String(config.rewardItemId), variant: config.rewardVariant });
+  for (const tier of config.tiers ?? []) {
+    if (tier?.freeItemId) rewardChecks.push({ itemId: String(tier.freeItemId), variant: tier.rewardVariant });
+  }
+  for (const reward of rewardChecks) {
+    const item = await MenuItem.findOne({
+      _id: toObjectId(reward.itemId),
+      outletId: toObjectId(outletId),
+      active: true,
+    }).lean();
+    if (!item) throw new Error("Every configured reward item must belong to the selected outlet and be active");
+    if (reward.variant && !item.variants.some((candidate: any) => String(candidate.name).toLowerCase() === reward.variant!.toLowerCase())) {
+      throw new Error(`Reward variant "${reward.variant}" is not available for the configured reward item`);
+    }
+  }
+};
+
 const normalizePromotion = (input: CollectionPromotionInput) => {
   if (!input.name?.trim()) throw new Error("Collection promotion name is required");
   if (!(COLLECTION_PROMOTION_TYPES as readonly string[]).includes(input.type)) {
@@ -314,6 +496,17 @@ const normalizePromotion = (input: CollectionPromotionInput) => {
   }
 
   const config = { ...(input.config ?? {}) } as NonNullable<CollectionPromotionInput["config"]>;
+  config.stacking = {
+    blockCustomerCoupons: config.stacking?.blockCustomerCoupons !== false,
+    allowFeaturedCollectionStacking: config.stacking?.allowFeaturedCollectionStacking !== false,
+    allowOutletOffers: config.stacking?.allowOutletOffers === true,
+    ...config.stacking,
+  };
+  config.eligibility = {
+    audience: "everyone",
+    ...config.eligibility,
+  };
+  config.priority = Number.isFinite(Number(config.priority)) ? Math.max(0, Number(config.priority)) : 100;
   validatePromotionConfig(input.type, config);
 
   if (config.schedule !== undefined) {
@@ -357,6 +550,66 @@ const validatePromotionRewardItems = async (
       throw new Error("Every configured free-item reward must belong to the selected outlet and be active");
     }
   }
+};
+
+
+export const previewFeaturedCollectionPromotion = async (input: {
+  outletId: string;
+  promotion: CollectionPromotionInput;
+  items: Array<{ itemId: string; variant: string; quantity: number }>;
+}) => {
+  const normalized = normalizePromotion(input.promotion);
+  const itemIds = [...new Set(input.items.map((item) => String(item.itemId)))];
+  if (itemIds.length === 0) throw new Error("Preview requires at least one product");
+
+  const menuItems = await MenuItem.find({
+    outletId: toObjectId(input.outletId),
+    _id: { $in: itemIds.map(toObjectId) },
+    active: true,
+  }).lean();
+  const byId = new Map(menuItems.map((item) => [String(item._id), item]));
+
+  const lines = input.items.map((item) => {
+    if (!Number.isInteger(item.quantity) || item.quantity < 1) {
+      throw new Error("Preview quantity must be at least 1");
+    }
+    const menuItem = byId.get(String(item.itemId));
+    if (!menuItem) throw new Error("Preview product is not active in this outlet");
+    const variant = menuItem.variants.find(
+      (candidate: any) => String(candidate.name).toLowerCase() === String(item.variant).toLowerCase(),
+    );
+    if (!variant) throw new Error(`Variant "${item.variant}" is not available for preview product`);
+    const unitPrice = Number(variant.price);
+    return {
+      itemId: String(menuItem._id),
+      name: String(menuItem.name),
+      category: String(menuItem.category ?? ""),
+      variant: String(variant.name),
+      quantity: item.quantity,
+      unitPrice,
+      addons: [],
+      itemTotal: unitPrice * item.quantity,
+    };
+  });
+
+  const calculation = calculateCollectionPromotion(
+    normalized.type,
+    normalized.config,
+    lines,
+  );
+  const subtotal = roundMoney(lines.reduce((sum, line) => sum + line.itemTotal, 0));
+  const discount = roundMoney(Math.min(subtotal, calculation.discount));
+
+  return {
+    subtotal,
+    discount,
+    payableSubtotal: roundMoney(Math.max(0, subtotal - discount)),
+    label: calculation.label,
+    rewardUnits: calculation.rewardUnits ?? [],
+    freeItemId: calculation.freeItemId,
+    freeQuantity: calculation.freeQuantity,
+    rewardVariant: calculation.rewardVariant,
+  };
 };
 
 export const getFeaturedCollectionsHome = async (
@@ -604,6 +857,7 @@ export const createFeaturedCollection = async (data: {
 
   if (normalizedPromotion) {
     await validatePromotionRewardItems(data.outletId, normalizedPromotion);
+    await validatePromotionSelectors(data.outletId, data.productIds, normalizedPromotion);
   }
 
   await assertNoActiveProductOverlap(data.outletId, data.productIds);
@@ -684,6 +938,7 @@ export const updateFeaturedCollection = async (
 
   if (normalizedPromotion) {
     await validatePromotionRewardItems(String(collection.outletId), normalizedPromotion);
+    await validatePromotionSelectors(String(collection.outletId), collection.productIds.map(String), normalizedPromotion);
   }
 
   if (nextActive && data.promotion === null) {

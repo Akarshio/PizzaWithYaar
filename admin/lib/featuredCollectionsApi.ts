@@ -32,6 +32,18 @@ export type CollectionPromotionItemSelector = {
   variants?: string[];
 };
 
+export type CollectionPromotionSchedule = {
+  timezone: string;
+  daysOfWeek: number[];
+  timeWindows: Array<{ start: string; end: string }>;
+};
+
+export type CollectionPromotionCustomerEligibility = {
+  audience?: 'everyone' | 'new_users' | 'existing_users' | 'returning_users';
+  minimumOrderCount?: number;
+  maximumOrderCount?: number;
+};
+
 export type CollectionPromotionConfig = Record<string, unknown> & {
   discountValue?: number;
   minQuantity?: number;
@@ -62,7 +74,41 @@ export type CollectionPromotionConfig = Record<string, unknown> & {
   thresholdBasis?: 'eligible' | 'collection';
   maxApplicationsPerOrder?: number;
   maxDiscountAmount?: number;
+  eligibility?: CollectionPromotionCustomerEligibility;
+  limits?: { perCustomer?: number; daily?: number; campaign?: number };
+  stacking?: { blockCustomerCoupons?: boolean; allowFeaturedCollectionStacking?: boolean; allowOutletOffers?: boolean };
+  priority?: number;
+  rewardSelection?: { mode: 'cheapest' | 'most_expensive' | 'same_product' | 'specific_product' | 'specific_variant'; itemId?: string; variants?: string[] };
+  addonMaxQuantity?: number;
+  addonTarget?: CollectionPromotionItemSelector;
+  schedule?: CollectionPromotionSchedule;
 };
+
+
+export interface FeaturedCollectionCartPreview {
+  hasCollectionItems: boolean;
+  couponLocked: boolean;
+  subtotal: number;
+  collectionDiscount: number;
+  payableSubtotal: number;
+  promotions: Array<{
+    collectionId: string;
+    promotionId: string;
+    collectionName: string;
+    promotionName: string;
+    type: CollectionPromotionType;
+    label: string;
+    discount: number;
+  }>;
+  rewardItems: Array<{
+    itemId: string;
+    itemName: string;
+    variant: string;
+    quantity: number;
+    originalUnitPrice: number;
+    label: string;
+  }>;
+}
 
 export interface FeaturedCollectionPromotion {
   id: string;
@@ -257,3 +303,26 @@ export const uploadFeaturedCollectionImage = async (
 
 export const getFeaturedCollectionMenu = async (outletId: string): Promise<MenuItem[]> =>
   getAdminMenu(outletId);
+
+
+export interface FeaturedCollectionAdminPromotionPreview {
+  subtotal: number;
+  discount: number;
+  payableSubtotal: number;
+  label: string;
+  rewardUnits: Array<{ itemId: string; variant?: string; quantity: number; unitPrice: number }>;
+  freeItemId?: string;
+  freeQuantity?: number;
+  rewardVariant?: string;
+}
+
+export const previewFeaturedCollectionPromotion = (
+  outletId: string,
+  promotion: NonNullable<FeaturedCollectionInput['promotion']>,
+  items: Array<{ itemId: string; variant: string; quantity: number }>,
+) =>
+  request<FeaturedCollectionAdminPromotionPreview>('/api/admin/featured-collections/preview', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ outletId, promotion, items }),
+  });

@@ -28,8 +28,17 @@ import {
   applyFeaturedCollectionPricing,
 } from "../featured-collections/collection-order.service.js";
 import {
+  getEffectiveCollectionContexts,
+} from "../featured-collections/collection-promotion.engine.js";
+import {
+  assertPromotionCustomerEligibility,
+  reservePromotionUsage,
+} from "../featured-collections/collection-promotion.usage.js";
+import {
   getCollectionContextsForItems,
 } from "../featured-collections/featured-collection.service.js";
+
+const roundMoney = (value: number) => Math.round(Math.max(0, value) * 100) / 100;
 
 
 // ============================================================
@@ -825,16 +834,53 @@ export const createCustomerOrder =
         resolvedOutletId,
         baseCalculation.items.map((item) => String(item.itemId)),
       );
+    const effectiveCollectionContexts =
+      getEffectiveCollectionContexts(collectionContexts);
 
-    if (collectionContexts.length > 0 && input.couponCode?.trim()) {
+    for (const context of effectiveCollectionContexts) {
+      await assertPromotionCustomerEligibility(context.promotion, customerId);
+    }
+
+    const couponLocked = effectiveCollectionContexts.some(
+      (context) => context.promotion.config.stacking?.blockCustomerCoupons !== false,
+    );
+
+    if (couponLocked && input.couponCode?.trim()) {
       throw new Error(
-        "Customer coupons cannot be used when a Featured Collection item is in the cart",
+        "Customer coupons cannot be used when this Featured Collection promotion is active",
       );
     }
 
-    if (collectionContexts.length === 0 && rewardInputs.length > 0) {
+    if (effectiveCollectionContexts.length === 0 && rewardInputs.length > 0) {
       throw new Error("Collection reward item is no longer valid for this cart");
     }
+
+    const allowOutletOfferStacking = effectiveCollectionContexts.some(
+      (context) => context.promotion.config.stacking?.allowOutletOffers === true,
+    );
+    const promotionBaseCalculation =
+      allowOutletOfferStacking
+        ? await calculateOrder(
+            paidItems,
+            resolvedOutletId,
+            customerId,
+            undefined,
+            true,
+            deliveryDistanceKm,
+          )
+        : baseCalculation;
+
+    const couponCalculation =
+      !couponLocked && input.couponCode?.trim()
+        ? await calculateOrder(
+            paidItems,
+            resolvedOutletId,
+            customerId,
+            input.couponCode,
+            false,
+            deliveryDistanceKm,
+          )
+        : null;
 
     type CustomerOrderCalculation = Awaited<ReturnType<typeof calculateOrder>> & {
       collectionPromotions?: NonNullable<
@@ -844,13 +890,13 @@ export const createCustomerOrder =
 
     let calculated: CustomerOrderCalculation;
 
-    if (collectionContexts.length > 0) {
+    if (effectiveCollectionContexts.length > 0) {
       const collectionCalculation =
         await applyFeaturedCollectionPricing({
           outletId: resolvedOutletId,
-          baseItems: baseCalculation.items,
-          contexts: collectionContexts,
-          deliveryCharge: baseCalculation.deliveryCharge,
+          baseItems: promotionBaseCalculation.items,
+          contexts: effectiveCollectionContexts,
+          deliveryCharge: promotionBaseCalculation.deliveryCharge,
           rewardInputs,
         });
 
@@ -858,11 +904,15 @@ export const createCustomerOrder =
         throw new Error("Failed to calculate customer order");
       }
 
+      const stackedCouponDiscount = couponCalculation?.couponDiscount ?? 0;
+      const stackedOfferDiscount = promotionBaseCalculation.offer ? promotionBaseCalculation.discount : 0;
       calculated = {
         ...collectionCalculation,
-        offer: null,
-        coupon: null,
-        couponDiscount: 0,
+        offer: promotionBaseCalculation.offer ?? null,
+        coupon: couponCalculation?.coupon ?? null,
+        couponDiscount: stackedCouponDiscount,
+        discount: roundMoney(collectionCalculation.discount + stackedOfferDiscount + stackedCouponDiscount),
+        total: roundMoney(Math.max(0, collectionCalculation.total - stackedOfferDiscount - stackedCouponDiscount)),
         collectionPromotions: collectionCalculation.promotions,
       } as CustomerOrderCalculation;
     } else {
@@ -965,7 +1015,11 @@ export const createCustomerOrder =
           throw new Error("Failed to create customer order");
         }
 
-        if (collectionContexts.length === 0 && input.couponCode?.trim()) {
+        for (const context of effectiveCollectionContexts) {
+          await reservePromotionUsage(context.promotion, customerId, session);
+        }
+
+        if (input.couponCode?.trim() && calculated.coupon) {
           await claimCouponForOrder(
             session,
             {

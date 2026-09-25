@@ -2,6 +2,7 @@ import { AddOn } from "../menu/addon.model.js";
 import { MenuItem } from "../menu/menu.model.js";
 import {
   calculateCollectionPromotion,
+  getEffectiveCollectionContexts,
 } from "./collection-promotion.engine.js";
 import {
   getCollectionContextsForItems,
@@ -188,9 +189,11 @@ export const previewFeaturedCollectionCart = async (input: {
     resolved.reduce((sum, item) => sum + item.line.itemTotal, 0),
   );
 
-  const contexts = await getCollectionContextsForItems(
-    input.outletId.trim(),
-    resolved.map((item) => item.line.itemId),
+  const contexts = getEffectiveCollectionContexts(
+    await getCollectionContextsForItems(
+      input.outletId.trim(),
+      resolved.map((item) => item.line.itemId),
+    ),
   );
 
   if (contexts.length === 0) {
@@ -313,7 +316,9 @@ export const previewFeaturedCollectionCart = async (input: {
 
   return {
     hasCollectionItems: true,
-    couponLocked: true,
+    couponLocked: contexts.some(
+      (context) => context.promotion.config.stacking?.blockCustomerCoupons !== false,
+    ),
     subtotal,
     collectionDiscount: roundMoney(collectionDiscount),
     payableSubtotal: roundMoney(

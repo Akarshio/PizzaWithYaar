@@ -24,6 +24,7 @@ import {
   updateFeaturedCollection,
   updateFeaturedCollectionSettings,
   uploadFeaturedCollectionImage,
+  previewFeaturedCollectionPromotion,
 } from '@/lib/featuredCollectionsApi';
 import { useAdminOutlet } from './AdminOutletProvider';
 
@@ -57,6 +58,33 @@ const PROMOTION_TYPES: Array<{ value: CollectionPromotionType; label: string }> 
 const inputClass =
   'w-full rounded-xl border border-zinc-300 bg-white px-3 py-2.5 text-sm text-zinc-950 outline-none focus:border-pink-500 focus:ring-2 focus:ring-pink-100';
 
+const promotionStatus = (promotion: FeaturedCollection['promotion']) => {
+  if (!promotion) return 'NO PROMOTION';
+  if (!promotion.enabled) return 'PAUSED';
+  const now = Date.now();
+  const starts = promotion.startsAt ? new Date(promotion.startsAt).getTime() : null;
+  const ends = promotion.endsAt ? new Date(promotion.endsAt).getTime() : null;
+  if (ends != null && Number.isFinite(ends) && now > ends) return 'EXPIRED';
+  if (starts != null && Number.isFinite(starts) && now < starts) return 'SCHEDULED';
+  return 'ACTIVE';
+};
+
+const SCHEDULE_DAYS = [
+  { value: 1, label: 'Mon' },
+  { value: 2, label: 'Tue' },
+  { value: 3, label: 'Wed' },
+  { value: 4, label: 'Thu' },
+  { value: 5, label: 'Fri' },
+  { value: 6, label: 'Sat' },
+  { value: 0, label: 'Sun' },
+];
+
+const defaultSchedule = () => ({
+  timezone: 'Asia/Kolkata',
+  daysOfWeek: [1, 2, 3, 4, 5],
+  timeWindows: [{ start: '18:00', end: '22:00' }],
+});
+
 const defaultPromotionConfig = (type: CollectionPromotionType): CollectionPromotionConfig => {
   switch (type) {
     case 'percentage':
@@ -72,18 +100,18 @@ const defaultPromotionConfig = (type: CollectionPromotionType): CollectionPromot
     case 'second_item_percentage':
       return { discountValue: 50 };
     case 'nth_item_free':
-      return { nth: 2 };
+      return { nth: 2, rewardSelection: { mode: 'cheapest' } };
     case 'nth_item_percentage':
-      return { nth: 2, discountValue: 50 };
+      return { nth: 2, discountValue: 50, rewardSelection: { mode: 'cheapest' } };
     case 'fixed_combo_price':
       return { bundleQuantity: 2, fixedPrice: 499, bundleItems: [] };
     case 'mix_match_fixed_price':
     case 'any_x_fixed_price':
-      return { bundleQuantity: 2, fixedPrice: 499 };
+      return { bundleQuantity: 2, fixedPrice: 499, bundleItems: [] };
     case 'free_addon':
-      return { addonIds: [] };
+      return { addonIds: [], addonMaxQuantity: 1 };
     case 'discounted_addon':
-      return { addonIds: [], addonDiscountPercentage: 50 };
+      return { addonIds: [], addonDiscountPercentage: 50, addonMaxQuantity: 1 };
     case 'spend_threshold_free_item':
       return { thresholdAmount: 499, rewardQuantity: 1 };
     case 'spend_threshold_flat':
@@ -252,7 +280,24 @@ function SelectorBuilder({
               </label>
 
               {!allVariants ? (
-                <div className="mt-2 flex flex-wrap gap-2">
+                <div className="mt-2">
+                  <div className="mb-2 flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => updateSelectorAt(selectorIndex, { variants: item.variants.map((variant) => variant.name) })}
+                      className="rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-[10px] font-semibold text-zinc-700"
+                    >
+                      Select all variants
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => updateSelectorAt(selectorIndex, { variants: [] })}
+                      className="rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-[10px] font-semibold text-zinc-700"
+                    >
+                      All variants
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
                   {item.variants.map((variant) => (
                     <label
                       key={`${item._id}-${variant.name}`}
@@ -268,6 +313,7 @@ function SelectorBuilder({
                       {variant.name} · ₹{variant.price}
                     </label>
                   ))}
+                  </div>
                 </div>
               ) : (
                 <p className="mt-2 text-[10px] text-zinc-500">Every active variant of this product is eligible.</p>
@@ -444,6 +490,9 @@ export default function FeaturedCollectionsManager() {
   const [form, setForm] = useState<FeaturedCollectionInput>(emptyForm());
   const [search, setSearch] = useState('');
   const [imageFile, setImageFile] = useState<File | null>(null);
+  const [previewItems, setPreviewItems] = useState<Array<{ itemId: string; variant: string; quantity: number }>>([]);
+  const [previewResult, setPreviewResult] = useState<{ subtotal: number; discount: number; payableSubtotal: number; label: string; rewardUnits: Array<{ itemId: string; variant?: string; quantity: number; unitPrice: number }>; freeItemId?: string; freeQuantity?: number; rewardVariant?: string } | null>(null);
+  const [previewing, setPreviewing] = useState(false);
   const loadRequestRef = useRef(0);
 
   const load = async () => {
@@ -490,6 +539,23 @@ export default function FeaturedCollectionsManager() {
     [menu, form.productIds],
   );
 
+  useEffect(() => {
+    if (collectionMenu.length === 0) {
+      setPreviewItems([]);
+      return;
+    }
+    setPreviewItems((current) =>
+      collectionMenu.map((item) => {
+        const existing = current.find((entry) => entry.itemId === item._id);
+        return existing ?? {
+          itemId: item._id,
+          variant: item.variants[0]?.name ?? '',
+          quantity: 1,
+        };
+      }),
+    );
+  }, [collectionMenu]);
+
   const openCreate = () => {
     setEditing(null);
     setForm({ ...emptyForm(), outletId: outletId ?? undefined });
@@ -497,6 +563,7 @@ export default function FeaturedCollectionsManager() {
     setSearch('');
     setError(null);
     setNotice(null);
+    setPreviewResult(null);
   };
 
   const openEdit = (item: FeaturedCollection) => {
@@ -524,6 +591,7 @@ export default function FeaturedCollectionsManager() {
     setSearch('');
     setError(null);
     setNotice(null);
+    setPreviewResult(null);
   };
 
   const selectedPromotion = form.promotion;
@@ -591,7 +659,7 @@ export default function FeaturedCollectionsManager() {
     'buy_x_get_y_discount',
   ].includes(promotionType);
 
-  const showBundleBuilder = promotionType === 'fixed_combo_price';
+  const showBundleBuilder = ['fixed_combo_price', 'mix_match_fixed_price', 'any_x_fixed_price'].includes(promotionType);
   const showAddonPicker = promotionType === 'free_addon' || promotionType === 'discounted_addon';
   const showThresholdBasis = [
     'spend_threshold_free_item',
@@ -613,6 +681,28 @@ export default function FeaturedCollectionsManager() {
     'any_x_fixed_price',
   ].includes(promotionType);
 
+  const schedule = config.schedule;
+  const scheduleEnabled = Boolean(schedule);
+  const rewardSelection = config.rewardSelection;
+  const updateSchedule = (patch: Partial<NonNullable<CollectionPromotionConfig['schedule']>>) => {
+    const current = schedule ?? defaultSchedule();
+    updatePromotionConfig({ schedule: { ...current, ...patch } });
+  };
+
+  const previewPromotion = async () => {
+    if (!outletId || !selectedPromotion || previewItems.length === 0) return;
+    try {
+      setPreviewing(true);
+      setError(null);
+      const result = await previewFeaturedCollectionPromotion(outletId, selectedPromotion, previewItems);
+      setPreviewResult(result);
+    } catch (previewError) {
+      setError(previewError instanceof Error ? previewError.message : 'Failed to calculate promotion preview');
+    } finally {
+      setPreviewing(false);
+    }
+  };
+
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (!outletId) return;
@@ -630,7 +720,11 @@ export default function FeaturedCollectionsManager() {
       }
       if (promotionType === 'fixed_combo_price') {
         const requiredSlots = Math.max(1, Number(config.bundleQuantity ?? 0));
-        if (!requiredSlots || bundleItems.length !== requiredSlots) {
+        const legacyUntargetedFixedCombo = Boolean(
+          editing?.promotion?.type === 'fixed_combo_price' &&
+          !editing.promotion.config?.bundleItems?.length,
+        );
+        if (!legacyUntargetedFixedCombo && (!requiredSlots || bundleItems.length !== requiredSlots)) {
           throw new Error(`Fixed combo requires exactly ${requiredSlots || 'the configured number of'} bundle slots.`);
         }
       }
@@ -764,7 +858,10 @@ export default function FeaturedCollectionsManager() {
                           <span className={`rounded-full px-2 py-1 text-[10px] font-semibold ${item.active ? 'bg-emerald-100 text-emerald-700' : 'bg-zinc-100 text-zinc-500'}`}>{item.active ? 'ACTIVE' : 'OFF'}</span>
                           <span className={`rounded-full px-2 py-1 text-[10px] font-semibold ${item.showOnHome ? 'bg-pink-100 text-pink-700' : 'bg-zinc-100 text-zinc-500'}`}>{item.showOnHome ? 'HOME' : 'HIDDEN'}</span>
                         </div>
-                        <p className="mt-1 text-xs text-zinc-500">{item.productIds.length} products · order {item.displayOrder} · {item.promotion?.type ?? 'no promotion'}</p>
+                        <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-zinc-500">
+                          <span>{item.productIds.length} products · order {item.displayOrder} · {item.promotion?.type ?? 'no promotion'}</span>
+                          {item.promotion ? <span className={`rounded-full px-2 py-1 text-[10px] font-semibold ${promotionStatus(item.promotion) === 'ACTIVE' ? 'bg-emerald-100 text-emerald-700' : promotionStatus(item.promotion) === 'SCHEDULED' ? 'bg-blue-100 text-blue-700' : promotionStatus(item.promotion) === 'PAUSED' ? 'bg-amber-100 text-amber-800' : 'bg-zinc-100 text-zinc-500'}`}>{promotionStatus(item.promotion)}</span> : null}
+                        </div>
                         <div className="mt-3 flex flex-wrap gap-2">
                           <button type="button" onClick={() => openEdit(item)} className="rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-semibold text-zinc-800">Edit</button>
                           <button type="button" onClick={() => void updateFeaturedCollection(item.id, { active: !item.active }).then(load).catch((e) => setError(e instanceof Error ? e.message : 'Failed to update collection'))} className="rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-semibold text-zinc-800">{item.active ? 'Disable' : 'Enable'}</button>
@@ -841,6 +938,7 @@ export default function FeaturedCollectionsManager() {
           <label className="flex items-center gap-2"><input type="checkbox" checked={form.active !== false} onChange={(e) => setForm({ ...form, active: e.target.checked })} /> Active</label>
           <label className="flex items-center gap-2"><input type="checkbox" checked={form.showOnHome !== false} onChange={(e) => setForm({ ...form, showOnHome: e.target.checked })} /> Show on home</label>
           <label className="flex items-center gap-2"><input type="checkbox" checked={selectedPromotion?.enabled !== false} onChange={(e) => updatePromotion({ enabled: e.target.checked })} /> Promotion enabled</label>
+          {selectedPromotion ? <span className="rounded-full bg-zinc-100 px-2.5 py-1 text-[10px] font-bold text-zinc-600">Status: {promotionStatus(selectedPromotion as FeaturedCollection['promotion'])}</span> : null}
         </div>
 
         <div className="mt-6 grid gap-6 xl:grid-cols-[1fr_1fr]">
@@ -920,6 +1018,53 @@ export default function FeaturedCollectionsManager() {
                 <label className="block"><span className="mb-1 block text-[11px] font-semibold text-zinc-600">Every Nth item</span><input className={inputClass} type="number" min="2" value={String(config.nth ?? '')} onChange={(e) => updatePromotionConfig({ nth: e.target.value === '' ? undefined : Number(e.target.value) })} /></label>
               ) : null}
 
+              {['nth_item_free', 'nth_item_percentage'].includes(promotionType) ? (
+                <div className="rounded-2xl border border-zinc-200 bg-zinc-50 p-3 sm:col-span-2">
+                  <p className="text-sm font-bold text-zinc-950">Nth-item reward selection</p>
+                  <p className="mt-1 text-[11px] text-zinc-500">Choose which eligible unit receives the reward. Cheapest is the legacy-safe default.</p>
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                    <select
+                      className={inputClass}
+                      value={rewardSelection?.mode ?? 'cheapest'}
+                      onChange={(e) => updatePromotionConfig({ rewardSelection: { ...(rewardSelection ?? { mode: 'cheapest' }), mode: e.target.value as NonNullable<CollectionPromotionConfig['rewardSelection']>['mode'] } })}
+                    >
+                      <option value="cheapest">Cheapest eligible item</option>
+                      <option value="most_expensive">Most expensive eligible item</option>
+                      <option value="same_product">Same product</option>
+                      <option value="specific_product">Specific product</option>
+                      <option value="specific_variant">Specific variant</option>
+                    </select>
+                    {(rewardSelection?.mode === 'specific_product' || rewardSelection?.mode === 'specific_variant') ? (
+                      <select
+                        className={inputClass}
+                        value={rewardSelection?.itemId ?? ''}
+                        onChange={(e) => updatePromotionConfig({ rewardSelection: { ...(rewardSelection ?? { mode: 'specific_product' }), itemId: e.target.value || undefined, variants: [] } })}
+                      >
+                        <option value="">Select reward product</option>
+                        {collectionMenu.map((item) => <option key={item._id} value={item._id}>{item.name}</option>)}
+                      </select>
+                    ) : null}
+                  </div>
+                  {rewardSelection?.mode === 'specific_variant' && rewardSelection.itemId ? (
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {(collectionMenu.find((item) => item._id === rewardSelection.itemId)?.variants ?? []).map((variant) => {
+                        const selected = rewardSelection?.variants?.some((name) => name.toLowerCase() === variant.name.toLowerCase()) ?? false;
+                        return (
+                          <label key={variant.name} className="flex items-center gap-2 rounded-lg border border-zinc-200 bg-white px-2.5 py-2 text-[10px] font-semibold text-zinc-700">
+                            <input
+                              type="checkbox"
+                              checked={selected}
+                              onChange={() => updatePromotionConfig({ rewardSelection: { ...(rewardSelection ?? { mode: 'specific_variant' }), variants: selected ? (rewardSelection?.variants ?? []).filter((name) => name !== variant.name) : [...(rewardSelection?.variants ?? []), variant.name] } })}
+                            />
+                            {variant.name} · ₹{variant.price}
+                          </label>
+                        );
+                      })}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
               {['fixed_combo_price', 'mix_match_fixed_price', 'any_x_fixed_price'].includes(promotionType) ? (
                 <>
                   <label className="block"><span className="mb-1 block text-[11px] font-semibold text-zinc-600">Bundle quantity</span><input className={inputClass} type="number" min="1" value={String(config.bundleQuantity ?? '')} onChange={(e) => updatePromotionConfig({ bundleQuantity: e.target.value === '' ? undefined : Number(e.target.value) })} /></label>
@@ -971,7 +1116,17 @@ export default function FeaturedCollectionsManager() {
             ) : null}
 
             {showBundleBuilder ? (
-              <SelectorBuilder label="Fixed combo slots" helper="For Fixed combo price, add exactly one selector per bundle slot. Each slot may target all or selected variants, including the same product in multiple slots." menu={collectionMenu} value={bundleItems} onChange={(next) => updatePromotionConfig({ bundleItems: next })} slotCount={Math.max(1, Number(config.bundleQuantity ?? 1))} allowDuplicateItems />
+              <SelectorBuilder
+                label={promotionType === 'fixed_combo_price' ? 'Exact combo slots' : 'Bundle eligibility'}
+                helper={promotionType === 'fixed_combo_price'
+                  ? 'Exactly one selector per slot. A slot may target all or specific variants, including the same product in multiple slots.'
+                  : 'Choose the products/variants that may fill the bundle. The engine selects the highest-value eligible units without reusing a cart unit.'}
+                menu={collectionMenu}
+                value={bundleItems}
+                onChange={(next) => updatePromotionConfig({ bundleItems: next })}
+                slotCount={promotionType === 'fixed_combo_price' ? Math.max(1, Number(config.bundleQuantity ?? 1)) : undefined}
+                allowDuplicateItems={promotionType === 'fixed_combo_price'}
+              />
             ) : null}
 
             {promotionType === 'spend_threshold_free_item' ? (
@@ -992,7 +1147,19 @@ export default function FeaturedCollectionsManager() {
                     return <label key={addon._id} className="flex items-center gap-2 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs font-semibold text-zinc-700"><input type="checkbox" checked={checked} onChange={() => updatePromotionConfig({ addonIds: checked ? (config.addonIds ?? []).filter((id) => id !== addon._id) : [...(config.addonIds ?? []), addon._id] })} />{addon.name}</label>;
                   })}
                 </div>
-                {promotionType === 'discounted_addon' ? <label className="mt-3 block"><span className="mb-1 block text-[11px] font-semibold text-zinc-600">Add-on discount %</span><input className={inputClass} type="number" min="0" max="100" value={String(config.addonDiscountPercentage ?? '')} onChange={(e) => updatePromotionConfig({ addonDiscountPercentage: e.target.value === '' ? undefined : Number(e.target.value) })} /></label> : null}
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  {promotionType === 'discounted_addon' ? <label className="block"><span className="mb-1 block text-[11px] font-semibold text-zinc-600">Add-on discount %</span><input className={inputClass} type="number" min="0" max="100" value={String(config.addonDiscountPercentage ?? '')} onChange={(e) => updatePromotionConfig({ addonDiscountPercentage: e.target.value === '' ? undefined : Number(e.target.value) })} /></label> : <span />}
+                  <label className="block"><span className="mb-1 block text-[11px] font-semibold text-zinc-600">Max rewarded add-on quantity</span><input className={inputClass} type="number" min="1" value={String(config.addonMaxQuantity ?? '')} onChange={(e) => updatePromotionConfig({ addonMaxQuantity: e.target.value === '' ? undefined : Number(e.target.value) })} placeholder="Unlimited" /></label>
+                </div>
+                <div className="mt-3">
+                  <SelectorBuilder
+                    label="Attach reward to (optional)"
+                    helper="Leave empty to apply to an eligible add-on on any qualifying product. Select a product/variant for a granular target."
+                    menu={collectionMenu}
+                    value={config.addonTarget ? [config.addonTarget] : []}
+                    onChange={(next) => updatePromotionConfig({ addonTarget: next[0] })}
+                  />
+                </div>
               </div>
             ) : null}
 
@@ -1010,6 +1177,87 @@ export default function FeaturedCollectionsManager() {
                 <input className={inputClass} type="datetime-local" value={selectedPromotion?.endsAt ? new Date(selectedPromotion.endsAt).toISOString().slice(0, 16) : ''} onChange={(e) => updatePromotion({ endsAt: e.target.value ? new Date(e.target.value).toISOString() : undefined })} />
               </label>
             </div>
+
+            <section className="rounded-2xl border border-zinc-200 bg-zinc-50 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-bold text-zinc-950">Recurring schedule</p>
+                  <p className="mt-1 text-[11px] text-zinc-500">The campaign must be inside the date range and an allowed weekday/time window to be live.</p>
+                </div>
+                <label className="flex items-center gap-2 text-xs font-semibold text-zinc-700">
+                  <input
+                    type="checkbox"
+                    checked={scheduleEnabled}
+                    onChange={(e) => updatePromotionConfig({ schedule: e.target.checked ? (schedule ?? defaultSchedule()) : undefined })}
+                  />
+                  Use weekly schedule
+                </label>
+              </div>
+              {scheduleEnabled ? (
+                <div className="mt-3 space-y-3">
+                  <label className="block"><span className="mb-1 block text-[11px] font-semibold text-zinc-600">Timezone</span><input className={inputClass} value={schedule?.timezone ?? 'Asia/Kolkata'} onChange={(e) => updateSchedule({ timezone: e.target.value })} /></label>
+                  <div>
+                    <span className="mb-2 block text-[11px] font-semibold text-zinc-600">Allowed days</span>
+                    <div className="flex flex-wrap gap-2">
+                      {SCHEDULE_DAYS.map((day) => {
+                        const checked = schedule?.daysOfWeek?.includes(day.value) ?? false;
+                        return <label key={day.value} className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-[10px] font-semibold ${checked ? 'border-pink-300 bg-pink-50 text-pink-700' : 'border-zinc-200 bg-white text-zinc-600'}`}><input type="checkbox" checked={checked} onChange={() => updateSchedule({ daysOfWeek: checked ? (schedule?.daysOfWeek ?? []).filter((value) => value !== day.value) : [...(schedule?.daysOfWeek ?? []), day.value] })} />{day.label}</label>;
+                      })}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="flex items-center justify-between gap-3"><span className="text-[11px] font-semibold text-zinc-600">Daily time windows</span><button type="button" onClick={() => updateSchedule({ timeWindows: [...(schedule?.timeWindows ?? []), { start: '18:00', end: '22:00' }] })} className="rounded-lg bg-zinc-950 px-2.5 py-1.5 text-[10px] font-semibold text-white">Add window</button></div>
+                    <div className="mt-2 space-y-2">
+                      {(schedule?.timeWindows ?? []).map((window, index) => (
+                        <div key={`${index}-${window.start}-${window.end}`} className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+                          <input className={inputClass} type="time" value={window.start} onChange={(e) => updateSchedule({ timeWindows: (schedule?.timeWindows ?? []).map((entry, entryIndex) => entryIndex === index ? { ...entry, start: e.target.value } : entry) })} />
+                          <input className={inputClass} type="time" value={window.end} onChange={(e) => updateSchedule({ timeWindows: (schedule?.timeWindows ?? []).map((entry, entryIndex) => entryIndex === index ? { ...entry, end: e.target.value } : entry) })} />
+                          <button type="button" disabled={(schedule?.timeWindows?.length ?? 0) <= 1} onClick={() => updateSchedule({ timeWindows: (schedule?.timeWindows ?? []).filter((_, entryIndex) => entryIndex !== index) })} className="rounded-xl border border-red-200 px-3 py-2 text-xs font-semibold text-red-700 disabled:opacity-40">Remove</button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+            </section>
+
+            <section className="rounded-2xl border border-zinc-200 bg-zinc-50 p-3">
+              <p className="text-sm font-bold text-zinc-950">Customer eligibility & usage limits</p>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                <label className="block"><span className="mb-1 block text-[11px] font-semibold text-zinc-600">Customer audience</span><select className={inputClass} value={config.eligibility?.audience ?? 'everyone'} onChange={(e) => updatePromotionConfig({ eligibility: { ...(config.eligibility ?? {}), audience: e.target.value as NonNullable<CollectionPromotionConfig['eligibility']>['audience'] } })}><option value="everyone">Everyone</option><option value="new_users">New users only</option><option value="existing_users">Existing users only</option><option value="returning_users">Returning users (2+ previous orders)</option></select></label>
+                <label className="block"><span className="mb-1 block text-[11px] font-semibold text-zinc-600">Minimum previous orders</span><input className={inputClass} type="number" min="0" value={String(config.eligibility?.minimumOrderCount ?? '')} onChange={(e) => updatePromotionConfig({ eligibility: { ...(config.eligibility ?? {}), minimumOrderCount: e.target.value === '' ? undefined : Number(e.target.value) } })} /></label>
+                <label className="block"><span className="mb-1 block text-[11px] font-semibold text-zinc-600">Maximum previous orders</span><input className={inputClass} type="number" min="0" value={String(config.eligibility?.maximumOrderCount ?? '')} onChange={(e) => updatePromotionConfig({ eligibility: { ...(config.eligibility ?? {}), maximumOrderCount: e.target.value === '' ? undefined : Number(e.target.value) } })} /></label>
+                <label className="block"><span className="mb-1 block text-[11px] font-semibold text-zinc-600">Per customer limit</span><input className={inputClass} type="number" min="1" value={String(config.limits?.perCustomer ?? '')} onChange={(e) => updatePromotionConfig({ limits: { ...(config.limits ?? {}), perCustomer: e.target.value === '' ? undefined : Number(e.target.value) } })} placeholder="Unlimited" /></label>
+                <label className="block"><span className="mb-1 block text-[11px] font-semibold text-zinc-600">Daily campaign limit</span><input className={inputClass} type="number" min="1" value={String(config.limits?.daily ?? '')} onChange={(e) => updatePromotionConfig({ limits: { ...(config.limits ?? {}), daily: e.target.value === '' ? undefined : Number(e.target.value) } })} placeholder="Unlimited" /></label>
+                <label className="block"><span className="mb-1 block text-[11px] font-semibold text-zinc-600">Total campaign limit</span><input className={inputClass} type="number" min="1" value={String(config.limits?.campaign ?? '')} onChange={(e) => updatePromotionConfig({ limits: { ...(config.limits ?? {}), campaign: e.target.value === '' ? undefined : Number(e.target.value) } })} placeholder="Unlimited" /></label>
+              </div>
+            </section>
+
+            <section className="rounded-2xl border border-zinc-200 bg-zinc-50 p-3">
+              <p className="text-sm font-bold text-zinc-950">Stacking & priority</p>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                <label className="flex items-center gap-2 text-xs font-semibold text-zinc-700"><input type="checkbox" checked={config.stacking?.blockCustomerCoupons !== false} onChange={(e) => updatePromotionConfig({ stacking: { ...(config.stacking ?? {}), blockCustomerCoupons: e.target.checked } })} />Block customer coupons</label>
+                <label className="flex items-center gap-2 text-xs font-semibold text-zinc-700"><input type="checkbox" checked={config.stacking?.allowFeaturedCollectionStacking !== false} onChange={(e) => updatePromotionConfig({ stacking: { ...(config.stacking ?? {}), allowFeaturedCollectionStacking: e.target.checked } })} />Allow another Featured Collection promotion to stack</label>
+                <label className="flex items-center gap-2 text-xs font-semibold text-zinc-700"><input type="checkbox" checked={config.stacking?.allowOutletOffers === true} onChange={(e) => updatePromotionConfig({ stacking: { ...(config.stacking ?? {}), allowOutletOffers: e.target.checked } })} />Allow outlet offer to stack</label>
+                <label className="block"><span className="mb-1 block text-[11px] font-semibold text-zinc-600">Promotion priority (lower wins)</span><input className={inputClass} type="number" min="0" value={String(config.priority ?? 100)} onChange={(e) => updatePromotionConfig({ priority: e.target.value === '' ? 100 : Number(e.target.value) })} /></label>
+              </div>
+              <p className="mt-2 text-[10px] text-zinc-500">Customer coupons are controlled above. Outlet offers are only added when this switch is enabled; otherwise the legacy single-outlet-offer behavior remains unchanged.</p>
+            </section>
+
+            <section className="rounded-2xl border border-zinc-200 bg-zinc-50 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div><p className="text-sm font-bold text-zinc-950">Live price preview</p><p className="mt-1 text-[11px] text-zinc-500">Use a test cart to see the exact backend promotion calculation before saving.</p></div>
+                <button type="button" onClick={() => void previewPromotion()} disabled={previewing || previewItems.length === 0} className="rounded-lg bg-zinc-950 px-3 py-2 text-[10px] font-semibold text-white disabled:opacity-50">{previewing ? 'Calculating…' : 'Calculate preview'}</button>
+              </div>
+              <div className="mt-3 space-y-2">
+                {previewItems.map((item) => {
+                  const menuItem = collectionMenu.find((candidate) => candidate._id === item.itemId);
+                  if (!menuItem) return null;
+                  return <div key={item.itemId} className="grid gap-2 sm:grid-cols-[1fr_1fr_90px]"><span className="rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs font-semibold text-zinc-800">{menuItem.name}</span><select className={inputClass} value={item.variant} onChange={(e) => setPreviewItems((current) => current.map((entry) => entry.itemId === item.itemId ? { ...entry, variant: e.target.value } : entry))}>{menuItem.variants.map((variant) => <option key={variant.name} value={variant.name}>{variant.name} · ₹{variant.price}</option>)}</select><input className={inputClass} type="number" min="1" value={item.quantity} onChange={(e) => setPreviewItems((current) => current.map((entry) => entry.itemId === item.itemId ? { ...entry, quantity: Math.max(1, Number(e.target.value) || 1) } : entry))} /></div>;
+                })}
+              </div>
+              {previewResult ? <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm"><div className="flex justify-between"><span>Subtotal</span><strong>₹{previewResult.subtotal.toFixed(2)}</strong></div><div className="mt-1 flex justify-between"><span>{previewResult.label || 'Discount'}</span><strong>-₹{previewResult.discount.toFixed(2)}</strong></div><div className="mt-2 flex justify-between border-t border-emerald-200 pt-2 font-bold"><span>Final</span><span>₹{previewResult.payableSubtotal.toFixed(2)}</span></div>{previewResult.rewardUnits.length || previewResult.freeItemId ? <p className="mt-2 text-xs font-semibold text-emerald-800">Reward configured and validated by backend.</p> : null}</div> : null}
+            </section>
 
             <div className="rounded-2xl border border-pink-100 bg-pink-50 p-4">
               <div className="flex items-center justify-between gap-3">

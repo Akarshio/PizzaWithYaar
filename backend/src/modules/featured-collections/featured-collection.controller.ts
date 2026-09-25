@@ -13,6 +13,7 @@ import {
   getFeaturedCollectionSettings,
   updateFeaturedCollection,
   updateFeaturedCollectionSettings,
+  previewFeaturedCollectionPromotion,
 } from "./featured-collection.service.js";
 
 const readOutletId = (value: unknown) =>
@@ -125,6 +126,41 @@ export const getPublicFeaturedCollectionMembership = async (
         error instanceof Error
           ? error.message
           : "Failed to load collection membership",
+    });
+  }
+};
+
+
+export const previewAdminFeaturedCollectionPromotion = async (
+  req: AuthenticatedAdminRequest,
+  res: Response,
+): Promise<void> => {
+  try {
+    const outletId = readOutletId(req.body?.outletId ?? req.admin?.outletId);
+    if (!outletId) {
+      res.status(400).json({ success: false, message: "Outlet is required" });
+      return;
+    }
+    if (req.admin?.role === "manager" && outletId !== req.admin.outletId) {
+      res.status(403).json({ success: false, message: "Manager cannot preview another outlet" });
+      return;
+    }
+
+    const promotion = req.body?.promotion;
+    const items = Array.isArray(req.body?.items) ? req.body.items : [];
+    if (!promotion || !Array.isArray(items) || items.length === 0) {
+      res.status(400).json({ success: false, message: "Promotion and preview items are required" });
+      return;
+    }
+
+    res.json({
+      success: true,
+      data: await previewFeaturedCollectionPromotion({ outletId, promotion, items }),
+    });
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      message: error instanceof Error ? error.message : "Failed to preview Featured Collection promotion",
     });
   }
 };
