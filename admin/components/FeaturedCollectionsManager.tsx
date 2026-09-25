@@ -1062,14 +1062,14 @@ export default function FeaturedCollectionsManager() {
             number={2}
             title="Products & Variants"
             summary={productsSummary}
-            description="Choose the products that belong to the collection. Exact variant targeting for the promotion stays in Offer Rules so collection membership and discount logic remain separate."
+            description="Choose the products that belong to the collection. Variant targeting is configured in Offer Rules; the backend allows the same product in multiple active collections only when their promotion variant scopes do not overlap."
             activeSection={activeBuilderSection}
             onToggle={setActiveBuilderSection}
           >
             <div className="flex items-center justify-between gap-4">
               <div>
                 <h3 className="font-bold text-zinc-950">Collection products</h3>
-                <p className="text-xs text-zinc-500">These products are the collection membership.</p>
+                <p className="text-xs text-zinc-500">These products are the collection membership. Exact variant overlap is checked from the promotion rules before an active collection is saved.</p>
               </div>
               <span className="rounded-full bg-zinc-100 px-2.5 py-1 text-xs font-semibold text-zinc-600">{form.productIds.length} selected</span>
             </div>

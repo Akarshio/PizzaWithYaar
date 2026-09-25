@@ -15,7 +15,12 @@ import type {
   CollectionPricingLine,
 } from "./featured-collection.types.js";
 import { COLLECTION_PROMOTION_TYPES } from "./featured-collection.types.js";
-import { calculateCollectionPromotion, roundMoney } from "./collection-promotion.engine.js";
+import {
+  calculateCollectionPromotion,
+  getPromotionVariantScope,
+  promotionVariantScopesOverlap,
+  roundMoney,
+} from "./collection-promotion.engine.js";
 import { resolveConfiguredCollectionRewards } from "./collection-promotion.service.js";
 import {
   assertFeaturedCollectionAssetExists,
@@ -236,6 +241,7 @@ const validateProductIds = async (
 const assertNoActiveProductOverlap = async (
   outletId: string,
   productIds: string[],
+  promotionConfig: CollectionPromotionInput["config"] = {},
   exceptCollectionId?: string,
 ) => {
   if (productIds.length === 0) return;
@@ -245,14 +251,27 @@ const assertNoActiveProductOverlap = async (
     active: true,
     id: exceptCollectionId ? { $ne: exceptCollectionId } : { $exists: true },
     productIds: { $in: productIds.map(toObjectId) },
-  }).select("id name productIds").lean();
+  })
+    .select("id name productIds")
+    .lean();
 
   if (otherCollections.length === 0) return;
 
-  const overlappingNames = otherCollections.map((item) => item.name).join(", ");
-  throw new Error(
-    `A product cannot belong to two active Featured Collections at the same outlet. Overlap found with: ${overlappingNames}`,
-  );
+  const nextScope = getPromotionVariantScope(productIds, promotionConfig ?? {});
+
+  for (const otherCollection of otherCollections) {
+    const otherPromotion = await getPromotionForCollection(otherCollection.id);
+    const otherScope = getPromotionVariantScope(
+      (otherCollection.productIds as unknown[]).map(String),
+      otherPromotion?.config ?? {},
+    );
+
+    if (!promotionVariantScopesOverlap(nextScope, otherScope)) continue;
+
+    throw new Error(
+      `A product variant cannot belong to two active Featured Collections at the same outlet. Overlap found with: ${otherCollection.name}`,
+    );
+  }
 };
 
 const validatePromotionConfig = (
@@ -1080,12 +1099,19 @@ export const createFeaturedCollection = async (data: {
     ? normalizePromotion(data.promotion)
     : undefined;
 
-  await assertNoActiveProductOverlap(data.outletId, data.productIds);
   const productIds = await validateProductIds(data.outletId, data.productIds);
 
   if (normalizedPromotion) {
     await validatePromotionRewardItems(data.outletId, normalizedPromotion);
     await validatePromotionSelectors(data.outletId, productIds.map(String), normalizedPromotion);
+  }
+
+  if (data.active !== false) {
+    await assertNoActiveProductOverlap(
+      data.outletId,
+      data.productIds,
+      normalizedPromotion?.config ?? {},
+    );
   }
 
   const collection = await FeaturedCollectionModel.create({
@@ -1147,14 +1173,6 @@ export const updateFeaturedCollection = async (
       ? Boolean(data.active)
       : collection.active;
 
-  if (nextActive) {
-    await assertNoActiveProductOverlap(
-      String(collection.outletId),
-      collection.productIds.map(String),
-      collection.id,
-    );
-  }
-
   const existingPromotion = await getPromotionForCollection(collection.id);
   const normalizedPromotion =
     data.promotion !== undefined && data.promotion !== null
@@ -1164,6 +1182,15 @@ export const updateFeaturedCollection = async (
   if (normalizedPromotion) {
     await validatePromotionRewardItems(String(collection.outletId), normalizedPromotion);
     await validatePromotionSelectors(String(collection.outletId), collection.productIds.map(String), normalizedPromotion);
+  }
+
+  if (nextActive) {
+    await assertNoActiveProductOverlap(
+      String(collection.outletId),
+      collection.productIds.map(String),
+      normalizedPromotion?.config ?? existingPromotion?.config ?? {},
+      collection.id,
+    );
   }
 
   if (nextActive && data.promotion === null) {

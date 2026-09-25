@@ -94,6 +94,136 @@ const selectorMatchesUnit = (
   );
 };
 
+
+type PromotionVariantScope = {
+  itemId: string;
+  /**
+   * `null` means every active variant of the product.
+   * A non-empty array means only those normalized variant names.
+   */
+  variants: string[] | null;
+};
+
+const promotionScopeSelectors = (
+  config: CollectionPromotionConfig,
+) => {
+  const selectors: CollectionPromotionItemSelector[] = [];
+
+  for (const group of [
+    config.eligibleItems,
+    config.buyItems,
+    config.getItems,
+    config.bundleItems,
+  ]) {
+    if (Array.isArray(group)) selectors.push(...group);
+  }
+
+  if (config.addonTarget) selectors.push(config.addonTarget);
+
+  return selectors.filter((selector) => selector?.itemId);
+};
+
+export const getPromotionVariantScope = (
+  productIds: Iterable<string>,
+  config: CollectionPromotionConfig = {},
+): PromotionVariantScope[] => {
+  const productSet = new Set([...productIds].map((value) => String(value)));
+  if (productSet.size === 0) return [];
+
+  const selectors = promotionScopeSelectors(config);
+
+  // A promotion without explicit target selectors uses the whole collection.
+  if (selectors.length === 0) {
+    return [...productSet].map((itemId) => ({
+      itemId,
+      variants: null,
+    }));
+  }
+
+  const scope = new Map<string, string[] | null>();
+
+  for (const selector of selectors) {
+    const itemId = String(selector.itemId);
+    if (!productSet.has(itemId)) continue;
+
+    const variants = Array.isArray(selector.variants)
+      ? [...new Set(
+          selector.variants
+            .filter(Boolean)
+            .map((value) => String(value).trim().toLowerCase()),
+        )]
+      : [];
+
+    const current = scope.get(itemId);
+
+    if (current === null) continue;
+
+    // Empty variants means "all variants" for that selector.
+    if (variants.length === 0) {
+      scope.set(itemId, null);
+      continue;
+    }
+
+    if (!current) {
+      scope.set(itemId, variants);
+      continue;
+    }
+
+    scope.set(itemId, [...new Set([...current, ...variants])]);
+  }
+
+  return [...scope.entries()].map(([itemId, variants]) => ({
+    itemId,
+    variants,
+  }));
+};
+
+export const promotionVariantScopesOverlap = (
+  left: PromotionVariantScope[],
+  right: PromotionVariantScope[],
+) => {
+  const rightByItem = new Map(
+    right.map((entry) => [entry.itemId, entry.variants]),
+  );
+
+  for (const leftEntry of left) {
+    const rightVariants = rightByItem.get(leftEntry.itemId);
+    if (rightVariants === undefined) continue;
+
+    if (leftEntry.variants === null || rightVariants === null) {
+      return true;
+    }
+
+    const rightSet = new Set(rightVariants);
+    if (leftEntry.variants.some((variant) => rightSet.has(variant))) {
+      return true;
+    }
+  }
+
+  return false;
+};
+
+const promotionScopeUnitKeys = (
+  config: CollectionPromotionConfig,
+  lines: CollectionPricingLine[],
+) => {
+  const selectors = promotionScopeSelectors(config);
+  const units = buildUnits(lines);
+
+  const scopedUnits =
+    selectors.length === 0
+      ? units
+      : units.filter((unit) =>
+          selectors.some((selector) => selectorMatchesUnit(unit, selector)),
+        );
+
+  return new Set(
+    scopedUnits.map(
+      (unit) => `${String(unit.itemId)}::${String(unit.variant ?? "").trim().toLowerCase()}`,
+    ),
+  );
+};
+
 const unitsMatchingSelectors = (
   units: PromotionUnit[],
   selectors?: CollectionPromotionItemSelector[],
@@ -787,7 +917,10 @@ export const isCollectionPromotionApplied = (calculation: CollectionPromotionCal
   Number(calculation.configuredRewardQuantity ?? 0) > 0 ||
   (Boolean(calculation.freeItemId) && Number(calculation.freeQuantity ?? 0) > 0);
 
-export const getEffectiveCollectionContexts = (contexts: import("./featured-collection.types.js").CollectionContext[]) => {
+export const getEffectiveCollectionContexts = (
+  contexts: import("./featured-collection.types.js").CollectionContext[],
+  getLinesForContext?: (context: import("./featured-collection.types.js").CollectionContext) => CollectionPricingLine[],
+) => {
   if (contexts.length <= 1) return [...contexts];
 
   const sorted = [...contexts].sort((a, b) => {
@@ -801,14 +934,53 @@ export const getEffectiveCollectionContexts = (contexts: import("./featured-coll
     return a.collectionId.localeCompare(b.collectionId);
   });
 
-  const hasNonStackable = sorted.some(
-    (context) => context.promotion.config.stacking?.allowFeaturedCollectionStacking === false,
-  );
+  const scopeByCollection = new Map<string, Set<string>>();
+  if (getLinesForContext) {
+    for (const context of sorted) {
+      scopeByCollection.set(
+        context.collectionId,
+        promotionScopeUnitKeys(
+          context.promotion.config,
+          getLinesForContext(context),
+        ),
+      );
+    }
+  }
 
-  // Lower priority number wins when Featured Collection offers compete.
-  // If any active promotion forbids Featured Collection stacking, only that
-  // highest-priority context is allowed to price the cart.
-  return hasNonStackable ? [sorted[0]] : sorted;
+  const overlaps = (left: typeof sorted[number], right: typeof sorted[number]) => {
+    if (!getLinesForContext) return true;
+
+    const leftScope = scopeByCollection.get(left.collectionId) ?? new Set<string>();
+    const rightScope = scopeByCollection.get(right.collectionId) ?? new Set<string>();
+
+    for (const key of leftScope) {
+      if (rightScope.has(key)) return true;
+    }
+    return false;
+  };
+
+  // Lower priority number wins when two promotions compete for the same
+  // product variant. Different variants can coexist even when the offers are
+  // both marked non-stackable.
+  const effective: typeof sorted = [];
+
+  for (const context of sorted) {
+    const contextBlocksStacking =
+      context.promotion.config.stacking?.allowFeaturedCollectionStacking === false;
+
+    const suppressed = effective.some((existing) => {
+      if (!overlaps(existing, context)) return false;
+
+      const existingBlocksStacking =
+        existing.promotion.config.stacking?.allowFeaturedCollectionStacking === false;
+
+      return existingBlocksStacking || contextBlocksStacking;
+    });
+
+    if (!suppressed) effective.push(context);
+  }
+
+  return effective;
 };
 
 export { roundMoney, selectorMatchesUnit };

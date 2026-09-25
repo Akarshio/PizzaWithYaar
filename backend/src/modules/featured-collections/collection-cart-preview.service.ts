@@ -161,7 +161,13 @@ export const previewFeaturedCollectionCart = async (input: {
       ),
     );
   });
-  const contexts = getEffectiveCollectionContexts(candidateContexts);
+  const contexts = getEffectiveCollectionContexts(
+    candidateContexts,
+    (context) =>
+      resolved
+        .filter((item) => context.productIds.has(item.line.itemId))
+        .map((item) => item.line),
+  );
 
   if (contexts.length === 0) {
     return {

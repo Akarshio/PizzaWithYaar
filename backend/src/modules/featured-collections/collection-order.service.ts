@@ -144,7 +144,10 @@ export const applyFeaturedCollectionPricing = async (args: {
       ),
     );
   });
-  const effectiveContexts = getEffectiveCollectionContexts(candidateContexts);
+  const effectiveContexts = getEffectiveCollectionContexts(
+    candidateContexts,
+    (context) => collectionLinesForContext(args.baseItems, context),
+  );
   if (effectiveContexts.length === 0) return null;
 
   const promotions: CollectionOrderPromotion[] = [];
