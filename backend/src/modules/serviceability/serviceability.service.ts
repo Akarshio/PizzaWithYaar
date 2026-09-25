@@ -301,17 +301,17 @@ const getActiveDeliverySlotRangeKm =
     );
   };
 
-const getMainOutletForFeaturedCollections = (
-  outlets: Array<{
-    _id: unknown;
-    code: string;
-    name: string;
-    location?: {
-      address?: string;
-      latitude?: number;
-      longitude?: number;
-    };
-  }>,
+const getMainOutletForFeaturedCollections = <T extends {
+  _id: unknown;
+  code: string;
+  name: string;
+  location?: {
+    address?: string;
+    latitude?: number;
+    longitude?: number;
+  };
+}>(
+  outlets: T[],
 ) => {
   const configuredId = String(
     process.env.MAIN_OUTLET_ID ?? "",

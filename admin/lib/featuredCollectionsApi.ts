@@ -78,7 +78,7 @@ export type CollectionPromotionConfig = Record<string, unknown> & {
   limits?: { perCustomer?: number; daily?: number; campaign?: number };
   stacking?: { blockCustomerCoupons?: boolean; allowFeaturedCollectionStacking?: boolean; allowOutletOffers?: boolean };
   priority?: number;
-  rewardSelection?: { mode: 'cheapest' | 'most_expensive' | 'same_product' | 'specific_product' | 'specific_variant'; itemId?: string; variants?: string[] };
+  rewardSelection?: { mode: 'cheapest' | 'most_expensive' | 'same_product' | 'specific_product' | 'specific_variant'; itemId?: string; variants?: string[]; variant?: string };
   addonMaxQuantity?: number;
   addonTarget?: CollectionPromotionItemSelector;
   schedule?: CollectionPromotionSchedule;

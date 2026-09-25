@@ -28,9 +28,6 @@ import {
   applyFeaturedCollectionPricing,
 } from "../featured-collections/collection-order.service.js";
 import {
-  getEffectiveCollectionContexts,
-} from "../featured-collections/collection-promotion.engine.js";
-import {
   assertPromotionCustomerEligibility,
   reservePromotionUsage,
 } from "../featured-collections/collection-promotion.usage.js";
@@ -834,41 +831,101 @@ export const createCustomerOrder =
         resolvedOutletId,
         baseCalculation.items.map((item) => String(item.itemId)),
       );
-    const effectiveCollectionContexts =
-      getEffectiveCollectionContexts(collectionContexts);
 
-    for (const context of effectiveCollectionContexts) {
-      await assertPromotionCustomerEligibility(context.promotion, customerId);
+    type CustomerOrderCalculation = Awaited<ReturnType<typeof calculateOrder>> & {
+      collectionPromotions?: NonNullable<
+        Awaited<ReturnType<typeof applyFeaturedCollectionPricing>>
+      >["promotions"];
+    };
+
+    let collectionCalculation = collectionContexts.length > 0
+      ? await applyFeaturedCollectionPricing({
+          outletId: resolvedOutletId,
+          baseItems: baseCalculation.items,
+          contexts: collectionContexts,
+          deliveryCharge: baseCalculation.deliveryCharge,
+          rewardInputs,
+        })
+      : null;
+
+    if (rewardInputs.length > 0 && !collectionCalculation) {
+      throw new Error("Collection reward item is no longer valid for this cart");
+    }
+
+    let effectiveCollectionContexts = collectionCalculation
+      ? collectionContexts.filter((context) =>
+          collectionCalculation!.promotions.some(
+            (promotion) => promotion.collectionId === context.collectionId,
+          ),
+        )
+      : [];
+
+    let allowOutletOfferStacking = effectiveCollectionContexts.some(
+      (context) => context.promotion.config.stacking?.allowOutletOffers === true,
+    );
+
+    let promotionBaseCalculation = baseCalculation;
+    if (allowOutletOfferStacking) {
+      promotionBaseCalculation = await calculateOrder(
+        paidItems,
+        resolvedOutletId,
+        customerId,
+        undefined,
+        true,
+        deliveryDistanceKm,
+      );
+      collectionCalculation = await applyFeaturedCollectionPricing({
+        outletId: resolvedOutletId,
+        baseItems: promotionBaseCalculation.items,
+        contexts: collectionContexts,
+        deliveryCharge: promotionBaseCalculation.deliveryCharge,
+        rewardInputs,
+      });
+      effectiveCollectionContexts = collectionCalculation
+        ? collectionContexts.filter((context) =>
+            collectionCalculation!.promotions.some(
+              (promotion) => promotion.collectionId === context.collectionId,
+            ),
+          )
+        : [];
+
+      const finalAllowOutletOfferStacking = effectiveCollectionContexts.some(
+        (context) => context.promotion.config.stacking?.allowOutletOffers === true,
+      );
+      if (!finalAllowOutletOfferStacking) {
+        promotionBaseCalculation = baseCalculation;
+        collectionCalculation = collectionContexts.length > 0
+          ? await applyFeaturedCollectionPricing({
+              outletId: resolvedOutletId,
+              baseItems: baseCalculation.items,
+              contexts: collectionContexts,
+              deliveryCharge: baseCalculation.deliveryCharge,
+              rewardInputs,
+            })
+          : null;
+        effectiveCollectionContexts = collectionCalculation
+          ? collectionContexts.filter((context) =>
+              collectionCalculation!.promotions.some(
+                (promotion) => promotion.collectionId === context.collectionId,
+              ),
+            )
+          : [];
+      }
     }
 
     const couponLocked = effectiveCollectionContexts.some(
       (context) => context.promotion.config.stacking?.blockCustomerCoupons !== false,
     );
 
+    for (const context of effectiveCollectionContexts) {
+      await assertPromotionCustomerEligibility(context.promotion, customerId);
+    }
+
     if (couponLocked && input.couponCode?.trim()) {
       throw new Error(
         "Customer coupons cannot be used when this Featured Collection promotion is active",
       );
     }
-
-    if (effectiveCollectionContexts.length === 0 && rewardInputs.length > 0) {
-      throw new Error("Collection reward item is no longer valid for this cart");
-    }
-
-    const allowOutletOfferStacking = effectiveCollectionContexts.some(
-      (context) => context.promotion.config.stacking?.allowOutletOffers === true,
-    );
-    const promotionBaseCalculation =
-      allowOutletOfferStacking
-        ? await calculateOrder(
-            paidItems,
-            resolvedOutletId,
-            customerId,
-            undefined,
-            true,
-            deliveryDistanceKm,
-          )
-        : baseCalculation;
 
     const couponCalculation =
       !couponLocked && input.couponCode?.trim()
@@ -882,28 +939,9 @@ export const createCustomerOrder =
           )
         : null;
 
-    type CustomerOrderCalculation = Awaited<ReturnType<typeof calculateOrder>> & {
-      collectionPromotions?: NonNullable<
-        Awaited<ReturnType<typeof applyFeaturedCollectionPricing>>
-      >["promotions"];
-    };
-
     let calculated: CustomerOrderCalculation;
 
-    if (effectiveCollectionContexts.length > 0) {
-      const collectionCalculation =
-        await applyFeaturedCollectionPricing({
-          outletId: resolvedOutletId,
-          baseItems: promotionBaseCalculation.items,
-          contexts: effectiveCollectionContexts,
-          deliveryCharge: promotionBaseCalculation.deliveryCharge,
-          rewardInputs,
-        });
-
-      if (!collectionCalculation) {
-        throw new Error("Failed to calculate customer order");
-      }
-
+    if (collectionCalculation && effectiveCollectionContexts.length > 0) {
       const stackedCouponDiscount = couponCalculation?.couponDiscount ?? 0;
       const stackedOfferDiscount = promotionBaseCalculation.offer ? promotionBaseCalculation.discount : 0;
       calculated = {

@@ -26,29 +26,31 @@ export const COLLECTION_PROMOTION_TYPES = [
 export type CollectionPromotionType =
   (typeof COLLECTION_PROMOTION_TYPES)[number];
 
-export type CollectionPromotionTimeWindow = {
-  start: string;
-  end: string;
-};
-
-export type CollectionPromotionSchedule = {
-  timezone: string;
-  daysOfWeek: number[];
-  timeWindows: CollectionPromotionTimeWindow[];
-};
-
 export type CollectionPromotionItemSelector = {
   itemId: string;
   variants?: string[];
 };
 
+export type CollectionPromotionRewardSelection = {
+  mode:
+    | "cheapest"
+    | "most_expensive"
+    | "same_product"
+    | "specific_product"
+    | "specific_variant";
+  itemId?: string;
+  variants?: string[];
+  /** Legacy single-variant form kept for backward compatibility. */
+  variant?: string;
+};
+
 export type CollectionPromotionCustomerEligibility = {
-  audience?: 'everyone' | 'new_users' | 'existing_users' | 'returning_users';
+  audience?: "everyone" | "new_users" | "existing_users" | "returning_users";
   minimumOrderCount?: number;
   maximumOrderCount?: number;
 };
 
-export type CollectionPromotionLimits = {
+export type CollectionPromotionUsageLimits = {
   perCustomer?: number;
   daily?: number;
   campaign?: number;
@@ -60,13 +62,11 @@ export type CollectionPromotionStacking = {
   allowOutletOffers?: boolean;
 };
 
-export type CollectionPromotionRewardSelection = {
-  mode: 'cheapest' | 'most_expensive' | 'same_product' | 'specific_product' | 'specific_variant';
-  itemId?: string;
-  variants?: string[];
+export type CollectionPromotionSchedule = {
+  timezone: string;
+  daysOfWeek: number[];
+  timeWindows: { start: string; end: string }[];
 };
-
-export type CollectionPromotionAddOnTarget = CollectionPromotionItemSelector;
 
 export type CollectionPromotionTier = {
   threshold: number;
@@ -92,21 +92,21 @@ export type CollectionPromotionConfig = {
   rewardVariant?: string;
   addonIds?: string[];
   addonDiscountPercentage?: number;
-  tiers?: CollectionPromotionTier[];
-  eligibleItems?: CollectionPromotionItemSelector[];
+  addonMaxQuantity?: number;
+  addonTarget?: CollectionPromotionItemSelector;
   buyItems?: CollectionPromotionItemSelector[];
   getItems?: CollectionPromotionItemSelector[];
+  eligibleItems?: CollectionPromotionItemSelector[];
   bundleItems?: CollectionPromotionItemSelector[];
-  thresholdBasis?: 'eligible' | 'collection';
+  thresholdBasis?: "collection" | "eligible";
   maxApplicationsPerOrder?: number;
   maxDiscountAmount?: number;
   eligibility?: CollectionPromotionCustomerEligibility;
-  limits?: CollectionPromotionLimits;
+  limits?: CollectionPromotionUsageLimits;
   stacking?: CollectionPromotionStacking;
   priority?: number;
   rewardSelection?: CollectionPromotionRewardSelection;
-  addonMaxQuantity?: number;
-  addonTarget?: CollectionPromotionAddOnTarget;
+  tiers?: CollectionPromotionTier[];
   schedule?: CollectionPromotionSchedule;
 };
 
@@ -175,6 +175,7 @@ export interface FeaturedCollectionMembership {
 }
 
 export type CollectionPricingLine = {
+  sourceKey?: string;
   itemId: string;
   name?: string;
   category?: string;
@@ -190,6 +191,8 @@ export type CollectionPricingLine = {
 };
 
 export type CollectionPromotionRewardUnit = {
+  sourceKey?: string;
+  lineIndex?: number;
   itemId: string;
   variant?: string;
   quantity: number;
@@ -201,6 +204,9 @@ export type CollectionPromotionCalculation = {
   label: string;
   rewardUnits?: CollectionPromotionRewardUnit[];
   rewardUnitsIncludedInDiscount?: boolean;
+  configuredRewardSelectors?: CollectionPromotionItemSelector[];
+  configuredRewardQuantity?: number;
+  rewardDiscountPercentage?: number;
   freeItemId?: string;
   freeQuantity?: number;
   rewardVariant?: string;
@@ -232,6 +238,9 @@ export type FeaturedCollectionRewardItem = {
   imageUrl?: string;
   variant: string;
   quantity: number;
+  generatedQuantity?: number;
+  existingCartQuantity?: number;
+  discountPercentage?: number;
   originalUnitPrice: number;
   collectionId: string;
   promotionId: string;
@@ -257,6 +266,7 @@ export type FeaturedCollectionCartPreview = {
   hasCollectionItems: boolean;
   couponLocked: boolean;
   subtotal: number;
+  generatedRewardGross: number;
   collectionDiscount: number;
   payableSubtotal: number;
   promotions: FeaturedCollectionPromotionPreview[];
