@@ -1,4 +1,4 @@
-﻿import mongoose from "mongoose";
+import mongoose from "mongoose";
 import { MenuItem } from "../menu/menu.model.js";
 import { AddOn } from "../menu/addon.model.js";
 import { findApplicableOffer } from "../offers/offer.service.js";
@@ -16,6 +16,7 @@ import {
 } from "../serviceability/serviceability.service.js";
 import { Order } from "./order.model.js";
 import { Payment } from "../payments/payment.model.js";
+import { buildCustomerUpiTransactionReference } from "../payments/payment.service.js";
 import { assertOrderStatusTransition } from "./orderStatus.service.js";
 import { sendCustomerOrderPush } from "../customers/customerOrderPush.service.js";
 import {
@@ -78,6 +79,7 @@ export interface CreateCustomerOrderInput {
     | "cash";
 
   couponCode?: string;
+  idempotencyKey?: string;
 }
 
 // ============================================================
@@ -582,6 +584,44 @@ export const createCustomerOrder =
       );
     }
 
+    const idempotencyKey = input.idempotencyKey?.trim() || null;
+
+    // ========================================================
+    // IDEMPOTENCY REPLAY
+    //
+    // Resolve an existing customer payment attempt before any
+    // recalculation/reservation work. This prevents a timeout or
+    // retry from creating a second order/payment.
+    // ========================================================
+
+    if (idempotencyKey) {
+      const existingPayment = await Payment.findOne({
+        customerId: customerId.trim(),
+        idempotencyKey,
+      });
+
+      if (existingPayment) {
+        const existingOrder = await Order.findOne({
+          _id: existingPayment.orderId,
+          customerId: customerId.trim(),
+          source: "customer_app",
+        });
+
+        if (!existingOrder) {
+          throw new Error(
+            "Existing idempotent payment has no associated customer order",
+          );
+        }
+
+        return {
+          order: existingOrder,
+          payment: existingPayment,
+          alreadyPaid: existingPayment.status === "paid",
+          idempotentReplay: true,
+        };
+      }
+    }
+
     // ========================================================
     // CUSTOMER
     // ========================================================
@@ -1081,6 +1121,16 @@ export const createCustomerOrder =
               amount: createdOrder.total,
               method: input.paymentMethod,
               status: "pending",
+              customerId: customer._id,
+              ...(idempotencyKey ? { idempotencyKey } : {}),
+              ...(input.paymentMethod === "upi"
+                ? {
+                    upiTransactionReference: buildCustomerUpiTransactionReference(
+                      createdOrder.orderId,
+                    ),
+                    upiStatus: "created",
+                  }
+                : {}),
             },
           ],
           { session },
@@ -1099,15 +1149,19 @@ export const createCustomerOrder =
         );
       }
 
-      const createdOrderCustomerId =
-        (createdOrder as InstanceType<typeof Order>).customerId;
+      // Customer UPI orders are not announced as placed until the UPI
+      // intent reports success. COD keeps its existing immediate push.
+      if (input.paymentMethod === "cash") {
+        const createdOrderCustomerId =
+          (createdOrder as InstanceType<typeof Order>).customerId;
 
-      if (createdOrderCustomerId) {
-        await sendCustomerOrderPush(
-          createdOrderCustomerId,
-          (createdOrder as InstanceType<typeof Order>).orderId,
-          "order_placed",
-        );
+        if (createdOrderCustomerId) {
+          await sendCustomerOrderPush(
+            createdOrderCustomerId,
+            (createdOrder as InstanceType<typeof Order>).orderId,
+            "order_placed",
+          );
+        }
       }
 
       // Customer COD orders must notify the restaurant immediately after
@@ -1132,8 +1186,40 @@ export const createCustomerOrder =
         order: createdOrder,
         payment: createdPayment,
         alreadyPaid: false,
+        idempotentReplay: false,
       };
-    } catch (error) {
+    } catch (error: any) {
+      // A concurrent retry can race through the initial idempotency lookup.
+      // The unique database index is the final guard; turn that race into the
+      // same idempotent response instead of creating a duplicate.
+      if (
+        input.paymentMethod === "upi" &&
+        idempotencyKey &&
+        error?.code === 11000
+      ) {
+        const existingPayment = await Payment.findOne({
+          customerId: customer._id,
+          idempotencyKey,
+        });
+
+        if (existingPayment) {
+          const existingOrder = await Order.findOne({
+            _id: existingPayment.orderId,
+            customerId: customer._id,
+            source: "customer_app",
+          });
+
+          if (existingOrder) {
+            return {
+              order: existingOrder,
+              payment: existingPayment,
+              alreadyPaid: existingPayment.status === "paid",
+              idempotentReplay: true,
+            };
+          }
+        }
+      }
+
       console.error(
         "[CUSTOMER ORDER] ATOMIC CREATE FAILED:",
         error,

@@ -10,6 +10,10 @@ import type {
   AuthenticatedAdminRequest,
 } from "../admin/adminAuth.middleware.js";
 
+import type {
+  AuthenticatedCustomerRequest,
+} from "../customers/customerAuth.middleware.js";
+
 import {
   createPayment,
   getAllPayments,
@@ -17,8 +21,132 @@ import {
   markPaymentAsFailed,
   markPaymentAsPaid,
   markCustomerCodAsPaid,
+  getCustomerUpiConfig,
+  recordCustomerUpiResult,
 } from "./payment.service.js";
 
+
+// ============================================================
+// CUSTOMER - UPI CONFIG
+// ============================================================
+
+export const getCustomerUpiConfigController =
+  async (
+    req: AuthenticatedCustomerRequest,
+    res: Response,
+  ): Promise<void> => {
+    try {
+      if (!req.customer?.id) {
+        res.status(401).json({
+          success: false,
+          message: "Customer authentication required",
+        });
+        return;
+      }
+
+      const config = getCustomerUpiConfig();
+      res.status(200).json({
+        success: true,
+        data: config,
+      });
+    } catch (error) {
+      res.status(400).json({
+        success: false,
+        message:
+          error instanceof Error
+            ? error.message
+            : "UPI configuration is unavailable",
+      });
+    }
+  };
+
+// ============================================================
+// CUSTOMER - RECORD UPI INTENT RESULT
+// ============================================================
+
+export const recordCustomerUpiResultController =
+  async (
+    req: AuthenticatedCustomerRequest,
+    res: Response,
+  ): Promise<void> => {
+    try {
+      const customerId = req.customer?.id;
+      if (!customerId) {
+        res.status(401).json({
+          success: false,
+          message: "Customer authentication required",
+        });
+        return;
+      }
+
+      const {
+        paymentId,
+        transactionReference,
+        appPackage,
+        appVerified,
+        status,
+        providerTransactionId,
+        responseCode,
+        message,
+      } = req.body ?? {};
+
+      if (
+        typeof paymentId !== "string" ||
+        typeof transactionReference !== "string" ||
+        typeof appPackage !== "string" ||
+        typeof appVerified !== "boolean" ||
+        !["SUCCESS", "FAILED", "CANCELLED", "UNKNOWN"].includes(status)
+      ) {
+        res.status(400).json({
+          success: false,
+          message: "Invalid UPI payment result",
+        });
+        return;
+      }
+
+      const result = await recordCustomerUpiResult(
+        customerId,
+        {
+          paymentId: paymentId.trim(),
+          transactionReference: transactionReference.trim(),
+          appPackage: appPackage.trim(),
+          appVerified,
+          status,
+          providerTransactionId:
+            typeof providerTransactionId === "string"
+              ? providerTransactionId.trim()
+              : undefined,
+          responseCode:
+            typeof responseCode === "string"
+              ? responseCode.trim()
+              : undefined,
+          message:
+            typeof message === "string"
+              ? message.trim()
+              : undefined,
+        },
+      );
+
+      res.status(200).json({
+        success: true,
+        data: {
+          payment: result.payment,
+          order: result.order,
+          status: result.status,
+          alreadyFinalized: result.alreadyFinalized,
+        },
+      });
+    } catch (error) {
+      console.error("Record customer UPI result error:", error);
+      res.status(400).json({
+        success: false,
+        message:
+          error instanceof Error
+            ? error.message
+            : "Failed to record UPI payment result",
+      });
+    }
+  };
 
 // ============================================================
 // CREATE PAYMENT

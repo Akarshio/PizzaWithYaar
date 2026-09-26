@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import mongoose from "mongoose";
 
 import {
@@ -7,6 +8,7 @@ import {
 import {
   Payment,
   PaymentMethod,
+  type CustomerUpiStatus,
 } from "./payment.model.js";
 
 import {
@@ -33,6 +35,334 @@ import {
   sendRestaurantNewOrderFcm,
 } from "../devices/restaurantOrderNotification.service.js";
 
+import {
+  sendCustomerOrderPush,
+} from "../customers/customerOrderPush.service.js";
+
+
+// ============================================================
+// CUSTOMER UPI CONFIGURATION
+// ============================================================
+
+const DEFAULT_TRUSTED_CUSTOMER_UPI_PACKAGES = [
+  "com.google.android.apps.nbu.paisa.user",
+  "com.phonepe.app",
+  "net.one97.paytm",
+];
+
+export const getCustomerUpiConfig = () => {
+  const merchantUpiId = process.env.MERCHANT_UPI_ID?.trim();
+  const merchantName =
+    process.env.MERCHANT_NAME?.trim() || "Pizza With Yaar";
+  const merchantCode = process.env.MERCHANT_MCC?.trim() || "";
+  const merchantUrl = process.env.MERCHANT_URL?.trim() || "";
+
+  if (!merchantUpiId) {
+    throw new Error("MERCHANT_UPI_ID is not configured");
+  }
+
+  return {
+    merchantUpiId,
+    merchantName,
+    merchantCode,
+    merchantUrl,
+    currency: "INR" as const,
+  };
+};
+
+export const getTrustedCustomerUpiPackages = () =>
+  [...DEFAULT_TRUSTED_CUSTOMER_UPI_PACKAGES];
+
+export const isTrustedCustomerUpiPackage = (packageName: string) =>
+  getTrustedCustomerUpiPackages().includes(packageName.trim());
+
+export const buildCustomerUpiTransactionReference = (
+  orderReference: string,
+) => {
+  const cleanOrderReference = orderReference.trim();
+  if (!cleanOrderReference) {
+    throw new Error("Order reference is required");
+  }
+
+  // Keep the UPI transaction reference independent from the customer-order
+  // identifier while remaining deterministic for the same order retry.
+  const digest = createHash("sha256")
+    .update(`pwy-upi:${cleanOrderReference}`)
+    .digest();
+  const value = BigInt(`0x${digest.subarray(0, 8).toString("hex")}`);
+  const suffix = (value % 100_000_000_000_000_000n)
+    .toString()
+    .padStart(17, "0");
+
+  return `1${suffix}`;
+};
+
+// ============================================================
+// CUSTOMER UPI RESULT
+//
+// This records the verified-app intent result currently available
+// to the customer app. It does NOT claim bank/PSP verification.
+// ============================================================
+
+export const recordCustomerUpiResult = async (
+  customerId: string,
+  input: {
+    paymentId: string;
+    transactionReference: string;
+    appPackage: string;
+    appVerified: boolean;
+    status: "SUCCESS" | "FAILED" | "CANCELLED" | "UNKNOWN";
+    providerTransactionId?: string;
+    responseCode?: string;
+    message?: string;
+  },
+) => {
+  if (!customerId?.trim()) {
+    throw new Error("Customer is required");
+  }
+
+  if (!mongoose.Types.ObjectId.isValid(input.paymentId)) {
+    throw new Error("Invalid payment ID");
+  }
+
+  const appPackage = input.appPackage?.trim();
+  if (!appPackage) {
+    throw new Error("UPI app package is required");
+  }
+
+  if (!input.appVerified || !isTrustedCustomerUpiPackage(appPackage)) {
+    throw new Error("UPI app verification failed");
+  }
+
+  const responseCode = input.responseCode?.trim() || "";
+  if (input.status === "SUCCESS" && responseCode !== "0" && responseCode !== "00") {
+    throw new Error("UPI success response is incomplete");
+  }
+
+  const transactionReference = input.transactionReference?.trim();
+  if (!transactionReference) {
+    throw new Error("Transaction reference is required");
+  }
+
+  type CustomerUpiResult = {
+    payment: InstanceType<typeof Payment>;
+    order: InstanceType<typeof Order>;
+    alreadyFinalized: boolean;
+    status: "SUCCESS" | "FAILED" | "CANCELLED" | "UNKNOWN";
+  };
+
+  const session = await mongoose.startSession();
+  let result: CustomerUpiResult;
+
+  try {
+    result = await session.withTransaction(
+      async (): Promise<CustomerUpiResult> => {
+        const payment = await Payment.findOne({
+          _id: input.paymentId,
+          customerId: customerId.trim(),
+          method: "upi",
+        }).session(session);
+
+        if (!payment) {
+          throw new Error("UPI payment not found");
+        }
+
+        const expectedReference =
+          payment.upiTransactionReference || payment.orderReference;
+
+        if (expectedReference !== transactionReference) {
+          throw new Error("Transaction reference mismatch");
+        }
+
+        const order = await Order.findOne({
+          _id: payment.orderId,
+          customerId: customerId.trim(),
+          source: "customer_app",
+        }).session(session);
+
+        if (!order) {
+          throw new Error("Associated customer order not found");
+        }
+
+        // A terminal payment can never be downgraded or upgraded by a later
+        // callback. A retry gets a new payment attempt/order instead.
+        if (payment.status === "paid") {
+          return {
+            payment,
+            order,
+            alreadyFinalized: true,
+            status: "SUCCESS",
+          };
+        }
+
+        if (payment.status === "failed") {
+          return {
+            payment,
+            order,
+            alreadyFinalized: true,
+            status: payment.upiStatus === "cancelled"
+              ? "CANCELLED"
+              : "FAILED",
+          };
+        }
+
+        const now = new Date();
+        const normalizedStatus: CustomerUpiStatus =
+          input.status === "SUCCESS"
+            ? "success"
+            : input.status === "FAILED"
+              ? "failed"
+              : input.status === "CANCELLED"
+                ? "cancelled"
+                : "unknown";
+
+        payment.upiAppPackage = appPackage;
+        payment.upiAppVerified = true;
+        payment.upiProviderTransactionId =
+          input.providerTransactionId?.trim() || undefined;
+        payment.upiResponseCode =
+          input.responseCode?.trim() || undefined;
+        payment.upiResponseMessage =
+          input.message?.trim() || undefined;
+        payment.upiStatus = normalizedStatus;
+        payment.upiLastCallbackAt = now;
+
+        if (input.status === "SUCCESS") {
+          payment.status = "paid";
+          payment.transactionId =
+            input.providerTransactionId?.trim() ||
+            payment.upiTransactionReference ||
+            payment.orderReference;
+          payment.paidAt = now;
+
+          order.paymentMethod = "upi";
+          order.paymentStatus = "paid";
+          order.orderStatus = "confirmed";
+          await payment.save({ session });
+          await order.save({ session });
+
+          return {
+            payment,
+            order,
+            alreadyFinalized: false,
+            status: "SUCCESS",
+          };
+        }
+
+        if (input.status === "FAILED" || input.status === "CANCELLED") {
+          payment.status = "failed";
+          order.paymentStatus = "failed";
+          order.orderStatus = "cancelled";
+          order.cancelledAt = now;
+          order.cancellationReason =
+            input.status === "CANCELLED"
+              ? "UPI payment cancelled by customer"
+              : "UPI payment failed";
+
+          await payment.save({ session });
+          await order.save({ session });
+
+          return {
+            payment,
+            order,
+            alreadyFinalized: false,
+            status: input.status,
+          };
+        }
+
+        await payment.save({ session });
+        return {
+          payment,
+          order,
+          alreadyFinalized: false,
+          status: "UNKNOWN",
+        };
+      },
+    );
+  } finally {
+    await session.endSession();
+  }
+
+
+  if (!result.alreadyFinalized && result.status === "SUCCESS") {
+    try {
+      await createAuditLog({
+        action: "PAYMENT_CONFIRMED",
+        orderId: result.order.orderId,
+        paymentId: result.payment._id,
+        deviceId: "CUSTOMER-UPI",
+        metadata: {
+          method: result.payment.method,
+          amount: result.payment.amount,
+          transactionId: result.payment.transactionId || null,
+          upiTransactionReference:
+            result.payment.upiTransactionReference || null,
+          upiAppPackage: result.payment.upiAppPackage || null,
+          upiAppVerified: result.payment.upiAppVerified === true,
+          customerUpiIntentResult: true,
+        },
+      });
+    } catch (error) {
+      console.error("Customer UPI audit log failed after commit:", error);
+    }
+
+    if (result.order.customerId) {
+      try {
+        await sendCustomerOrderPush(
+          result.order.customerId,
+          result.order.orderId,
+          "order_placed",
+        );
+      } catch (error) {
+        console.error("Customer UPI customer push failed after commit:", error);
+      }
+    } else {
+      console.warn(
+        "Customer UPI order has no customerId; skipping customer push:",
+        result.order.orderId,
+      );
+    }
+
+    try {
+      await sendRestaurantNewOrderFcm({
+        orderId: result.order.orderId,
+        outletId: String(result.order.outletId),
+        total: Number(result.order.total ?? 0),
+        paymentMethod: "upi",
+        paymentStatus: "paid",
+        source: "customer_app",
+      });
+    } catch (error) {
+      console.error("Customer UPI restaurant push failed after commit:", error);
+    }
+  }
+
+  if (
+    !result.alreadyFinalized &&
+    (result.status === "FAILED" || result.status === "CANCELLED")
+  ) {
+    try {
+      await createAuditLog({
+        action: "PAYMENT_FAILED",
+        orderId: result.order.orderId,
+        paymentId: result.payment._id,
+        deviceId: "CUSTOMER-UPI",
+        metadata: {
+          method: result.payment.method,
+          amount: result.payment.amount,
+          upiTransactionReference:
+            result.payment.upiTransactionReference || null,
+          upiAppPackage: result.payment.upiAppPackage || null,
+          upiStatus: result.payment.upiStatus || null,
+        },
+      });
+    } catch (error) {
+      console.error("Customer UPI failure audit log failed after commit:", error);
+    }
+  }
+
+  return result;
+};
 
 // ============================================================
 // CREATE PAYMENT

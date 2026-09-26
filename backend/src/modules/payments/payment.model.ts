@@ -17,6 +17,14 @@ export type PaymentStatus =
   | "paid"
   | "failed";
 
+export type CustomerUpiStatus =
+  | "created"
+  | "launched"
+  | "success"
+  | "failed"
+  | "cancelled"
+  | "unknown";
+
 
 // ============================================================
 // PAYMENT
@@ -42,6 +50,26 @@ export interface IPayment
     PaymentStatus;
 
   transactionId?: string;
+
+  customerId?: mongoose.Types.ObjectId;
+
+  idempotencyKey?: string;
+
+  upiTransactionReference?: string;
+
+  upiAppPackage?: string;
+
+  upiAppVerified?: boolean;
+
+  upiProviderTransactionId?: string;
+
+  upiResponseCode?: string;
+
+  upiResponseMessage?: string;
+
+  upiStatus?: CustomerUpiStatus;
+
+  upiLastCallbackAt?: Date;
 
   paidAt?: Date;
 
@@ -157,6 +185,62 @@ const paymentSchema =
         trim: true,
       },
 
+      customerId: {
+        type: Schema.Types.ObjectId,
+        ref: "Customer",
+        index: true,
+      },
+
+      idempotencyKey: {
+        type: String,
+        trim: true,
+      },
+
+      upiTransactionReference: {
+        type: String,
+        trim: true,
+      },
+
+      upiAppPackage: {
+        type: String,
+        trim: true,
+      },
+
+      upiAppVerified: {
+        type: Boolean,
+      },
+
+      upiProviderTransactionId: {
+        type: String,
+        trim: true,
+      },
+
+      upiResponseCode: {
+        type: String,
+        trim: true,
+      },
+
+      upiResponseMessage: {
+        type: String,
+        trim: true,
+      },
+
+      upiStatus: {
+        type: String,
+        enum: [
+          "created",
+          "launched",
+          "success",
+          "failed",
+          "cancelled",
+          "unknown",
+        ],
+      },
+
+      upiLastCallbackAt: {
+        type: Date,
+      },
+
       // --------------------------------------------------------
       // PAID AT
       // --------------------------------------------------------
@@ -171,6 +255,29 @@ const paymentSchema =
     }
   );
 
+
+paymentSchema.index(
+  { customerId: 1, idempotencyKey: 1 },
+  {
+    unique: true,
+    name: "customer_payment_idempotency_unique",
+    partialFilterExpression: {
+      customerId: { $exists: true },
+      idempotencyKey: { $exists: true },
+    },
+  },
+);
+
+paymentSchema.index(
+  { upiTransactionReference: 1 },
+  {
+    unique: true,
+    name: "upi_transaction_reference_unique",
+    partialFilterExpression: {
+      upiTransactionReference: { $exists: true },
+    },
+  },
+);
 
 // ============================================================
 // MODEL

@@ -8,6 +8,8 @@ import {
   getPaymentController,
   markPaymentFailedController,
   markPaymentPaidController,
+  getCustomerUpiConfigController,
+  recordCustomerUpiResultController,
 } from "./payment.controller.js";
 
 import {
@@ -17,6 +19,10 @@ import {
 import {
   requireCounterAuth,
 } from "../counter/counterAuth.middleware.js";
+
+import {
+  requireCustomerAuth,
+} from "../customers/customerAuth.middleware.js";
 
 import {
   requireAdminAuth,
@@ -67,6 +73,25 @@ router.patch(
   ),
 
   markCustomerCodPaidController,
+);
+
+
+// ============================================================
+// CUSTOMER - UPI
+//
+// These routes intentionally sit before counter authentication.
+// ============================================================
+
+router.get(
+  "/customer/upi/config",
+  requireCustomerAuth,
+  getCustomerUpiConfigController,
+);
+
+router.post(
+  "/customer/upi/result",
+  requireCustomerAuth,
+  recordCustomerUpiResultController,
 );
 
 
