@@ -96,7 +96,12 @@ export const buildCustomerUpiTransactionReference = (
     .toString()
     .padStart(17, "0");
 
-  return `1${suffix}`;
+  const transactionReference = `1${suffix}`;
+  if (!/^\d+$/.test(transactionReference)) {
+    throw new Error("Unable to build a numeric UPI transaction reference");
+  }
+
+  return transactionReference;
 };
 
 // ============================================================
@@ -144,6 +149,9 @@ export const recordCustomerUpiResult = async (
   const transactionReference = input.transactionReference?.trim();
   if (!transactionReference) {
     throw new Error("Transaction reference is required");
+  }
+  if (!/^\d+$/.test(transactionReference)) {
+    throw new Error("UPI transaction reference must contain digits only");
   }
 
   type CustomerUpiResult = {
