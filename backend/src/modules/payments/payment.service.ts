@@ -56,6 +56,7 @@ export const getCustomerUpiConfig = () => {
     process.env.MERCHANT_NAME?.trim() || "Pizza With Yaar";
   const merchantCode = process.env.MERCHANT_MCC?.trim() || "";
   const merchantUrl = process.env.MERCHANT_URL?.trim() || "";
+  const merchantBpsign = process.env.MERCHANT_UPI_BPSIGN?.trim() || "";
 
   if (!merchantUpiId) {
     throw new Error("MERCHANT_UPI_ID is not configured");
@@ -66,6 +67,7 @@ export const getCustomerUpiConfig = () => {
     merchantName,
     merchantCode,
     merchantUrl,
+    merchantBpsign,
     currency: "INR" as const,
   };
 };
