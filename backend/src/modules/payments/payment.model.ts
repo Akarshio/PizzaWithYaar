@@ -73,6 +73,20 @@ export interface IPayment
 
   paidAt?: Date;
 
+  cashfreeOrderId?: string;
+
+  cashfreePaymentSessionId?: string;
+
+  cashfreePaymentId?: string;
+
+  cashfreeBankReference?: string;
+
+  cashfreeStatus?: string;
+
+  cashfreeLastCheckedAt?: Date;
+
+  cashfreeLastWebhookAt?: Date;
+
   createdAt: Date;
 
   updatedAt: Date;
@@ -241,6 +255,39 @@ const paymentSchema =
         type: Date,
       },
 
+      cashfreeOrderId: {
+        type: String,
+        trim: true,
+      },
+
+      cashfreePaymentSessionId: {
+        type: String,
+        trim: true,
+      },
+
+      cashfreePaymentId: {
+        type: String,
+        trim: true,
+      },
+
+      cashfreeBankReference: {
+        type: String,
+        trim: true,
+      },
+
+      cashfreeStatus: {
+        type: String,
+        trim: true,
+      },
+
+      cashfreeLastCheckedAt: {
+        type: Date,
+      },
+
+      cashfreeLastWebhookAt: {
+        type: Date,
+      },
+
       // --------------------------------------------------------
       // PAID AT
       // --------------------------------------------------------
@@ -275,6 +322,17 @@ paymentSchema.index(
     name: "upi_transaction_reference_unique",
     partialFilterExpression: {
       upiTransactionReference: { $exists: true },
+    },
+  },
+);
+
+paymentSchema.index(
+  { cashfreeOrderId: 1 },
+  {
+    unique: true,
+    name: "cashfree_order_id_unique",
+    partialFilterExpression: {
+      cashfreeOrderId: { $exists: true },
     },
   },
 );

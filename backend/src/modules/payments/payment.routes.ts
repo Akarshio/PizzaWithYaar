@@ -10,6 +10,9 @@ import {
   markPaymentPaidController,
   getCustomerUpiConfigController,
   recordCustomerUpiResultController,
+  createCustomerCashfreeOrderController,
+  getCustomerCashfreePaymentStatusController,
+  cashfreeWebhookController,
 } from "./payment.controller.js";
 
 import {
@@ -77,10 +80,33 @@ router.patch(
 
 
 // ============================================================
-// CUSTOMER - UPI
+// CASHFREE WEBHOOK
+//
+// Public route: signature verification happens inside the controller.
+// ============================================================
+
+router.post(
+  "/customer/cashfree/webhook",
+  cashfreeWebhookController,
+);
+
+// ============================================================
+// CUSTOMER - UPI / CASHFREE
 //
 // These routes intentionally sit before counter authentication.
 // ============================================================
+
+router.post(
+  "/customer/cashfree/order",
+  requireCustomerAuth,
+  createCustomerCashfreeOrderController,
+);
+
+router.get(
+  "/customer/cashfree/payment/:paymentId/status",
+  requireCustomerAuth,
+  getCustomerCashfreePaymentStatusController,
+);
 
 router.get(
   "/customer/upi/config",
