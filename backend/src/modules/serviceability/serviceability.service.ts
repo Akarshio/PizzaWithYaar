@@ -146,6 +146,11 @@ export interface ServiceabilityResult {
     latitude: number;
     longitude: number;
   } | null;
+  /**
+   * Outlet used only for outlet-scoped Featured Collections.
+   * Existing serviceability/outlet resolution remains unchanged.
+   */
+  featuredCollectionOutletId?: string | null;
   eta?: CustomerEta | null;
 }
 
@@ -296,6 +301,139 @@ const getActiveDeliverySlotRangeKm =
     );
   };
 
+const getMainOutletForFeaturedCollections = <T extends {
+  _id: unknown;
+  code: string;
+  name: string;
+  location?: {
+    address?: string;
+    latitude?: number;
+    longitude?: number;
+  };
+}>(
+  outlets: T[],
+) => {
+  const configuredId = String(
+    process.env.MAIN_OUTLET_ID ?? "",
+  ).trim();
+
+  if (
+    configuredId &&
+    Types.ObjectId.isValid(configuredId)
+  ) {
+    const configured = outlets.find(
+      (outlet) =>
+        String(outlet._id) === configuredId,
+    );
+
+    if (configured) {
+      return configured;
+    }
+  }
+
+  const configuredCode = String(
+    process.env.MAIN_OUTLET_CODE ?? "",
+  )
+    .trim()
+    .toUpperCase();
+
+  if (configuredCode) {
+    const configured = outlets.find(
+      (outlet) =>
+        outlet.code.toUpperCase() === configuredCode,
+    );
+
+    if (configured) {
+      return configured;
+    }
+  }
+
+  const chandmariMotihari = outlets.filter(
+    (outlet) => {
+      const haystack =
+        `${outlet.name} ${outlet.location?.address ?? ""}`.toLowerCase();
+
+      return (
+        haystack.includes("chandmari") &&
+        haystack.includes("motihari")
+      );
+    },
+  );
+
+  if (chandmariMotihari.length === 1) {
+    return chandmariMotihari[0];
+  }
+
+  const chandmariOnly = outlets.filter(
+    (outlet) => {
+      const haystack =
+        `${outlet.name} ${outlet.location?.address ?? ""}`.toLowerCase();
+
+      return haystack.includes("chandmari");
+    },
+  );
+
+  if (chandmariOnly.length === 1) {
+    return chandmariOnly[0];
+  }
+
+  if (outlets.length === 1) {
+    return outlets[0];
+  }
+
+  return null;
+};
+
+const resolveFeaturedCollectionOutletId = <T extends {
+  _id: unknown;
+  code: string;
+  name: string;
+  deliveryEnabled?: boolean;
+  deliverySchedule?: Partial<Record<DeliveryScheduleDay, Array<{
+    startTime: string;
+    endTime: string;
+    deliveryRangeKm?: number;
+  }>>>;
+  location?: { latitude?: number; longitude?: number; address?: string };
+}>(
+  outlets: T[],
+  latitude: number,
+  longitude: number,
+) => {
+  let bestServiceable: { outlet: T; distanceKm: number } | null = null;
+  let nearest: { outlet: T; distanceKm: number } | null = null;
+
+  for (const outlet of outlets) {
+    const outletLatitude = outlet.location?.latitude;
+    const outletLongitude = outlet.location?.longitude;
+    if (typeof outletLatitude !== "number" || typeof outletLongitude !== "number") continue;
+
+    const distanceKm = calculateDistanceKm(
+      { latitude, longitude },
+      { latitude: outletLatitude, longitude: outletLongitude },
+    );
+
+    if (!nearest || distanceKm < nearest.distanceKm) {
+      nearest = { outlet, distanceKm };
+    }
+
+    if (outlet.deliveryEnabled === false) continue;
+    const activeRange = getActiveDeliverySlotRangeKm(outlet);
+    if (activeRange == null || distanceKm > activeRange) continue;
+
+    if (!bestServiceable || distanceKm < bestServiceable.distanceKm) {
+      bestServiceable = { outlet, distanceKm };
+    }
+  }
+
+  if (bestServiceable) return String(bestServiceable.outlet._id);
+
+  const mainOutlet = getMainOutletForFeaturedCollections(outlets);
+  if (mainOutlet) return String(mainOutlet._id);
+
+  return nearest ? String(nearest.outlet._id) : null;
+};
+
 export const checkCustomerServiceability =
   async (
     latitude: number,
@@ -424,6 +562,12 @@ export const checkCustomerServiceability =
     };
 
 
+    // Featured Collections resolve against ANY currently serviceable outlet.
+    // Existing `serviceability.outlet` and its legacy nearest-outlet behaviour
+    // remain untouched.
+    const featuredCollectionOutletId =
+      resolveFeaturedCollectionOutletId(outlets, latitude, longitude);
+
     // Delivery ON/OFF is intentionally checked only after the same
     // nearest active outlet has been resolved. This preserves the
     // existing outlet-selection behaviour while adding the new
@@ -439,6 +583,7 @@ export const checkCustomerServiceability =
           roundedDistance,
         deliveryCharge: null,
         outlet: nearestOutletInfo,
+        featuredCollectionOutletId,
       };
     }
 
@@ -474,6 +619,7 @@ export const checkCustomerServiceability =
           roundedDistance,
         deliveryCharge: null,
         outlet: nearestOutletInfo,
+        featuredCollectionOutletId,
       };
     }
 
@@ -545,6 +691,7 @@ export const checkCustomerServiceability =
       },
 
       outlet: nearestOutletInfo,
+      featuredCollectionOutletId,
       ...(available ? { eta } : {}),
     };
   };

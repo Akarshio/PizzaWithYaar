@@ -24,10 +24,15 @@ import appConfigRoutes from "./modules/app-config/app-config.routes.js";
 import couponRoutes from "./modules/coupons/coupon.routes.js";
 import customerHomeRoutes from "./modules/customerHome/customerHome.routes.js";
 import appConfigAdminRoutes from "./modules/admin/app-config.admin.routes.js";
+import addonAdminRoutes from "./modules/addon/addon.admin.routes.js";
 import {
   animatedHeroAdminRoutes,
   animatedHeroRoutes,
 } from "./modules/animated-hero/animated-hero.routes.js";
+import {
+  featuredCollectionAdminRoutes,
+  featuredCollectionRoutes,
+} from "./modules/featured-collections/featured-collection.routes.js";
 
 const app = express();
 
@@ -41,6 +46,10 @@ app.use(cors());
 app.use(
   express.json({
     limit: "64kb",
+    verify: (req, _res, buf) => {
+      (req as express.Request & { rawBody?: Buffer }).rawBody =
+        Buffer.from(buf);
+    },
   }),
 );
 app.use(cookieParser());
@@ -67,6 +76,11 @@ app.use(
 app.use(
   "/api/animated-hero",
   animatedHeroRoutes,
+);
+
+app.use(
+  "/api/featured-collections",
+  featuredCollectionRoutes,
 );
 
 // ============================================================
@@ -145,6 +159,11 @@ app.use(
 app.use(
   "/api/admin/animated-hero",
   animatedHeroAdminRoutes,
+);
+
+app.use(
+  "/api/admin/featured-collections",
+  featuredCollectionAdminRoutes,
 );
 
 app.get(
@@ -250,6 +269,12 @@ app.use(
 app.use(
   "/api/customer/location",
   locationRoutes,
+);
+
+
+app.use(
+  "/api/admin/addons",
+  addonAdminRoutes,
 );
 
 export default app;

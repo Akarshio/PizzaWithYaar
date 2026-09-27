@@ -52,6 +52,7 @@ export interface IOutlet
   code: string;
   name: string;
   active: boolean;
+  isMain: boolean;
   deliveryEnabled: boolean;
   deliverySchedule: IOutletDeliverySchedule;
 
@@ -172,6 +173,14 @@ const outletSchema =
         default: true,
       },
 
+      // Explicit business default/main outlet. Legacy outlets without the
+      // field remain resolvable through the serviceability fallback rules.
+      isMain: {
+        type: Boolean,
+        default: false,
+        index: true,
+      },
+
       // Separate delivery availability control.
       // Existing outlets without this field remain effectively enabled
       // until an owner explicitly changes the delivery status.
@@ -195,6 +204,11 @@ const outletSchema =
     }
   );
 
+
+outletSchema.index(
+  { isMain: 1 },
+  { unique: true, partialFilterExpression: { isMain: true } },
+);
 
 export const Outlet =
   mongoose.model<IOutlet>(

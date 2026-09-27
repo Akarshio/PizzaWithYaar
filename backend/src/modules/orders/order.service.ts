@@ -1,4 +1,4 @@
-﻿import mongoose from "mongoose";
+import mongoose from "mongoose";
 import { MenuItem } from "../menu/menu.model.js";
 import { AddOn } from "../menu/addon.model.js";
 import { findApplicableOffer } from "../offers/offer.service.js";
@@ -16,6 +16,7 @@ import {
 } from "../serviceability/serviceability.service.js";
 import { Order } from "./order.model.js";
 import { Payment } from "../payments/payment.model.js";
+import { buildCustomerUpiTransactionReference } from "../payments/payment.service.js";
 import { assertOrderStatusTransition } from "./orderStatus.service.js";
 import { sendCustomerOrderPush } from "../customers/customerOrderPush.service.js";
 import {
@@ -24,6 +25,18 @@ import {
 } from "../devices/restaurantOrderNotification.service.js";
 import { calculateEtaForOrder, type CustomerEta } from "../eta/eta.service.js";
 import { resolveCustomerCodEligibility } from "../customers/customerCodRestriction.service.js";
+import {
+  applyFeaturedCollectionPricing,
+} from "../featured-collections/collection-order.service.js";
+import {
+  assertPromotionCustomerEligibility,
+  reservePromotionUsage,
+} from "../featured-collections/collection-promotion.usage.js";
+import {
+  getCollectionContextsForItems,
+} from "../featured-collections/featured-collection.service.js";
+
+const roundMoney = (value: number) => Math.round(Math.max(0, value) * 100) / 100;
 
 
 // ============================================================
@@ -39,6 +52,12 @@ export interface CreateOrderItemInput {
     name: string;
     quantity?: number;
   }[];
+
+  promotional?: {
+    type: "collection_reward";
+    collectionId: string;
+    promotionId: string;
+  };
 }
 
 // ============================================================
@@ -60,6 +79,7 @@ export interface CreateCustomerOrderInput {
     | "cash";
 
   couponCode?: string;
+  idempotencyKey?: string;
 }
 
 // ============================================================
@@ -564,6 +584,44 @@ export const createCustomerOrder =
       );
     }
 
+    const idempotencyKey = input.idempotencyKey?.trim() || null;
+
+    // ========================================================
+    // IDEMPOTENCY REPLAY
+    //
+    // Resolve an existing customer payment attempt before any
+    // recalculation/reservation work. This prevents a timeout or
+    // retry from creating a second order/payment.
+    // ========================================================
+
+    if (idempotencyKey) {
+      const existingPayment = await Payment.findOne({
+        customerId: customerId.trim(),
+        idempotencyKey,
+      });
+
+      if (existingPayment) {
+        const existingOrder = await Order.findOne({
+          _id: existingPayment.orderId,
+          customerId: customerId.trim(),
+          source: "customer_app",
+        });
+
+        if (!existingOrder) {
+          throw new Error(
+            "Existing idempotent payment has no associated customer order",
+          );
+        }
+
+        return {
+          order: existingOrder,
+          payment: existingPayment,
+          alreadyPaid: existingPayment.status === "paid",
+          idempotentReplay: true,
+        };
+      }
+    }
+
     // ========================================================
     // CUSTOMER
     // ========================================================
@@ -634,7 +692,7 @@ export const createCustomerOrder =
         !serviceability.available
       ) {
         throw new Error(
-          "This delivery address is outside the 7 km delivery range",
+          "This delivery address is outside the available outlet delivery range",
         );
       }
 
@@ -784,10 +842,159 @@ export const createCustomerOrder =
 
     // ========================================================
     // CALCULATE
+    // CUSTOMER COLLECTION PROMOTIONS
     // ========================================================
 
-    const calculated =
+    const rewardInputs = input.items.filter(
+      (item) => item.promotional?.type === "collection_reward",
+    );
+    const paidItems = input.items.filter(
+      (item) => item.promotional?.type !== "collection_reward",
+    );
+
+    if (paidItems.length === 0) {
+      throw new Error("At least one purchasable item is required");
+    }
+
+    const baseCalculation =
       await calculateOrder(
+        paidItems,
+        resolvedOutletId,
+        customerId,
+        undefined,
+        false,
+        deliveryDistanceKm,
+      );
+
+    const collectionContexts =
+      await getCollectionContextsForItems(
+        resolvedOutletId,
+        baseCalculation.items.map((item) => String(item.itemId)),
+      );
+
+    type CustomerOrderCalculation = Awaited<ReturnType<typeof calculateOrder>> & {
+      collectionPromotions?: NonNullable<
+        Awaited<ReturnType<typeof applyFeaturedCollectionPricing>>
+      >["promotions"];
+    };
+
+    let collectionCalculation = collectionContexts.length > 0
+      ? await applyFeaturedCollectionPricing({
+          outletId: resolvedOutletId,
+          baseItems: baseCalculation.items,
+          contexts: collectionContexts,
+          deliveryCharge: baseCalculation.deliveryCharge,
+          rewardInputs,
+        })
+      : null;
+
+    if (rewardInputs.length > 0 && !collectionCalculation) {
+      throw new Error("Collection reward item is no longer valid for this cart");
+    }
+
+    let effectiveCollectionContexts = collectionCalculation
+      ? collectionContexts.filter((context) =>
+          collectionCalculation!.promotions.some(
+            (promotion) => promotion.collectionId === context.collectionId,
+          ),
+        )
+      : [];
+
+    let allowOutletOfferStacking = effectiveCollectionContexts.some(
+      (context) => context.promotion.config.stacking?.allowOutletOffers === true,
+    );
+
+    let promotionBaseCalculation = baseCalculation;
+    if (allowOutletOfferStacking) {
+      promotionBaseCalculation = await calculateOrder(
+        paidItems,
+        resolvedOutletId,
+        customerId,
+        undefined,
+        true,
+        deliveryDistanceKm,
+      );
+      collectionCalculation = await applyFeaturedCollectionPricing({
+        outletId: resolvedOutletId,
+        baseItems: promotionBaseCalculation.items,
+        contexts: collectionContexts,
+        deliveryCharge: promotionBaseCalculation.deliveryCharge,
+        rewardInputs,
+      });
+      effectiveCollectionContexts = collectionCalculation
+        ? collectionContexts.filter((context) =>
+            collectionCalculation!.promotions.some(
+              (promotion) => promotion.collectionId === context.collectionId,
+            ),
+          )
+        : [];
+
+      const finalAllowOutletOfferStacking = effectiveCollectionContexts.some(
+        (context) => context.promotion.config.stacking?.allowOutletOffers === true,
+      );
+      if (!finalAllowOutletOfferStacking) {
+        promotionBaseCalculation = baseCalculation;
+        collectionCalculation = collectionContexts.length > 0
+          ? await applyFeaturedCollectionPricing({
+              outletId: resolvedOutletId,
+              baseItems: baseCalculation.items,
+              contexts: collectionContexts,
+              deliveryCharge: baseCalculation.deliveryCharge,
+              rewardInputs,
+            })
+          : null;
+        effectiveCollectionContexts = collectionCalculation
+          ? collectionContexts.filter((context) =>
+              collectionCalculation!.promotions.some(
+                (promotion) => promotion.collectionId === context.collectionId,
+              ),
+            )
+          : [];
+      }
+    }
+
+    const couponLocked = effectiveCollectionContexts.some(
+      (context) => context.promotion.config.stacking?.blockCustomerCoupons !== false,
+    );
+
+    for (const context of effectiveCollectionContexts) {
+      await assertPromotionCustomerEligibility(context.promotion, customerId);
+    }
+
+    if (couponLocked && input.couponCode?.trim()) {
+      throw new Error(
+        "Customer coupons cannot be used when this Featured Collection promotion is active",
+      );
+    }
+
+    const couponCalculation =
+      !couponLocked && input.couponCode?.trim()
+        ? await calculateOrder(
+            paidItems,
+            resolvedOutletId,
+            customerId,
+            input.couponCode,
+            false,
+            deliveryDistanceKm,
+          )
+        : null;
+
+    let calculated: CustomerOrderCalculation;
+
+    if (collectionCalculation && effectiveCollectionContexts.length > 0) {
+      const stackedCouponDiscount = couponCalculation?.couponDiscount ?? 0;
+      const stackedOfferDiscount = promotionBaseCalculation.offer ? promotionBaseCalculation.discount : 0;
+      calculated = {
+        ...collectionCalculation,
+        offer: promotionBaseCalculation.offer ?? null,
+        coupon: couponCalculation?.coupon ?? null,
+        couponDiscount: stackedCouponDiscount,
+        discount: roundMoney(collectionCalculation.discount + stackedOfferDiscount + stackedCouponDiscount),
+        total: roundMoney(Math.max(0, collectionCalculation.total - stackedOfferDiscount - stackedCouponDiscount)),
+        collectionPromotions: collectionCalculation.promotions,
+      } as CustomerOrderCalculation;
+    } else {
+      calculated = await calculateOrder(
         input.items,
         resolvedOutletId,
         customerId,
@@ -795,6 +1002,7 @@ export const createCustomerOrder =
         false,
         deliveryDistanceKm,
       );
+    }
 
     const createdAt =
       new Date();
@@ -828,8 +1036,7 @@ export const createCustomerOrder =
       let createdPayment: InstanceType<typeof Payment> | null = null;
 
       await session.withTransaction(async () => {
-        const orders = await Order.create(
-          [
+        createdOrder = new Order(
             {
               orderId,
               outletId: new mongoose.Types.ObjectId(resolvedOutletId),
@@ -864,6 +1071,9 @@ export const createCustomerOrder =
                     discount: calculated.couponDiscount,
                   }
                 : null,
+              collectionPromotions: "promotions" in calculated
+                ? calculated.promotions
+                : undefined,
               discount: calculated.discount,
               deliveryCharge: calculated.deliveryCharge,
               total: calculated.total,
@@ -875,17 +1085,19 @@ export const createCustomerOrder =
               createdAt,
               updatedAt: createdAt,
             },
-          ],
-          { session },
-        );
 
-        createdOrder = orders[0] ?? null;
+        );
+        await createdOrder.save({ session });
 
         if (!createdOrder) {
           throw new Error("Failed to create customer order");
         }
 
-        if (input.couponCode?.trim()) {
+        for (const context of effectiveCollectionContexts) {
+          await reservePromotionUsage(context.promotion, customerId, session);
+        }
+
+        if (input.couponCode?.trim() && calculated.coupon) {
           await claimCouponForOrder(
             session,
             {
@@ -909,6 +1121,16 @@ export const createCustomerOrder =
               amount: createdOrder.total,
               method: input.paymentMethod,
               status: "pending",
+              customerId: customer._id,
+              ...(idempotencyKey ? { idempotencyKey } : {}),
+              ...(input.paymentMethod === "upi"
+                ? {
+                    upiTransactionReference: buildCustomerUpiTransactionReference(
+                      createdOrder.orderId,
+                    ),
+                    upiStatus: "created",
+                  }
+                : {}),
             },
           ],
           { session },
@@ -927,15 +1149,19 @@ export const createCustomerOrder =
         );
       }
 
-      const createdOrderCustomerId =
-        (createdOrder as InstanceType<typeof Order>).customerId;
+      // Customer UPI orders are not announced as placed until the UPI
+      // intent reports success. COD keeps its existing immediate push.
+      if (input.paymentMethod === "cash") {
+        const createdOrderCustomerId =
+          (createdOrder as InstanceType<typeof Order>).customerId;
 
-      if (createdOrderCustomerId) {
-        await sendCustomerOrderPush(
-          createdOrderCustomerId,
-          (createdOrder as InstanceType<typeof Order>).orderId,
-          "order_placed",
-        );
+        if (createdOrderCustomerId) {
+          await sendCustomerOrderPush(
+            createdOrderCustomerId,
+            (createdOrder as InstanceType<typeof Order>).orderId,
+            "order_placed",
+          );
+        }
       }
 
       // Customer COD orders must notify the restaurant immediately after
@@ -960,8 +1186,40 @@ export const createCustomerOrder =
         order: createdOrder,
         payment: createdPayment,
         alreadyPaid: false,
+        idempotentReplay: false,
       };
-    } catch (error) {
+    } catch (error: any) {
+      // A concurrent retry can race through the initial idempotency lookup.
+      // The unique database index is the final guard; turn that race into the
+      // same idempotent response instead of creating a duplicate.
+      if (
+        input.paymentMethod === "upi" &&
+        idempotencyKey &&
+        error?.code === 11000
+      ) {
+        const existingPayment = await Payment.findOne({
+          customerId: customer._id,
+          idempotencyKey,
+        });
+
+        if (existingPayment) {
+          const existingOrder = await Order.findOne({
+            _id: existingPayment.orderId,
+            customerId: customer._id,
+            source: "customer_app",
+          });
+
+          if (existingOrder) {
+            return {
+              order: existingOrder,
+              payment: existingPayment,
+              alreadyPaid: existingPayment.status === "paid",
+              idempotentReplay: true,
+            };
+          }
+        }
+      }
+
       console.error(
         "[CUSTOMER ORDER] ATOMIC CREATE FAILED:",
         error,

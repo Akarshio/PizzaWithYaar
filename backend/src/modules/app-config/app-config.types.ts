@@ -1,4 +1,4 @@
-export type AppConfigSectionType =
+﻿export type AppConfigSectionType =
   | "menuHeader"
   | "search"
   | "categoryRail"
@@ -11,7 +11,8 @@ export type AppConfigSectionType =
   | "sectionHeader"
   | "spacer"
   | "hero"
-  | "promoStrip";
+  | "promoStrip"
+  | "featuredCollections";
 
 export interface AppConfigSection {
   id: string;

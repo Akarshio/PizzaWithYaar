@@ -1,4 +1,5 @@
 import type {
+  Request,
   Response,
 } from "express";
 
@@ -10,6 +11,10 @@ import type {
   AuthenticatedAdminRequest,
 } from "../admin/adminAuth.middleware.js";
 
+import type {
+  AuthenticatedCustomerRequest,
+} from "../customers/customerAuth.middleware.js";
+
 import {
   createPayment,
   getAllPayments,
@@ -17,8 +22,285 @@ import {
   markPaymentAsFailed,
   markPaymentAsPaid,
   markCustomerCodAsPaid,
+  getCustomerUpiConfig,
+  recordCustomerUpiResult,
 } from "./payment.service.js";
 
+import {
+  createCashfreeOrderForCustomerPayment,
+  processCashfreeWebhook,
+  syncCashfreeCustomerPayment,
+  verifyCashfreeWebhookSignature,
+} from "./cashfree.service.js";
+
+
+// ============================================================
+// CUSTOMER - UPI CONFIG
+// ============================================================
+
+export const getCustomerUpiConfigController =
+  async (
+    req: AuthenticatedCustomerRequest,
+    res: Response,
+  ): Promise<void> => {
+    try {
+      if (!req.customer?.id) {
+        res.status(401).json({
+          success: false,
+          message: "Customer authentication required",
+        });
+        return;
+      }
+
+      const config = getCustomerUpiConfig();
+      res.status(200).json({
+        success: true,
+        data: config,
+      });
+    } catch (error) {
+      res.status(400).json({
+        success: false,
+        message:
+          error instanceof Error
+            ? error.message
+            : "UPI configuration is unavailable",
+      });
+    }
+  };
+
+// ============================================================
+// CUSTOMER - RECORD UPI INTENT RESULT
+// ============================================================
+
+export const recordCustomerUpiResultController =
+  async (
+    req: AuthenticatedCustomerRequest,
+    res: Response,
+  ): Promise<void> => {
+    try {
+      const customerId = req.customer?.id;
+      if (!customerId) {
+        res.status(401).json({
+          success: false,
+          message: "Customer authentication required",
+        });
+        return;
+      }
+
+      const {
+        paymentId,
+        transactionReference,
+        appPackage,
+        appVerified,
+        status,
+        providerTransactionId,
+        responseCode,
+        message,
+      } = req.body ?? {};
+
+      if (
+        typeof paymentId !== "string" ||
+        typeof transactionReference !== "string" ||
+        typeof appPackage !== "string" ||
+        typeof appVerified !== "boolean" ||
+        !["SUCCESS", "FAILED", "CANCELLED", "UNKNOWN"].includes(status)
+      ) {
+        res.status(400).json({
+          success: false,
+          message: "Invalid UPI payment result",
+        });
+        return;
+      }
+
+      const result = await recordCustomerUpiResult(
+        customerId,
+        {
+          paymentId: paymentId.trim(),
+          transactionReference: transactionReference.trim(),
+          appPackage: appPackage.trim(),
+          appVerified,
+          status,
+          providerTransactionId:
+            typeof providerTransactionId === "string"
+              ? providerTransactionId.trim()
+              : undefined,
+          responseCode:
+            typeof responseCode === "string"
+              ? responseCode.trim()
+              : undefined,
+          message:
+            typeof message === "string"
+              ? message.trim()
+              : undefined,
+        },
+      );
+
+      res.status(200).json({
+        success: true,
+        data: {
+          payment: result.payment,
+          order: result.order,
+          status: result.status,
+          alreadyFinalized: result.alreadyFinalized,
+        },
+      });
+    } catch (error) {
+      console.error("Record customer UPI result error:", error);
+      res.status(400).json({
+        success: false,
+        message:
+          error instanceof Error
+            ? error.message
+            : "Failed to record UPI payment result",
+      });
+    }
+  };
+
+
+// ============================================================
+// CUSTOMER - CASHFREE CREATE ORDER
+// ============================================================
+
+export const createCustomerCashfreeOrderController =
+  async (
+    req: AuthenticatedCustomerRequest,
+    res: Response,
+  ): Promise<void> => {
+    try {
+      const customerId = req.customer?.id;
+      const paymentId = req.body?.paymentId;
+
+      if (!customerId) {
+        res.status(401).json({
+          success: false,
+          message: "Customer authentication required",
+        });
+        return;
+      }
+
+      if (typeof paymentId !== "string" || !paymentId.trim()) {
+        res.status(400).json({
+          success: false,
+          message: "Payment ID is required",
+        });
+        return;
+      }
+
+      const result = await createCashfreeOrderForCustomerPayment(
+        customerId,
+        paymentId.trim(),
+      );
+
+      res.status(200).json({
+        success: true,
+        data: result,
+      });
+    } catch (error) {
+      console.error("Create customer Cashfree order error:", error);
+      res.status(400).json({
+        success: false,
+        message:
+          error instanceof Error
+            ? error.message
+            : "Failed to create Cashfree payment order",
+      });
+    }
+  };
+
+// ============================================================
+// CUSTOMER - CASHFREE PAYMENT STATUS
+// ============================================================
+
+export const getCustomerCashfreePaymentStatusController =
+  async (
+    req: AuthenticatedCustomerRequest & { params: { paymentId: string } },
+    res: Response,
+  ): Promise<void> => {
+    try {
+      const customerId = req.customer?.id;
+      const paymentId = req.params.paymentId;
+
+      if (!customerId) {
+        res.status(401).json({
+          success: false,
+          message: "Customer authentication required",
+        });
+        return;
+      }
+
+      const result = await syncCashfreeCustomerPayment(
+        paymentId,
+        customerId,
+      );
+
+      res.status(200).json({
+        success: true,
+        data: result,
+      });
+    } catch (error) {
+      console.error("Get customer Cashfree status error:", error);
+      res.status(400).json({
+        success: false,
+        message:
+          error instanceof Error
+            ? error.message
+            : "Failed to verify Cashfree payment status",
+      });
+    }
+  };
+
+type RawBodyRequest = Request & {
+  rawBody?: Buffer;
+};
+
+// ============================================================
+// CASHFREE WEBHOOK
+//
+// Public route. Cashfree authenticates it with the webhook
+// signature; customer authentication must NOT be required.
+// ============================================================
+
+export const cashfreeWebhookController =
+  async (
+    req: RawBodyRequest,
+    res: Response,
+  ): Promise<void> => {
+    try {
+      const signature = String(req.get("x-webhook-signature") || "").trim();
+      const timestamp = String(req.get("x-webhook-timestamp") || "").trim();
+      const rawBody = req.rawBody?.toString("utf8") ?? "";
+
+      if (!signature || !timestamp || !rawBody) {
+        res.status(400).json({
+          success: false,
+          message: "Invalid Cashfree webhook request",
+        });
+        return;
+      }
+
+      verifyCashfreeWebhookSignature(
+        signature,
+        timestamp,
+        rawBody,
+      );
+
+      const result = await processCashfreeWebhook(rawBody);
+
+      res.status(200).json({
+        success: true,
+        data: result,
+      });
+    } catch (error) {
+      console.error("Cashfree webhook processing error:", error);
+      res.status(400).json({
+        success: false,
+        message:
+          error instanceof Error
+            ? error.message
+            : "Invalid Cashfree webhook",
+      });
+    }
+  };
 
 // ============================================================
 // CREATE PAYMENT

@@ -1007,6 +1007,17 @@ export const createCustomerOrderController =
         return;
       }
 
+      const rawIdempotencyKey =
+        req.header("Idempotency-Key")?.trim() || "";
+
+      if (rawIdempotencyKey.length > 200) {
+        res.status(400).json({
+          success: false,
+          message: "Idempotency-Key is too long",
+        });
+        return;
+      }
+
       const input:
         CreateCustomerOrderInput =
         {
@@ -1029,6 +1040,9 @@ export const createCustomerOrderController =
             typeof couponCode === "string"
               ? couponCode.trim()
               : undefined,
+          ...(rawIdempotencyKey
+            ? { idempotencyKey: rawIdempotencyKey }
+            : {}),
         };
 
       const result =
@@ -1040,9 +1054,11 @@ export const createCustomerOrderController =
       // Keep the existing Customer App response contract:
       // data is the order object. Payment is persisted atomically
       // alongside it in the same MongoDB transaction.
-      res.status(201).json({
+      res.status(result.idempotentReplay ? 200 : 201).json({
         success: true,
         data: result.order,
+        payment: result.payment,
+        idempotentReplay: result.idempotentReplay === true,
       });
     } catch (error) {
       console.error(

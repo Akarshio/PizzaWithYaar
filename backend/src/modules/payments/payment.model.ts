@@ -17,6 +17,14 @@ export type PaymentStatus =
   | "paid"
   | "failed";
 
+export type CustomerUpiStatus =
+  | "created"
+  | "launched"
+  | "success"
+  | "failed"
+  | "cancelled"
+  | "unknown";
+
 
 // ============================================================
 // PAYMENT
@@ -43,7 +51,43 @@ export interface IPayment
 
   transactionId?: string;
 
+  customerId?: mongoose.Types.ObjectId;
+
+  idempotencyKey?: string;
+
+  upiTransactionReference?: string;
+
+  upiAppPackage?: string;
+
+  upiAppVerified?: boolean;
+
+  upiProviderTransactionId?: string;
+
+  upiResponseCode?: string;
+
+  upiResponseMessage?: string;
+
+  upiStatus?: CustomerUpiStatus;
+
+  upiLastCallbackAt?: Date;
+
   paidAt?: Date;
+
+  cashfreeOrderId?: string;
+
+  cashfreeEnvironment?: "sandbox" | "production";
+
+  cashfreePaymentSessionId?: string;
+
+  cashfreePaymentId?: string;
+
+  cashfreeBankReference?: string;
+
+  cashfreeStatus?: string;
+
+  cashfreeLastCheckedAt?: Date;
+
+  cashfreeLastWebhookAt?: Date;
 
   createdAt: Date;
 
@@ -157,6 +201,100 @@ const paymentSchema =
         trim: true,
       },
 
+      customerId: {
+        type: Schema.Types.ObjectId,
+        ref: "Customer",
+        index: true,
+      },
+
+      idempotencyKey: {
+        type: String,
+        trim: true,
+      },
+
+      upiTransactionReference: {
+        type: String,
+        trim: true,
+      },
+
+      upiAppPackage: {
+        type: String,
+        trim: true,
+      },
+
+      upiAppVerified: {
+        type: Boolean,
+      },
+
+      upiProviderTransactionId: {
+        type: String,
+        trim: true,
+      },
+
+      upiResponseCode: {
+        type: String,
+        trim: true,
+      },
+
+      upiResponseMessage: {
+        type: String,
+        trim: true,
+      },
+
+      upiStatus: {
+        type: String,
+        enum: [
+          "created",
+          "launched",
+          "success",
+          "failed",
+          "cancelled",
+          "unknown",
+        ],
+      },
+
+      upiLastCallbackAt: {
+        type: Date,
+      },
+
+      cashfreeOrderId: {
+        type: String,
+        trim: true,
+      },
+
+      cashfreeEnvironment: {
+        type: String,
+        enum: ["sandbox", "production"],
+      },
+
+      cashfreePaymentSessionId: {
+        type: String,
+        trim: true,
+      },
+
+      cashfreePaymentId: {
+        type: String,
+        trim: true,
+      },
+
+      cashfreeBankReference: {
+        type: String,
+        trim: true,
+      },
+
+      cashfreeStatus: {
+        type: String,
+        trim: true,
+      },
+
+      cashfreeLastCheckedAt: {
+        type: Date,
+      },
+
+      cashfreeLastWebhookAt: {
+        type: Date,
+      },
+
       // --------------------------------------------------------
       // PAID AT
       // --------------------------------------------------------
@@ -171,6 +309,40 @@ const paymentSchema =
     }
   );
 
+
+paymentSchema.index(
+  { customerId: 1, idempotencyKey: 1 },
+  {
+    unique: true,
+    name: "customer_payment_idempotency_unique",
+    partialFilterExpression: {
+      customerId: { $exists: true },
+      idempotencyKey: { $exists: true },
+    },
+  },
+);
+
+paymentSchema.index(
+  { upiTransactionReference: 1 },
+  {
+    unique: true,
+    name: "upi_transaction_reference_unique",
+    partialFilterExpression: {
+      upiTransactionReference: { $exists: true },
+    },
+  },
+);
+
+paymentSchema.index(
+  { cashfreeOrderId: 1 },
+  {
+    unique: true,
+    name: "cashfree_order_id_unique",
+    partialFilterExpression: {
+      cashfreeOrderId: { $exists: true },
+    },
+  },
+);
 
 // ============================================================
 // MODEL

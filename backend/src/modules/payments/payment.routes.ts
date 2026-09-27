@@ -8,6 +8,11 @@ import {
   getPaymentController,
   markPaymentFailedController,
   markPaymentPaidController,
+  getCustomerUpiConfigController,
+  recordCustomerUpiResultController,
+  createCustomerCashfreeOrderController,
+  getCustomerCashfreePaymentStatusController,
+  cashfreeWebhookController,
 } from "./payment.controller.js";
 
 import {
@@ -17,6 +22,10 @@ import {
 import {
   requireCounterAuth,
 } from "../counter/counterAuth.middleware.js";
+
+import {
+  requireCustomerAuth,
+} from "../customers/customerAuth.middleware.js";
 
 import {
   requireAdminAuth,
@@ -67,6 +76,48 @@ router.patch(
   ),
 
   markCustomerCodPaidController,
+);
+
+
+// ============================================================
+// CASHFREE WEBHOOK
+//
+// Public route: signature verification happens inside the controller.
+// ============================================================
+
+router.post(
+  "/customer/cashfree/webhook",
+  cashfreeWebhookController,
+);
+
+// ============================================================
+// CUSTOMER - UPI / CASHFREE
+//
+// These routes intentionally sit before counter authentication.
+// ============================================================
+
+router.post(
+  "/customer/cashfree/order",
+  requireCustomerAuth,
+  createCustomerCashfreeOrderController,
+);
+
+router.get(
+  "/customer/cashfree/payment/:paymentId/status",
+  requireCustomerAuth,
+  getCustomerCashfreePaymentStatusController,
+);
+
+router.get(
+  "/customer/upi/config",
+  requireCustomerAuth,
+  getCustomerUpiConfigController,
+);
+
+router.post(
+  "/customer/upi/result",
+  requireCustomerAuth,
+  recordCustomerUpiResultController,
 );
 
 
