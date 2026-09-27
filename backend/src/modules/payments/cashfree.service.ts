@@ -14,10 +14,16 @@ const CASHFREE_PRODUCTION_BASE_URL = "https://api.cashfree.com";
 const CASHFREE_API_VERSION =
   process.env.CASHFREE_API_VERSION?.trim() || "2025-01-01";
 
+const CASHFREE_ENVIRONMENT_VALUE = process.env.CASHFREE_ENV?.trim().toLowerCase() || "sandbox";
+
+if (CASHFREE_ENVIRONMENT_VALUE !== "sandbox" && CASHFREE_ENVIRONMENT_VALUE !== "production") {
+  throw new Error(
+    `Invalid CASHFREE_ENV value: ${CASHFREE_ENVIRONMENT_VALUE}. Use \"sandbox\" or \"production\".`,
+  );
+}
+
 const CASHFREE_ENVIRONMENT =
-  process.env.CASHFREE_ENV?.trim().toLowerCase() === "production"
-    ? "production"
-    : "sandbox";
+  CASHFREE_ENVIRONMENT_VALUE as "sandbox" | "production";
 
 const CASHFREE_BASE_URL =
   CASHFREE_ENVIRONMENT === "production"
@@ -276,17 +282,35 @@ export const createCashfreeOrderForCustomerPayment = async (
       cashfreeOrderId: payment.cashfreeOrderId,
       paymentSessionId: payment.cashfreePaymentSessionId,
       transactionId: payment.transactionId,
+      environment: CASHFREE_ENVIRONMENT,
     };
   }
 
   if (payment.cashfreeOrderId && payment.cashfreePaymentSessionId) {
-    return {
-      status: "PENDING" as const,
-      orderId: order.orderId,
-      paymentId: String(payment._id),
-      cashfreeOrderId: payment.cashfreeOrderId,
-      paymentSessionId: payment.cashfreePaymentSessionId,
-    };
+    if (payment.cashfreeEnvironment === CASHFREE_ENVIRONMENT) {
+      return {
+        status: "PENDING" as const,
+        orderId: order.orderId,
+        paymentId: String(payment._id),
+        cashfreeOrderId: payment.cashfreeOrderId,
+        paymentSessionId: payment.cashfreePaymentSessionId,
+        environment: CASHFREE_ENVIRONMENT,
+      };
+    }
+
+    // A sandbox Cashfree attempt must never be reused from a production
+    // backend (or vice versa). This also protects a shared Mongo database
+    // during the sandbox -> production migration.
+    payment.cashfreeOrderId = undefined;
+    payment.cashfreePaymentSessionId = undefined;
+    payment.cashfreeEnvironment = undefined;
+    payment.cashfreePaymentId = undefined;
+    payment.cashfreeBankReference = undefined;
+    payment.cashfreeStatus = undefined;
+    payment.cashfreeLastCheckedAt = undefined;
+    payment.cashfreeLastWebhookAt = undefined;
+    payment.upiStatus = "created";
+    await payment.save();
   }
 
   if (order.paymentStatus !== "pending" || order.orderStatus === "cancelled") {
@@ -294,6 +318,12 @@ export const createCashfreeOrderForCustomerPayment = async (
   }
 
   const notifyUrl = process.env.CASHFREE_NOTIFY_URL?.trim();
+
+  if (CASHFREE_ENVIRONMENT === "production" && !notifyUrl) {
+    throw new Error(
+      "CASHFREE_NOTIFY_URL is required when CASHFREE_ENV=production",
+    );
+  }
 
   const requestBody: Record<string, unknown> = {
     order_amount: Number(payment.amount.toFixed(2)),
@@ -334,6 +364,7 @@ export const createCashfreeOrderForCustomerPayment = async (
   }
 
   payment.cashfreeOrderId = cashfreeOrder.order_id;
+  payment.cashfreeEnvironment = CASHFREE_ENVIRONMENT;
   payment.cashfreePaymentSessionId = cashfreeOrder.payment_session_id;
   payment.cashfreeStatus = cashfreeOrder.order_status || "ACTIVE";
   payment.cashfreeLastCheckedAt = new Date();
@@ -346,6 +377,7 @@ export const createCashfreeOrderForCustomerPayment = async (
     paymentId: String(payment._id),
     cashfreeOrderId: cashfreeOrder.order_id,
     paymentSessionId: cashfreeOrder.payment_session_id,
+    environment: CASHFREE_ENVIRONMENT,
   };
 };
 

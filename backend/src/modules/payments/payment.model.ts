@@ -75,6 +75,8 @@ export interface IPayment
 
   cashfreeOrderId?: string;
 
+  cashfreeEnvironment?: "sandbox" | "production";
+
   cashfreePaymentSessionId?: string;
 
   cashfreePaymentId?: string;
@@ -258,6 +260,11 @@ const paymentSchema =
       cashfreeOrderId: {
         type: String,
         trim: true,
+      },
+
+      cashfreeEnvironment: {
+        type: String,
+        enum: ["sandbox", "production"],
       },
 
       cashfreePaymentSessionId: {
