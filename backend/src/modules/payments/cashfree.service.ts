@@ -435,6 +435,11 @@ export const syncCashfreeCustomerPayment = async (
   const pendingTransaction = transactions.find(
     (item) => String(item.payment_status || "").toUpperCase() === "PENDING",
   );
+  const failedTransaction = transactions.find((item) =>
+    ["FAILED", "USER_DROPPED", "CANCELLED", "CANCELED", "EXPIRED"].includes(
+      String(item.payment_status || "").toUpperCase(),
+    ),
+  );
 
   const checkedAt = new Date();
   const latestTransaction = successTransaction || pendingTransaction || transactions.at(-1);
@@ -484,9 +489,11 @@ export const syncCashfreeCustomerPayment = async (
     };
   }
 
-  const status: CashfreePaymentState = pendingTransaction
-    ? "PENDING"
-    : "FAILED";
+  // No transaction yet is not a payment failure. It means checkout has not
+  // produced a Cashfree payment record (or it is not visible yet).
+  const status: CashfreePaymentState = failedTransaction
+    ? "FAILED"
+    : "PENDING";
 
   if (status === "PENDING") {
     payment.upiStatus = "unknown";
