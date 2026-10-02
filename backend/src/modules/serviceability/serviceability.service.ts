@@ -260,6 +260,16 @@ export interface ServiceabilityResult {
 
   /**
 
+   * Outlet used only for outlet-scoped Home/Menu browsing.
+
+   * This must not be used as delivery/order eligibility.
+
+   */
+
+  browseOutletId?: string | null;
+
+  /**
+
    * Outlet used only for outlet-scoped Featured Collections.
 
    * Existing serviceability/outlet resolution remains unchanged.
@@ -845,6 +855,80 @@ const resolveFeaturedCollectionOutletId = <T extends {
 
 };
 
+/**
+ * Resolves the outlet used only for Home/Menu browsing.
+ *
+ * Priority:
+ * 1) nearest serviceable outlet (delivery ON + active schedule/range + overall radius)
+ * 2) nearest active outlet as a browse-only fallback
+ *
+ * This is intentionally separate from checkCustomerServiceability so the
+ * existing Header / Cart / Checkout serviceability semantics do not change.
+ */
+const resolveCustomerBrowseOutletId = <T extends {
+  _id: unknown;
+  deliveryEnabled?: boolean;
+  deliverySchedule?: Partial<Record<
+    DeliveryScheduleDay,
+    Array<{
+      startTime: string;
+      endTime: string;
+      deliveryRangeKm?: number;
+    }>
+  >>;
+  location?: {
+    latitude?: number;
+    longitude?: number;
+  };
+}>(
+  outlets: T[],
+  latitude: number,
+  longitude: number,
+): string | null => {
+  let nearestActive: { outlet: T; distanceKm: number } | null = null;
+  let nearestServiceable: { outlet: T; distanceKm: number } | null = null;
+
+  for (const outlet of outlets) {
+    const outletLatitude = outlet.location?.latitude;
+    const outletLongitude = outlet.location?.longitude;
+
+    if (
+      typeof outletLatitude !== "number" ||
+      typeof outletLongitude !== "number"
+    ) {
+      continue;
+    }
+
+    const distanceKm = calculateDistanceKm(
+      { latitude, longitude },
+      { latitude: outletLatitude, longitude: outletLongitude },
+    );
+
+    if (!nearestActive || distanceKm < nearestActive.distanceKm) {
+      nearestActive = { outlet, distanceKm };
+    }
+
+    if (distanceKm > DELIVERY_RADIUS_KM) continue;
+    if (outlet.deliveryEnabled === false) continue;
+
+    const activeRange = getActiveDeliverySlotRangeKm(outlet);
+
+    if (activeRange == null || distanceKm > activeRange) continue;
+
+    if (
+      !nearestServiceable ||
+      distanceKm < nearestServiceable.distanceKm
+    ) {
+      nearestServiceable = { outlet, distanceKm };
+    }
+  }
+
+  return String(
+    nearestServiceable?.outlet._id ?? nearestActive?.outlet._id ?? '',
+  ).trim() || null;
+};
+
+
 export const checkCustomerServiceability =
 
   async (
@@ -895,6 +979,13 @@ export const checkCustomerServiceability =
 
       }).lean();
 
+    const browseOutletId =
+      resolveCustomerBrowseOutletId(
+        outlets,
+        latitude,
+        longitude,
+      );
+
     if (!outlets.length) {
 
       return {
@@ -908,6 +999,8 @@ export const checkCustomerServiceability =
         deliveryCharge: null,
 
         outlet: null,
+
+        browseOutletId,
 
       };
 
@@ -1009,6 +1102,8 @@ export const checkCustomerServiceability =
 
         outlet: null,
 
+        browseOutletId,
+
       };
 
     }
@@ -1042,6 +1137,8 @@ export const checkCustomerServiceability =
         deliveryCharge: null,
 
         outlet: null,
+
+        browseOutletId,
 
         featuredCollectionOutletId:
           resolveFeaturedCollectionOutletId(
@@ -1159,6 +1256,8 @@ export const checkCustomerServiceability =
 
         outlet: nearestOutletInfo,
 
+        browseOutletId,
+
         featuredCollectionOutletId,
 
         nextOpeningTime,
@@ -1187,6 +1286,8 @@ export const checkCustomerServiceability =
           endTime: activeSlotInfo.endTime,
         },
         outlet: nearestOutletInfo,
+
+        browseOutletId,
         featuredCollectionOutletId,
       };
     }
@@ -1206,6 +1307,8 @@ export const checkCustomerServiceability =
           endTime: activeSlotInfo.endTime,
         },
         outlet: nearestOutletInfo,
+
+        browseOutletId,
         featuredCollectionOutletId,
       };
     }
@@ -1319,6 +1422,8 @@ export const checkCustomerServiceability =
       },
 
       outlet: nearestOutletInfo,
+
+      browseOutletId,
 
       featuredCollectionOutletId,
 
