@@ -8,15 +8,11 @@ import { Outlet } from "../outlets/outlet.model";
 
 import { calculateCustomerEta, type CustomerEta } from "../eta/eta.service.js";
 
-
-
 const DELIVERY_RADIUS_KM = Number(
 
-  process.env.CUSTOMER_DELIVERY_RADIUS_KM ?? "7",
+  process.env.CUSTOMER_DELIVERY_RADIUS_KM,
 
 );
-
-
 
 // Customer delivery charges are based on the pre-discount cart subtotal.
 
@@ -40,8 +36,6 @@ export const getCustomerDeliveryCharge = (
 
   }
 
-
-
   if (
 
     !Number.isFinite(cartSubtotal) ||
@@ -53,8 +47,6 @@ export const getCustomerDeliveryCharge = (
     throw new Error("Invalid cart subtotal");
 
   }
-
-
 
   // 0–2 km
 
@@ -68,8 +60,6 @@ export const getCustomerDeliveryCharge = (
 
   }
 
-
-
   // 2–5 km
 
   // Below ₹199 -> ₹20
@@ -81,8 +71,6 @@ export const getCustomerDeliveryCharge = (
     return cartSubtotal >= 199 ? 0 : 20;
 
   }
-
-
 
   // 5–7 km
 
@@ -96,15 +84,11 @@ export const getCustomerDeliveryCharge = (
 
   }
 
-
-
   // Existing out-of-range handling remains unchanged.
 
   return 0;
 
 };
-
-
 
 if (
 
@@ -122,8 +106,6 @@ if (
 
 }
 
-
-
 export interface Coordinates {
 
   latitude: number;
@@ -131,10 +113,6 @@ export interface Coordinates {
   longitude: number;
 
 }
-
-
-
-
 
 const validateCoordinates = (
 
@@ -158,8 +136,6 @@ const validateCoordinates = (
 
   }
 
-
-
   if (
 
     !Number.isFinite(longitude) ||
@@ -176,13 +152,9 @@ const validateCoordinates = (
 
 };
 
-
-
 const toRadians = (degrees: number): number =>
 
   (degrees * Math.PI) / 180;
-
-
 
 const calculateDistanceKm = (
 
@@ -193,8 +165,6 @@ const calculateDistanceKm = (
 ): number => {
 
   const earthRadiusKm = 6371;
-
-
 
   const latitudeDifference = toRadians(
 
@@ -212,8 +182,6 @@ const calculateDistanceKm = (
 
   const toLatitude = toRadians(to.latitude);
 
-
-
   const a =
 
     Math.sin(latitudeDifference / 2) ** 2 +
@@ -223,8 +191,6 @@ const calculateDistanceKm = (
       Math.cos(toLatitude) *
 
       Math.sin(longitudeDifference / 2) ** 2;
-
-
 
   const c =
 
@@ -238,13 +204,9 @@ const calculateDistanceKm = (
 
     );
 
-
-
   return earthRadiusKm * c;
 
 };
-
-
 
 export interface ServiceabilityResult {
 
@@ -277,6 +239,7 @@ export interface ServiceabilityResult {
     endTime: string;
 
   } | null;
+
   nextOpeningTime?: string | null;
 
   outlet: {
@@ -309,8 +272,6 @@ export interface ServiceabilityResult {
 
 }
 
-
-
 type DeliveryScheduleDay =
 
   | "monday"
@@ -327,21 +288,15 @@ type DeliveryScheduleDay =
 
   | "sunday";
 
-
-
 const timeToMinutes = (time: string): number => {
 
   const [hours, minutes] =
 
     time.split(":").map(Number);
 
-
-
   return hours * 60 + minutes;
 
 };
-
-
 
 const getCurrentIndiaDayAndMinutes =
 
@@ -379,8 +334,6 @@ const getCurrentIndiaDayAndMinutes =
 
       );
 
-
-
     const values =
 
       Object.fromEntries(
@@ -405,8 +358,6 @@ const getCurrentIndiaDayAndMinutes =
 
       );
 
-
-
     return {
 
       day:
@@ -423,68 +374,107 @@ const getCurrentIndiaDayAndMinutes =
 
   };
 
-
-
 const DELIVERY_SCHEDULE_DAYS: DeliveryScheduleDay[] = [
+
   "monday",
+
   "tuesday",
+
   "wednesday",
+
   "thursday",
+
   "friday",
+
   "saturday",
+
   "sunday",
+
 ];
 
 const getNextDeliveryOpeningTime =
+
   (outlet: {
+
     deliverySchedule?: Partial<
+
       Record<
+
         DeliveryScheduleDay,
+
         Array<{
+
           startTime: string;
+
           endTime: string;
+
           deliveryRangeKm?: number;
+
         }>
+
       >
+
     >;
+
   }): string | null => {
+
     const schedule = outlet.deliverySchedule;
+
     if (!schedule) return null;
 
     const { day: currentDay, minutes: currentMinutes } =
+
       getCurrentIndiaDayAndMinutes();
 
     const currentDayIndex =
+
       DELIVERY_SCHEDULE_DAYS.indexOf(currentDay);
 
     if (currentDayIndex < 0) return null;
 
     for (
+
       let offset = 0;
+
       offset < DELIVERY_SCHEDULE_DAYS.length;
+
       offset += 1
+
     ) {
+
       const day =
+
         DELIVERY_SCHEDULE_DAYS[
+
           (currentDayIndex + offset) % DELIVERY_SCHEDULE_DAYS.length
+
         ];
 
       const slots = [...(schedule[day] ?? [])].sort(
+
         (a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime),
+
       );
 
       for (const slot of slots) {
+
         const start = timeToMinutes(slot.startTime);
+
         if (offset === 0 && start <= currentMinutes) {
+
           continue;
+
         }
+
         return slot.startTime;
+
       }
+
     }
 
     return null;
-  };
 
+  };
 
 type ActiveDeliverySlotInfo = {
 
@@ -493,8 +483,6 @@ type ActiveDeliverySlotInfo = {
   endTime: string;
 
 };
-
-
 
 const getActiveDeliverySlotInfo =
 
@@ -524,25 +512,17 @@ const getActiveDeliverySlotInfo =
 
     const schedule = outlet.deliverySchedule;
 
-
-
     if (!schedule) {
 
       return null;
 
     }
 
-
-
     const { day, minutes } =
 
       getCurrentIndiaDayAndMinutes();
 
-
-
     const slots = schedule[day] ?? [];
-
-
 
     const activeSlot = slots.find((slot) => {
 
@@ -554,15 +534,11 @@ const getActiveDeliverySlotInfo =
 
     });
 
-
-
     if (!activeSlot) {
 
       return null;
 
     }
-
-
 
     return {
 
@@ -573,8 +549,6 @@ const getActiveDeliverySlotInfo =
     };
 
   };
-
-
 
 const getActiveDeliverySlotRangeKm =
 
@@ -604,25 +578,17 @@ const getActiveDeliverySlotRangeKm =
 
     const schedule = outlet.deliverySchedule;
 
-
-
     if (!schedule) {
 
       return null;
 
     }
 
-
-
     const { day, minutes } =
 
       getCurrentIndiaDayAndMinutes();
 
-
-
     const slots = schedule[day] ?? [];
-
-
 
     const activeSlot = slots.find((slot) => {
 
@@ -634,19 +600,14 @@ const getActiveDeliverySlotRangeKm =
 
     });
 
-
-
     if (!activeSlot) {
 
       return null;
 
     }
 
-
-
-    // Existing schedule entries without a slot-specific range keep the
-
-    // legacy global 7 km delivery radius.
+    // Schedule entries without a slot-specific range use the configured
+    // CUSTOMER_DELIVERY_RADIUS_KM value.
 
     return (
 
@@ -663,8 +624,6 @@ const getActiveDeliverySlotRangeKm =
     );
 
   };
-
-
 
 const getMainOutletForFeaturedCollections = <T extends {
 
@@ -696,8 +655,6 @@ const getMainOutletForFeaturedCollections = <T extends {
 
   ).trim();
 
-
-
   if (
 
     configuredId &&
@@ -714,8 +671,6 @@ const getMainOutletForFeaturedCollections = <T extends {
 
     );
 
-
-
     if (configured) {
 
       return configured;
@@ -723,8 +678,6 @@ const getMainOutletForFeaturedCollections = <T extends {
     }
 
   }
-
-
 
   const configuredCode = String(
 
@@ -736,8 +689,6 @@ const getMainOutletForFeaturedCollections = <T extends {
 
     .toUpperCase();
 
-
-
   if (configuredCode) {
 
     const configured = outlets.find(
@@ -748,8 +699,6 @@ const getMainOutletForFeaturedCollections = <T extends {
 
     );
 
-
-
     if (configured) {
 
       return configured;
@@ -758,8 +707,6 @@ const getMainOutletForFeaturedCollections = <T extends {
 
   }
 
-
-
   const chandmariMotihari = outlets.filter(
 
     (outlet) => {
@@ -767,8 +714,6 @@ const getMainOutletForFeaturedCollections = <T extends {
       const haystack =
 
         `${outlet.name} ${outlet.location?.address ?? ""}`.toLowerCase();
-
-
 
       return (
 
@@ -782,15 +727,11 @@ const getMainOutletForFeaturedCollections = <T extends {
 
   );
 
-
-
   if (chandmariMotihari.length === 1) {
 
     return chandmariMotihari[0];
 
   }
-
-
 
   const chandmariOnly = outlets.filter(
 
@@ -800,15 +741,11 @@ const getMainOutletForFeaturedCollections = <T extends {
 
         `${outlet.name} ${outlet.location?.address ?? ""}`.toLowerCase();
 
-
-
       return haystack.includes("chandmari");
 
     },
 
   );
-
-
 
   if (chandmariOnly.length === 1) {
 
@@ -816,21 +753,15 @@ const getMainOutletForFeaturedCollections = <T extends {
 
   }
 
-
-
   if (outlets.length === 1) {
 
     return outlets[0];
 
   }
 
-
-
   return null;
 
 };
-
-
 
 const resolveFeaturedCollectionOutletId = <T extends {
 
@@ -868,8 +799,6 @@ const resolveFeaturedCollectionOutletId = <T extends {
 
   let nearest: { outlet: T; distanceKm: number } | null = null;
 
-
-
   for (const outlet of outlets) {
 
     const outletLatitude = outlet.location?.latitude;
@@ -877,8 +806,6 @@ const resolveFeaturedCollectionOutletId = <T extends {
     const outletLongitude = outlet.location?.longitude;
 
     if (typeof outletLatitude !== "number" || typeof outletLongitude !== "number") continue;
-
-
 
     const distanceKm = calculateDistanceKm(
 
@@ -888,23 +815,17 @@ const resolveFeaturedCollectionOutletId = <T extends {
 
     );
 
-
-
     if (!nearest || distanceKm < nearest.distanceKm) {
 
       nearest = { outlet, distanceKm };
 
     }
 
-
-
     if (outlet.deliveryEnabled === false) continue;
 
     const activeRange = getActiveDeliverySlotRangeKm(outlet);
 
     if (activeRange == null || distanceKm > activeRange) continue;
-
-
 
     if (!bestServiceable || distanceKm < bestServiceable.distanceKm) {
 
@@ -914,23 +835,15 @@ const resolveFeaturedCollectionOutletId = <T extends {
 
   }
 
-
-
   if (bestServiceable) return String(bestServiceable.outlet._id);
-
-
 
   const mainOutlet = getMainOutletForFeaturedCollections(outlets);
 
   if (mainOutlet) return String(mainOutlet._id);
 
-
-
   return nearest ? String(nearest.outlet._id) : null;
 
 };
-
-
 
 export const checkCustomerServiceability =
 
@@ -951,8 +864,6 @@ export const checkCustomerServiceability =
       longitude,
 
     );
-
-
 
     if (
 
@@ -976,8 +887,6 @@ export const checkCustomerServiceability =
 
     }
 
-
-
     const outlets =
 
       await Outlet.find({
@@ -985,8 +894,6 @@ export const checkCustomerServiceability =
         active: true,
 
       }).lean();
-
-
 
     if (!outlets.length) {
 
@@ -1006,21 +913,15 @@ export const checkCustomerServiceability =
 
     }
 
-
-
     let nearestOutlet:
 
       | (typeof outlets)[number]
 
       | null = null;
 
-
-
     let nearestDistanceKm =
 
       Number.POSITIVE_INFINITY;
-
-
 
     for (const outlet of outlets) {
 
@@ -1028,13 +929,9 @@ export const checkCustomerServiceability =
 
         outlet.location?.latitude;
 
-
-
       const outletLongitude =
 
         outlet.location?.longitude;
-
-
 
       if (
 
@@ -1051,8 +948,6 @@ export const checkCustomerServiceability =
         continue;
 
       }
-
-
 
       const distanceKm =
 
@@ -1080,8 +975,6 @@ export const checkCustomerServiceability =
 
         );
 
-
-
       if (
 
         distanceKm <
@@ -1094,8 +987,6 @@ export const checkCustomerServiceability =
 
           distanceKm;
 
-
-
         nearestOutlet =
 
           outlet;
@@ -1103,8 +994,6 @@ export const checkCustomerServiceability =
       }
 
     }
-
-
 
     if (!nearestOutlet) {
 
@@ -1124,8 +1013,6 @@ export const checkCustomerServiceability =
 
     }
 
-
-
     const roundedDistance =
 
       Number(
@@ -1138,7 +1025,34 @@ export const checkCustomerServiceability =
 
       );
 
+    // The overall delivery coverage is controlled by the backend environment
+    // value CUSTOMER_DELIVERY_RADIUS_KM. Do not hard-code its current value.
+    // No outlet inside this configured coverage means the customer is not
+    // serviceable at all, so the result is NO_OUTLETS.
+    if (nearestDistanceKm > DELIVERY_RADIUS_KM) {
 
+      return {
+
+        available: false,
+
+        availabilityReason: "NO_OUTLETS",
+
+        distanceKm: null,
+
+        deliveryCharge: null,
+
+        outlet: null,
+
+        featuredCollectionOutletId:
+          resolveFeaturedCollectionOutletId(
+            outlets,
+            latitude,
+            longitude,
+          ),
+
+      };
+
+    }
 
     const nearestOutletInfo = {
 
@@ -1146,19 +1060,13 @@ export const checkCustomerServiceability =
 
         nearestOutlet._id.toString(),
 
-
-
       code:
 
         nearestOutlet.code,
 
-
-
       name:
 
         nearestOutlet.name,
-
-
 
       address:
 
@@ -1166,15 +1074,11 @@ export const checkCustomerServiceability =
 
         "",
 
-
-
       latitude:
 
         nearestOutlet.location?.latitude ??
 
         0,
-
-
 
       longitude:
 
@@ -1183,10 +1087,6 @@ export const checkCustomerServiceability =
         0,
 
     };
-
-
-
-
 
     // Featured Collections resolve against ANY currently serviceable outlet.
 
@@ -1197,47 +1097,6 @@ export const checkCustomerServiceability =
     const featuredCollectionOutletId =
 
       resolveFeaturedCollectionOutletId(outlets, latitude, longitude);
-
-
-
-    // Delivery ON/OFF is intentionally checked only after the same
-
-    // nearest active outlet has been resolved. This preserves the
-
-    // existing outlet-selection behaviour while adding the new
-
-    // delivery availability control. Missing legacy values are treated
-
-    // as enabled so existing outlets do not silently stop serving.
-
-    if (
-
-      nearestOutlet.deliveryEnabled === false
-
-    ) {
-
-      return {
-
-        available: false,
-
-        availabilityReason: "DELIVERY_OFF",
-
-        distanceKm:
-
-          roundedDistance,
-
-        deliveryCharge: null,
-
-        outlet: nearestOutletInfo,
-
-        featuredCollectionOutletId,
-
-      };
-
-    }
-
-
-
     // Delivery is available only during a configured
 
     // delivery slot for the current day.
@@ -1252,8 +1111,6 @@ export const checkCustomerServiceability =
 
       );
 
-
-
     const activeSlotRangeKm =
 
       getActiveDeliverySlotRangeKm(
@@ -1262,8 +1119,6 @@ export const checkCustomerServiceability =
 
       );
 
-
-
     const { day: currentDay } =
 
       getCurrentIndiaDayAndMinutes();
@@ -1271,8 +1126,6 @@ export const checkCustomerServiceability =
     const currentDaySlots =
 
       nearestOutlet.deliverySchedule?.[currentDay] ?? [];
-
-
 
     if (
 
@@ -1283,6 +1136,7 @@ export const checkCustomerServiceability =
     ) {
 
       const nextOpeningTime =
+
         getNextDeliveryOpeningTime(nearestOutlet);
 
       return {
@@ -1306,25 +1160,55 @@ export const checkCustomerServiceability =
         outlet: nearestOutletInfo,
 
         featuredCollectionOutletId,
+
         nextOpeningTime,
 
       };
 
     }
 
-
-
-    // Existing serviceability rule remains unchanged except that the
-
-    // active schedule slot now supplies the maximum delivery radius.
-
+    // The customer is already inside the configured overall radius.
+    // The current active delivery slot may narrow that radius further.
     const available =
 
       roundedDistance <=
 
       activeSlotRangeKm;
 
+    if (!available) {
+      return {
+        available: false,
+        availabilityReason: "OUT_OF_RANGE",
+        distanceKm: roundedDistance,
+        deliveryCharge: null,
+        deliveryRangeKm: activeSlotRangeKm,
+        deliveryWindow: {
+          startTime: activeSlotInfo.startTime,
+          endTime: activeSlotInfo.endTime,
+        },
+        outlet: nearestOutletInfo,
+        featuredCollectionOutletId,
+      };
+    }
 
+    // The customer is inside both the configured overall radius and the
+    // active schedule range. A disabled delivery flag therefore represents
+    // a temporary operational closure.
+    if (nearestOutlet.deliveryEnabled === false) {
+      return {
+        available: false,
+        availabilityReason: "DELIVERY_OFF",
+        distanceKm: roundedDistance,
+        deliveryCharge: null,
+        deliveryRangeKm: activeSlotRangeKm,
+        deliveryWindow: {
+          startTime: activeSlotInfo.startTime,
+          endTime: activeSlotInfo.endTime,
+        },
+        outlet: nearestOutletInfo,
+        featuredCollectionOutletId,
+      };
+    }
 
     const deliveryCharge =
 
@@ -1342,11 +1226,7 @@ export const checkCustomerServiceability =
 
         : null;
 
-
-
     let eta: CustomerEta | null = null;
-
-
 
     if (available) {
 
@@ -1404,8 +1284,6 @@ export const checkCustomerServiceability =
 
     }
 
-
-
     return {
 
       available,
@@ -1422,17 +1300,11 @@ export const checkCustomerServiceability =
 
         roundedDistance,
 
-
-
       deliveryCharge,
-
-
 
       deliveryRangeKm:
 
         activeSlotRangeKm,
-
-
 
       deliveryWindow: {
 
@@ -1446,8 +1318,6 @@ export const checkCustomerServiceability =
 
       },
 
-
-
       outlet: nearestOutletInfo,
 
       featuredCollectionOutletId,
@@ -1457,8 +1327,6 @@ export const checkCustomerServiceability =
     };
 
   };
-
-
 
 export interface TakeawayAvailabilityResult {
 
@@ -1508,8 +1376,6 @@ export interface TakeawayAvailabilityResult {
 
 }
 
-
-
 /**
 
  * Take Away uses the customer's current coordinates to resolve the nearest
@@ -1534,11 +1400,7 @@ export const checkCustomerTakeawayAvailability =
 
     validateCoordinates(latitude, longitude);
 
-
-
     const outlets = await Outlet.find({ active: true }).lean();
-
-
 
     if (!outlets.length) {
 
@@ -1564,8 +1426,6 @@ export const checkCustomerTakeawayAvailability =
 
     }
 
-
-
     let nearestOutlet:
 
       | (typeof outlets)[number]
@@ -1574,15 +1434,11 @@ export const checkCustomerTakeawayAvailability =
 
     let nearestDistanceKm = Number.POSITIVE_INFINITY;
 
-
-
     for (const outlet of outlets) {
 
       const outletLatitude = outlet.location?.latitude;
 
       const outletLongitude = outlet.location?.longitude;
-
-
 
       if (
 
@@ -1596,8 +1452,6 @@ export const checkCustomerTakeawayAvailability =
 
       }
 
-
-
       const distanceKm = calculateDistanceKm(
 
         { latitude, longitude },
@@ -1605,8 +1459,6 @@ export const checkCustomerTakeawayAvailability =
         { latitude: outletLatitude, longitude: outletLongitude },
 
       );
-
-
 
       if (distanceKm < nearestDistanceKm) {
 
@@ -1617,8 +1469,6 @@ export const checkCustomerTakeawayAvailability =
       }
 
     }
-
-
 
     if (!nearestOutlet) {
 
@@ -1644,8 +1494,6 @@ export const checkCustomerTakeawayAvailability =
 
     }
 
-
-
     const roundedDistance = Number(nearestDistanceKm.toFixed(2));
 
     const { day } = getCurrentIndiaDayAndMinutes();
@@ -1653,8 +1501,6 @@ export const checkCustomerTakeawayAvailability =
     const currentDaySlots = nearestOutlet.deliverySchedule?.[day] ?? [];
 
     const activeSlotInfo = getActiveDeliverySlotInfo(nearestOutlet);
-
-
 
     const outlet = {
 
@@ -1673,9 +1519,8 @@ export const checkCustomerTakeawayAvailability =
     };
 
     const nextOpeningTime =
+
       getNextDeliveryOpeningTime(nearestOutlet);
-
-
 
     if (!currentDaySlots.length) {
 
@@ -1701,8 +1546,6 @@ export const checkCustomerTakeawayAvailability =
 
     }
 
-
-
     if (!activeSlotInfo) {
 
       return {
@@ -1727,8 +1570,6 @@ export const checkCustomerTakeawayAvailability =
 
     }
 
-
-
     return {
 
       available: true,
@@ -1750,8 +1591,6 @@ export const checkCustomerTakeawayAvailability =
     };
 
   };
-
-
 
 export interface TakeawayOutletOption {
 
@@ -1789,8 +1628,6 @@ export interface TakeawayOutletOption {
 
 }
 
-
-
 export const getCustomerTakeawayOutlets =
 
   async (
@@ -1803,11 +1640,7 @@ export const getCustomerTakeawayOutlets =
 
     validateCoordinates(latitude, longitude);
 
-
-
     const outlets = await Outlet.find({ active: true }).lean();
-
-
 
     return outlets
 
@@ -1839,15 +1672,11 @@ export const getCustomerTakeawayOutlets =
 
         );
 
-
-
         const { day } = getCurrentIndiaDayAndMinutes();
 
         const currentDaySlots = outlet.deliverySchedule?.[day] ?? [];
 
         const activeSlotInfo = getActiveDeliverySlotInfo(outlet);
-
-
 
         const availabilityReason:
 
@@ -1862,8 +1691,6 @@ export const getCustomerTakeawayOutlets =
               ? "AVAILABLE"
 
               : "OUTSIDE_SCHEDULE";
-
-
 
         return {
 
@@ -1895,17 +1722,11 @@ export const getCustomerTakeawayOutlets =
 
   };
 
-
-
-
-
 export const getDeliveryRadiusKm =
 
   (): number =>
 
     DELIVERY_RADIUS_KM;
-
-
 
 export const checkCustomerAddressServiceability =
 
@@ -1937,8 +1758,6 @@ export const checkCustomerAddressServiceability =
 
     }
 
-
-
     if (
 
       !Types.ObjectId.isValid(
@@ -1956,8 +1775,6 @@ export const checkCustomerAddressServiceability =
       );
 
     }
-
-
 
     if (
 
@@ -1981,8 +1798,6 @@ export const checkCustomerAddressServiceability =
 
     }
 
-
-
     const address =
 
       await CustomerAddress.findOne({
@@ -1993,8 +1808,6 @@ export const checkCustomerAddressServiceability =
 
       });
 
-
-
     if (!address) {
 
       throw new Error(
@@ -2004,8 +1817,6 @@ export const checkCustomerAddressServiceability =
       );
 
     }
-
-
 
     return checkCustomerServiceability(
 
