@@ -14,6 +14,10 @@ const DELIVERY_RADIUS_KM = Number(
 
 );
 
+// Canonical Quick Delivery browse fallback. This is the physical Motihari
+// outlet that must be used whenever there is no usable customer location.
+const MOTIHARI_BROWSE_OUTLET_ID = '6a8973b17c63b886ed400ccc';
+
 // Customer delivery charges are based on the pre-discount cart subtotal.
 
 export const getCustomerDeliveryCharge = (
@@ -858,36 +862,30 @@ const resolveFeaturedCollectionOutletId = <T extends {
 /**
  * Resolves the outlet used only for Home/Menu browsing.
  *
- * Priority:
- * 1) nearest serviceable outlet (delivery ON + active schedule/range + overall radius)
- * 2) nearest active outlet as a browse-only fallback
- *
- * This is intentionally separate from checkCustomerServiceability so the
- * existing Header / Cart / Checkout serviceability semantics do not change.
+ * Browse outlet selection is distance-only. It intentionally ignores delivery
+ * enabled/schedule/closed state so Home/Menu continue to represent the closest
+ * physical outlet independently from Quick Delivery availability.
  */
 const resolveCustomerBrowseOutletId = <T extends {
   _id: unknown;
-  deliveryEnabled?: boolean;
-  deliverySchedule?: Partial<Record<
-    DeliveryScheduleDay,
-    Array<{
-      startTime: string;
-      endTime: string;
-      deliveryRangeKm?: number;
-    }>
-  >>;
   location?: {
     latitude?: number;
     longitude?: number;
+    address?: string;
   };
+  code: string;
+  name: string;
 }>(
   outlets: T[],
   latitude: number,
   longitude: number,
 ): string | null => {
-  let nearestActive: { outlet: T; distanceKm: number } | null = null;
-  let nearestServiceable: { outlet: T; distanceKm: number } | null = null;
+  let nearest: { outlet: T; distanceKm: number } | null = null;
 
+  // Browse outlet selection is intentionally independent from delivery
+  // availability. The closest physical Pizza With Yaar outlet supplies
+  // Home/Menu context even when delivery is OFF, outside schedule, closed,
+  // or otherwise unavailable.
   for (const outlet of outlets) {
     const outletLatitude = outlet.location?.latitude;
     const outletLongitude = outlet.location?.longitude;
@@ -904,28 +902,59 @@ const resolveCustomerBrowseOutletId = <T extends {
       { latitude: outletLatitude, longitude: outletLongitude },
     );
 
-    if (!nearestActive || distanceKm < nearestActive.distanceKm) {
-      nearestActive = { outlet, distanceKm };
-    }
-
-    if (distanceKm > DELIVERY_RADIUS_KM) continue;
-    if (outlet.deliveryEnabled === false) continue;
-
-    const activeRange = getActiveDeliverySlotRangeKm(outlet);
-
-    if (activeRange == null || distanceKm > activeRange) continue;
-
-    if (
-      !nearestServiceable ||
-      distanceKm < nearestServiceable.distanceKm
-    ) {
-      nearestServiceable = { outlet, distanceKm };
+    if (!nearest || distanceKm < nearest.distanceKm) {
+      nearest = { outlet, distanceKm };
     }
   }
 
-  return String(
-    nearestServiceable?.outlet._id ?? nearestActive?.outlet._id ?? '',
-  ).trim() || null;
+  if (nearest) {
+    return String(nearest.outlet._id);
+  }
+
+  return null;
+};
+
+/**
+ * Resolve the browse fallback used when there is no usable customer
+ * location. This is browse-only and must never be used to claim delivery
+ * availability. Motihari is identified by its canonical outlet ID so the
+ * fallback cannot drift with names, addresses, or operational flags.
+ */
+const resolveDefaultBrowseOutletId = <T extends {
+  _id: unknown;
+  code: string;
+  name: string;
+  location?: {
+    address?: string;
+    latitude?: number;
+    longitude?: number;
+  };
+}>(outlets: T[]): string | null => {
+  // The product requirement defines Motihari by its canonical database ID.
+  // Do not infer the fallback from address/name/isMain because those can drift
+  // independently of the actual physical outlet record.
+  const motihari = outlets.find(
+    (outlet) => String(outlet._id) === MOTIHARI_BROWSE_OUTLET_ID,
+  );
+
+  return motihari ? MOTIHARI_BROWSE_OUTLET_ID : null;
+};
+
+export const getDefaultCustomerBrowseOutlet = async () => {
+  const outlet = await Outlet.findById(MOTIHARI_BROWSE_OUTLET_ID).lean();
+
+  if (!outlet) {
+    return null;
+  }
+
+  return {
+    id: String(outlet._id),
+    code: outlet.code,
+    name: outlet.name,
+    address: outlet.location?.address ?? "",
+    latitude: outlet.location?.latitude ?? 0,
+    longitude: outlet.location?.longitude ?? 0,
+  };
 };
 
 
@@ -971,20 +1000,18 @@ export const checkCustomerServiceability =
 
     }
 
-    const outlets =
-
-      await Outlet.find({
-
-        active: true,
-
-      }).lean();
+    // Load all outlets once. Delivery/order eligibility continues to use the
+    // operational subset, while browse selection uses every physical outlet.
+    const allOutlets = await Outlet.find({}).lean();
+    const outlets = allOutlets.filter((outlet) => outlet.active !== false);
+    const browseOutlets = allOutlets;
 
     const browseOutletId =
       resolveCustomerBrowseOutletId(
-        outlets,
+        browseOutlets,
         latitude,
         longitude,
-      );
+      ) ?? resolveDefaultBrowseOutletId(browseOutlets);
 
     if (!outlets.length) {
 
@@ -1130,13 +1157,24 @@ export const checkCustomerServiceability =
 
         available: false,
 
-        availabilityReason: "NO_OUTLETS",
+        availabilityReason: "OUT_OF_RANGE",
 
-        distanceKm: null,
+        distanceKm: roundedDistance,
 
         deliveryCharge: null,
 
-        outlet: null,
+        deliveryRangeKm: DELIVERY_RADIUS_KM,
+
+        deliveryWindow: null,
+
+        outlet: {
+          id: nearestOutlet._id.toString(),
+          code: nearestOutlet.code,
+          name: nearestOutlet.name,
+          address: nearestOutlet.location?.address ?? "",
+          latitude: nearestOutlet.location?.latitude ?? 0,
+          longitude: nearestOutlet.location?.longitude ?? 0,
+        },
 
         browseOutletId,
 

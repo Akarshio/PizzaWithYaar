@@ -4,6 +4,7 @@ import { requireCustomerAuth } from "../customers/customerAuth.middleware.js";
 import { createRateLimiter } from "../../middleware/rateLimit.middleware.js";
 import {
   autocompleteController,
+  defaultBrowseOutletController,
   confirmLocationController,
   placeDetailsController,
   resolveCurrentLocationController,
@@ -31,6 +32,11 @@ router.post(
   "/resolve",
   publicLocationRateLimiter,
   resolveCurrentLocationController,
+);
+router.get(
+  "/default-browse-outlet",
+  publicLocationRateLimiter,
+  defaultBrowseOutletController,
 );
 router.post(
   "/autocomplete",
