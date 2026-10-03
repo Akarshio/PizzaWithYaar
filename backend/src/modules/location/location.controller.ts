@@ -7,6 +7,7 @@ import {
   getCustomerTakeawayOutlets,
   getCustomerDeliveryCharge,
   getDeliveryRadiusKm,
+  getDefaultCustomerBrowseOutlet,
 } from "../serviceability/serviceability.service.js";
 
 import {
@@ -112,6 +113,29 @@ const parseOptionalCartValue = (
  * coordinates only — no customer/session state — and returns the same
  * address + serviceability shape the authenticated endpoints use.
  */
+export const defaultBrowseOutletController =
+  async (
+    _req: Request,
+    res: Response,
+  ): Promise<void> => {
+    try {
+      const outlet = await getDefaultCustomerBrowseOutlet();
+
+      res.status(200).json({
+        success: true,
+        data: { outlet },
+      });
+    } catch (error) {
+      res.status(500).json({
+        success: false,
+        message:
+          error instanceof Error
+            ? error.message
+            : "Failed to resolve default browse outlet",
+      });
+    }
+  };
+
 export const resolveCurrentLocationController =
   async (
     req: Request,
