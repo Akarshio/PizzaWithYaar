@@ -1,6 +1,6 @@
 import mongoose from "mongoose";
-import { Order } from "../orders/order.model.js";
-import CollectionPromotionUsageModel from "./collection-promotion-usage.model.js";
+import { Order, type IOrderCollectionPromotion } from "../orders/order.model.js";
+import CollectionPromotionUsageModel, { type CollectionPromotionUsageScope } from "./collection-promotion-usage.model.js";
 import type { CollectionPublicPromotion } from "./featured-collection.types.js";
 
 const DEFAULT_TIMEZONE = "Asia/Kolkata";
@@ -58,13 +58,13 @@ export const assertPromotionCustomerEligibility = async (
 
 const reserveScope = async (
   promotionId: string,
-  scope: "customer" | "day" | "campaign",
+  scope: CollectionPromotionUsageScope,
   scopeKey: string,
   limit: number,
   session: mongoose.ClientSession,
-) => {
+): Promise<{ scope: CollectionPromotionUsageScope; scopeKey: string } | null> => {
   const normalizedLimit = Math.floor(limit);
-  if (!Number.isFinite(normalizedLimit) || normalizedLimit < 1) return;
+  if (!Number.isFinite(normalizedLimit) || normalizedLimit < 1) return null;
 
   try {
     const record = await CollectionPromotionUsageModel.findOneAndUpdate(
@@ -92,6 +92,8 @@ const reserveScope = async (
     if (!record || record.count > normalizedLimit) {
       throw new Error("Featured Collection promotion usage limit has been reached");
     }
+
+    return { scope, scopeKey };
   } catch (error) {
     if (error instanceof Error && /duplicate key/i.test(error.message)) {
       throw new Error("Featured Collection promotion usage limit has been reached");
@@ -105,38 +107,72 @@ export const reservePromotionUsage = async (
   customerId: string,
   session: mongoose.ClientSession,
 ) => {
+  const reservations: Array<{ scope: CollectionPromotionUsageScope; scopeKey: string }> = [];
   const limits = promotion.config.limits;
-  if (!limits) return;
+  if (!limits) return reservations;
 
   const timezone = promotion.config.schedule?.timezone || DEFAULT_TIMEZONE;
 
   if (limits.perCustomer != null) {
-    await reserveScope(
+    const reservation = await reserveScope(
       promotion.id,
       "customer",
       customerId,
       limits.perCustomer,
       session,
     );
+    if (reservation) reservations.push(reservation);
   }
 
   if (limits.daily != null) {
-    await reserveScope(
+    const reservation = await reserveScope(
       promotion.id,
       "day",
       getLocalDateKey(new Date(), timezone),
       limits.daily,
       session,
     );
+    if (reservation) reservations.push(reservation);
   }
 
   if (limits.campaign != null) {
-    await reserveScope(
+    const reservation = await reserveScope(
       promotion.id,
       "campaign",
       "global",
       limits.campaign,
       session,
     );
+    if (reservation) reservations.push(reservation);
+  }
+
+  return reservations;
+};
+
+export const releasePromotionUsageForFailedOrder = async (
+  promotions: IOrderCollectionPromotion[] | undefined,
+  session: mongoose.ClientSession,
+) => {
+  if (!Array.isArray(promotions) || promotions.length === 0) {
+    return;
+  }
+
+  for (const promotion of promotions) {
+    const reservations = Array.isArray(promotion.usageReservations)
+      ? promotion.usageReservations
+      : [];
+
+    for (const reservation of reservations) {
+      await CollectionPromotionUsageModel.updateOne(
+        {
+          promotionId: promotion.promotionId,
+          scope: reservation.scope,
+          scopeKey: reservation.scopeKey,
+          count: { $gt: 0 },
+        },
+        { $inc: { count: -1 } },
+        { session },
+      );
+    }
   }
 };

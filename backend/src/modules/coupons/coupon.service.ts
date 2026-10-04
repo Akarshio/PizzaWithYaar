@@ -102,11 +102,31 @@ const calculateDiscount = (
 
 const hasPreviousCustomerOrder = async (
   customerId: mongoose.Types.ObjectId,
+  excludedOrderId?: mongoose.Types.ObjectId,
+  session?: mongoose.ClientSession,
 ): Promise<boolean> => {
-  const existing = await Order.exists({
+  const query = {
     customerId,
-    source: "customer_app",
-  });
+    source: "customer_app" as const,
+    // A real customer order permanently consumes new-user eligibility.
+    // The only customer-app records that must be ignored are UPI payment
+    // attempts which never reached a successful payment. COD orders count as
+    // real orders even while their cash payment is still pending, and a
+    // previously paid UPI order still counts even if it was later cancelled
+    // or refunded.
+    $or: [
+      { paymentMethod: { $ne: "upi" as const } },
+      { paymentMethod: "upi" as const, paymentStatus: "paid" as const },
+    ],
+    ...(excludedOrderId ? { _id: { $ne: excludedOrderId } } : {}),
+  };
+
+  const queryResult = Order.exists(query);
+  if (session) {
+    queryResult.session(session);
+  }
+
+  const existing = await queryResult;
 
   return Boolean(existing);
 };
@@ -402,11 +422,11 @@ export const claimCouponForOrder = async (
   }
 
   if (coupon.type === "new_user") {
-    const previousOrder = await Order.exists({
-      customerId: data.customerId,
-      source: "customer_app",
-      _id: { $ne: data.orderId },
-    }).session(session);
+    const previousOrder = await hasPreviousCustomerOrder(
+      data.customerId,
+      data.orderId,
+      session,
+    );
 
     if (previousOrder) {
       throw new Error("This coupon is only for your first order");
@@ -475,6 +495,79 @@ export const claimCouponForOrder = async (
   );
 
   return coupon;
+};
+
+
+
+// ============================================================
+// CUSTOMER UPI - RELEASE UNPAID COUPON RESERVATION
+//
+// A terminally failed UPI attempt only releases a coupon reservation when
+// this exact order has a persisted CouponRedemption. That redemption is the
+// source of truth for whether this order actually consumed coupon usage.
+// ============================================================
+
+export const releaseCouponReservationForFailedOrder = async (
+  session: mongoose.ClientSession,
+  order: InstanceType<typeof Order>,
+) => {
+  if (!order.customerId || !order.coupon?.couponId) {
+    return;
+  }
+
+  const couponId = order.coupon.couponId;
+  const customerId = order.customerId;
+
+  const redemption = await CouponRedemption.findOne({
+    couponId,
+    customerId,
+    orderId: order._id,
+  }).session(session);
+
+  if (!redemption) {
+    return;
+  }
+
+  await CustomerCoupon.updateOne(
+    {
+      _id: couponId,
+      usedCount: { $gt: 0 },
+    },
+    { $inc: { usedCount: -1 } },
+    { session },
+  );
+
+  await CouponRedemption.deleteOne({
+    _id: redemption._id,
+  }).session(session);
+
+  const usage = await CouponUsage.findOne({
+    couponId,
+    customerId,
+  }).session(session);
+
+  if (!usage) {
+    return;
+  }
+
+  usage.usedCount = Math.max(0, usage.usedCount - 1);
+
+  const latestRemainingRedemption = await CouponRedemption.findOne({
+    couponId,
+    customerId,
+  })
+    .sort({ createdAt: -1, _id: -1 })
+    .session(session);
+
+  if (latestRemainingRedemption) {
+    usage.lastOrderId = latestRemainingRedemption.orderReference;
+    usage.lastUsedAt = latestRemainingRedemption.createdAt;
+  } else {
+    usage.lastOrderId = undefined;
+    usage.lastUsedAt = undefined;
+  }
+
+  await usage.save({ session });
 };
 
 export const createCoupon = async (data: {

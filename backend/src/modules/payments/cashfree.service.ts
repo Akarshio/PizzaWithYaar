@@ -5,6 +5,8 @@ import mongoose from "mongoose";
 import { Order } from "../orders/order.model.js";
 import { Payment } from "./payment.model.js";
 import { createAuditLog } from "../audit/audit.service.js";
+import { releaseCouponReservationForFailedOrder } from "../coupons/coupon.service.js";
+import { releasePromotionUsageForFailedOrder } from "../featured-collections/collection-promotion.usage.js";
 import { sendCustomerOrderPush } from "../customers/customerOrderPush.service.js";
 import { sendRestaurantNewOrderFcm } from "../devices/restaurantOrderNotification.service.js";
 
@@ -84,6 +86,8 @@ interface CashfreePaymentTransaction {
   payment_amount?: number;
   order_amount?: number;
   payment_group?: string;
+  payment_time?: string;
+  payment_completion_time?: string;
 }
 
 const toCashfreePaymentId = (value: unknown): string | undefined => {
@@ -236,6 +240,131 @@ const markCustomerCashfreeSuccess = async (
       });
     } catch (error) {
       console.error("Cashfree restaurant push failed after commit:", error);
+    }
+  }
+
+  return result;
+};
+
+
+const markCustomerCashfreeFailure = async (
+  paymentId: string,
+  transaction: CashfreePaymentTransaction,
+  cashfreeOrderId: string,
+) => {
+  const session = await mongoose.startSession();
+
+  let result: {
+    alreadyFinalized: boolean;
+    payment: InstanceType<typeof Payment>;
+    order: InstanceType<typeof Order>;
+  };
+
+  try {
+    result = await session.withTransaction(async () => {
+      const payment = await Payment.findOne({
+        _id: paymentId,
+        method: "upi",
+      }).session(session);
+
+      if (!payment) {
+        throw new Error("Cashfree payment record not found");
+      }
+
+      const order = await Order.findOne({
+        _id: payment.orderId,
+        source: "customer_app",
+      }).session(session);
+
+      if (!order) {
+        throw new Error("Associated customer order not found");
+      }
+
+      if (payment.status === "paid") {
+        return {
+          alreadyFinalized: true,
+          payment,
+          order,
+        };
+      }
+
+      if (payment.status === "failed") {
+        return {
+          alreadyFinalized: true,
+          payment,
+          order,
+        };
+      }
+
+      const now = new Date();
+      const normalizedCashfreeStatus = String(
+        transaction.payment_status || "FAILED",
+      ).toUpperCase();
+      const cancelled = ["CANCELLED", "CANCELED"].includes(
+        normalizedCashfreeStatus,
+      );
+
+      payment.status = "failed";
+      payment.cashfreeOrderId = cashfreeOrderId;
+      payment.cashfreePaymentId = toCashfreePaymentId(
+        transaction.cf_payment_id,
+      );
+      payment.cashfreeBankReference =
+        transaction.bank_reference?.trim() || undefined;
+      payment.cashfreeStatus = normalizedCashfreeStatus;
+      payment.cashfreeLastCheckedAt = now;
+      payment.upiStatus = cancelled ? "cancelled" : "failed";
+      payment.upiResponseMessage =
+        transaction.payment_message?.trim() || payment.upiResponseMessage;
+      payment.upiLastCallbackAt = now;
+
+      order.paymentStatus = "failed";
+      order.orderStatus = "cancelled";
+      order.cancelledAt = now;
+      order.cancellationReason = cancelled
+        ? "UPI payment cancelled"
+        : normalizedCashfreeStatus === "EXPIRED"
+          ? "UPI payment expired"
+          : "UPI payment failed";
+
+      await releaseCouponReservationForFailedOrder(session, order);
+      await releasePromotionUsageForFailedOrder(
+        order.collectionPromotions,
+        session,
+      );
+
+      await payment.save({ session });
+      await order.save({ session });
+
+      return {
+        alreadyFinalized: false,
+        payment,
+        order,
+      };
+    });
+  } finally {
+    await session.endSession();
+  }
+
+  if (!result.alreadyFinalized) {
+    try {
+      await createAuditLog({
+        action: "PAYMENT_FAILED",
+        orderId: result.order.orderId,
+        paymentId: result.payment._id,
+        deviceId: "CUSTOMER-CASHFREE",
+        metadata: {
+          method: result.payment.method,
+          amount: result.payment.amount,
+          transactionId: result.payment.transactionId || null,
+          cashfreeOrderId: result.payment.cashfreeOrderId || null,
+          cashfreePaymentId: result.payment.cashfreePaymentId || null,
+          cashfreeStatus: result.payment.cashfreeStatus || null,
+          upiStatus: result.payment.upiStatus || null,
+        },
+      });
+    } catch (error) {
+      console.error("Cashfree payment failure audit log failed after commit:", error);
     }
   }
 
@@ -424,25 +553,63 @@ export const syncCashfreeCustomerPayment = async (
     };
   }
 
+  if (payment.status === "failed" || order.orderStatus === "cancelled") {
+    return {
+      status: "FAILED",
+      paymentId: String(payment._id),
+      orderId: order.orderId,
+      cashfreeOrderId: payment.cashfreeOrderId || "",
+      cashfreePaymentId: payment.cashfreePaymentId,
+      bankReference: payment.cashfreeBankReference,
+      paymentMessage: payment.upiResponseMessage,
+      cashfreeStatus: payment.cashfreeStatus || "FAILED",
+    };
+  }
+
   if (!payment.cashfreeOrderId) {
     throw new Error("Cashfree order has not been created yet");
   }
 
   const transactions = await getPaymentTransactions(payment.cashfreeOrderId);
-  const successTransaction = transactions.find(
-    (item) => String(item.payment_status || "").toUpperCase() === "SUCCESS",
-  );
-  const pendingTransaction = transactions.find(
-    (item) => String(item.payment_status || "").toUpperCase() === "PENDING",
-  );
-  const failedTransaction = transactions.find((item) =>
-    ["FAILED", "USER_DROPPED", "CANCELLED", "CANCELED", "EXPIRED"].includes(
-      String(item.payment_status || "").toUpperCase(),
-    ),
-  );
+  const terminalFailureStatuses = new Set([
+    "FAILED",
+    "USER_DROPPED",
+    "CANCELLED",
+    "CANCELED",
+    "EXPIRED",
+  ]);
 
+  const transactionTimestamp = (transaction: CashfreePaymentTransaction) => {
+    const candidates = [
+      transaction.payment_completion_time,
+      transaction.payment_time,
+    ];
+
+    for (const value of candidates) {
+      const timestamp = value ? Date.parse(value) : Number.NaN;
+      if (Number.isFinite(timestamp)) return timestamp;
+    }
+
+    const paymentId = Number(transaction.cf_payment_id);
+    return Number.isFinite(paymentId) ? paymentId : 0;
+  };
+
+  const orderedTransactions = [...transactions].sort((a, b) => {
+    const timeDelta = transactionTimestamp(a) - transactionTimestamp(b);
+    if (timeDelta !== 0) return timeDelta;
+
+    return String(a.cf_payment_id ?? "").localeCompare(
+      String(b.cf_payment_id ?? ""),
+      undefined,
+      { numeric: true },
+    );
+  });
+
+  const latestTransaction = orderedTransactions.at(-1);
   const checkedAt = new Date();
-  const latestTransaction = successTransaction || pendingTransaction || transactions.at(-1);
+  const latestStatus = String(
+    latestTransaction?.payment_status || "PENDING",
+  ).toUpperCase();
 
   payment.cashfreeLastCheckedAt = checkedAt;
   if (latestTransaction?.payment_status) {
@@ -460,17 +627,17 @@ export const syncCashfreeCustomerPayment = async (
 
   await payment.save();
 
-  if (successTransaction) {
+  if (latestTransaction && latestStatus === "SUCCESS") {
     if (
-      successTransaction.payment_amount !== undefined &&
-      Number(successTransaction.payment_amount) !== Number(payment.amount)
+      latestTransaction.payment_amount !== undefined &&
+      Number(latestTransaction.payment_amount) !== Number(payment.amount)
     ) {
       throw new Error("Cashfree payment amount does not match the order amount");
     }
 
     const finalized = await markCustomerCashfreeSuccess(
       String(payment._id),
-      successTransaction,
+      latestTransaction,
       payment.cashfreeOrderId,
     );
 
@@ -479,39 +646,63 @@ export const syncCashfreeCustomerPayment = async (
       paymentId: String(finalized.payment._id),
       orderId: finalized.order.orderId,
       cashfreeOrderId: payment.cashfreeOrderId,
-      cashfreePaymentId:
-        finalized.payment.cashfreePaymentId,
-      bankReference:
-        finalized.payment.cashfreeBankReference,
-      paymentMessage:
-        finalized.payment.upiResponseMessage,
+      cashfreePaymentId: finalized.payment.cashfreePaymentId,
+      bankReference: finalized.payment.cashfreeBankReference,
+      paymentMessage: finalized.payment.upiResponseMessage,
       cashfreeStatus: "SUCCESS",
     };
   }
 
-  // No transaction yet is not a payment failure. It means checkout has not
-  // produced a Cashfree payment record (or it is not visible yet).
-  const status: CashfreePaymentState = failedTransaction
-    ? "FAILED"
-    : "PENDING";
+  // No transaction yet, or the latest transaction is still in flight/unknown,
+  // is never treated as terminal failure. The backend remains conservative
+  // until Cashfree reports a terminal state.
+  const status: CashfreePaymentState =
+    terminalFailureStatuses.has(latestStatus) ? "FAILED" : "PENDING";
 
   if (status === "PENDING") {
     payment.upiStatus = "unknown";
-  } else {
-    payment.upiStatus = "failed";
+    await payment.save();
+
+    return {
+      status,
+      paymentId: String(payment._id),
+      orderId: order.orderId,
+      cashfreeOrderId: payment.cashfreeOrderId,
+      cashfreePaymentId: payment.cashfreePaymentId,
+      bankReference: payment.cashfreeBankReference,
+      paymentMessage: payment.upiResponseMessage,
+      cashfreeStatus: payment.cashfreeStatus,
+    };
   }
 
-  await payment.save();
+  if (!latestTransaction) {
+    return {
+      status: "PENDING",
+      paymentId: String(payment._id),
+      orderId: order.orderId,
+      cashfreeOrderId: payment.cashfreeOrderId,
+      cashfreePaymentId: payment.cashfreePaymentId,
+      bankReference: payment.cashfreeBankReference,
+      paymentMessage: payment.upiResponseMessage,
+      cashfreeStatus: payment.cashfreeStatus,
+    };
+  }
+
+  const finalized = await markCustomerCashfreeFailure(
+    String(payment._id),
+    latestTransaction,
+    payment.cashfreeOrderId,
+  );
 
   return {
-    status,
-    paymentId: String(payment._id),
-    orderId: order.orderId,
+    status: "FAILED",
+    paymentId: String(finalized.payment._id),
+    orderId: finalized.order.orderId,
     cashfreeOrderId: payment.cashfreeOrderId,
-    cashfreePaymentId: payment.cashfreePaymentId,
-    bankReference: payment.cashfreeBankReference,
-    paymentMessage: payment.upiResponseMessage,
-    cashfreeStatus: payment.cashfreeStatus,
+    cashfreePaymentId: finalized.payment.cashfreePaymentId,
+    bankReference: finalized.payment.cashfreeBankReference,
+    paymentMessage: finalized.payment.upiResponseMessage,
+    cashfreeStatus: finalized.payment.cashfreeStatus,
   };
 };
 
