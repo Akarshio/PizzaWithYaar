@@ -33,6 +33,16 @@ import {
   verifyCashfreeWebhookSignature,
 } from "./cashfree.service.js";
 
+import {
+  findPaymentAttemptById,
+  getBlockingCustomerPaymentAttempt,
+  requestPaymentAttemptCancellation,
+} from "./payment-attempt.service.js";
+
+import {
+  reconcilePaymentAttempts,
+} from "./payment-attempt.worker.js";
+
 
 // ============================================================
 // CUSTOMER - UPI CONFIG
@@ -253,6 +263,149 @@ type RawBodyRequest = Request & {
   rawBody?: Buffer;
 };
 
+
+// ============================================================
+// INTERNAL - PAYMENT ATTEMPT RECONCILIATION
+//
+// Cloud Scheduler/Cloud Run Job can invoke this endpoint. The
+// process-local timer remains only as a best-effort fallback.
+// ============================================================
+
+export const reconcilePaymentAttemptsController = async (
+  req: Request,
+  res: Response,
+): Promise<void> => {
+  const expectedSecret = process.env.PWY_PAYMENT_RECONCILIATION_SECRET?.trim();
+  const suppliedSecret = String(req.header("x-pwy-reconciliation-secret") ?? "").trim();
+
+  if (!expectedSecret || suppliedSecret !== expectedSecret) {
+    res.status(401).json({ success: false, message: "Unauthorized" });
+    return;
+  }
+
+  try {
+    await reconcilePaymentAttempts();
+    res.status(200).json({ success: true });
+  } catch (error) {
+    console.error("Payment reconciliation endpoint failed:", error);
+    res.status(500).json({
+      success: false,
+      message: error instanceof Error ? error.message : "Payment reconciliation failed",
+    });
+  }
+};
+
+
+// ============================================================
+// CUSTOMER - ACTIVE PAYMENT ATTEMPT
+// ============================================================
+
+export const getCustomerActivePaymentAttemptController =
+  async (
+    req: AuthenticatedCustomerRequest,
+    res: Response,
+  ): Promise<void> => {
+    try {
+      const customerId = req.customer?.id;
+      if (!customerId) {
+        res.status(401).json({ success: false, message: "Customer authentication required" });
+        return;
+      }
+
+      const attempt = await getBlockingCustomerPaymentAttempt(customerId);
+      res.status(200).json({
+        success: true,
+        data: attempt,
+      });
+    } catch (error) {
+      console.error("Get active customer payment attempt error:", error);
+      res.status(400).json({
+        success: false,
+        message: error instanceof Error ? error.message : "Failed to load active payment",
+      });
+    }
+  };
+
+export const getCustomerPaymentAttemptStatusController =
+  async (
+    req: AuthenticatedCustomerRequest & { params: { attemptId: string } },
+    res: Response,
+  ): Promise<void> => {
+    try {
+      const customerId = req.customer?.id;
+      const attemptId = String(req.params.attemptId || "").trim();
+      if (!customerId) {
+        res.status(401).json({ success: false, message: "Customer authentication required" });
+        return;
+      }
+      if (!attemptId) {
+        res.status(400).json({ success: false, message: "Payment attempt ID is required" });
+        return;
+      }
+
+      const attempt = await findPaymentAttemptById(attemptId, customerId);
+      if (!attempt) {
+        res.status(404).json({ success: false, message: "Payment attempt not found" });
+        return;
+      }
+
+      const result = await syncCashfreeCustomerPayment(
+        String(attempt.paymentId),
+        customerId,
+      );
+      const refreshed = await findPaymentAttemptById(attemptId, customerId);
+      res.status(200).json({
+        success: true,
+        data: {
+          ...refreshed,
+          status: result.status,
+          attemptStatus: refreshed?.status ?? result.status,
+          cashfreeOrderId: result.cashfreeOrderId ?? refreshed?.cashfreeOrderId,
+          cashfreePaymentId: result.cashfreePaymentId ?? refreshed?.cashfreePaymentId,
+          cashfreeStatus: result.cashfreeStatus ?? refreshed?.lastCashfreeStatus,
+          reconciliationDeadlineAt:
+            refreshed?.reconciliationDeadlineAt ??
+            result.reconciliationDeadlineAt,
+          syncStatus: result.status,
+        },
+      });
+    } catch (error) {
+      console.error("Get customer payment attempt status error:", error);
+      res.status(400).json({
+        success: false,
+        message: error instanceof Error ? error.message : "Failed to load payment attempt status",
+      });
+    }
+  };
+
+export const cancelCustomerPaymentAttemptController =
+  async (
+    req: AuthenticatedCustomerRequest & { params: { attemptId: string } },
+    res: Response,
+  ): Promise<void> => {
+    try {
+      const customerId = req.customer?.id;
+      const attemptId = String(req.params.attemptId || "").trim();
+      if (!customerId) {
+        res.status(401).json({ success: false, message: "Customer authentication required" });
+        return;
+      }
+      if (!attemptId) {
+        res.status(400).json({ success: false, message: "Payment attempt ID is required" });
+        return;
+      }
+
+      const attempt = await requestPaymentAttemptCancellation(attemptId, customerId);
+      res.status(200).json({ success: true, data: attempt });
+    } catch (error) {
+      console.error("Cancel customer payment attempt error:", error);
+      res.status(400).json({
+        success: false,
+        message: error instanceof Error ? error.message : "Failed to cancel payment attempt",
+      });
+    }
+  };
+
 // ============================================================
 // CASHFREE WEBHOOK
 //
@@ -284,7 +437,7 @@ export const cashfreeWebhookController =
         rawBody,
       );
 
-      const result = await processCashfreeWebhook(rawBody);
+      const result = await processCashfreeWebhook(rawBody, timestamp);
 
       res.status(200).json({
         success: true,

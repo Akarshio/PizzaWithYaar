@@ -935,6 +935,7 @@ export const createCustomerOrderController =
         fulfillmentType,
         latitude,
         longitude,
+        paymentAttemptFingerprint,
       } =
         req.body ?? {};
 
@@ -1043,6 +1044,11 @@ export const createCustomerOrderController =
           ...(rawIdempotencyKey
             ? { idempotencyKey: rawIdempotencyKey }
             : {}),
+          ...(paymentMethod === "upi" &&
+          typeof paymentAttemptFingerprint === "string" &&
+          paymentAttemptFingerprint.trim()
+            ? { paymentAttemptFingerprint: paymentAttemptFingerprint.trim() }
+            : {}),
         };
 
       const result =
@@ -1058,6 +1064,7 @@ export const createCustomerOrderController =
         success: true,
         data: result.order,
         payment: result.payment,
+        paymentAttempt: result.paymentAttempt ?? null,
         idempotentReplay: result.idempotentReplay === true,
       });
     } catch (error) {

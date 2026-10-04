@@ -13,6 +13,10 @@ import {
   createCustomerCashfreeOrderController,
   getCustomerCashfreePaymentStatusController,
   cashfreeWebhookController,
+  getCustomerActivePaymentAttemptController,
+  getCustomerPaymentAttemptStatusController,
+  cancelCustomerPaymentAttemptController,
+  reconcilePaymentAttemptsController,
 } from "./payment.controller.js";
 
 import {
@@ -91,6 +95,15 @@ router.post(
 );
 
 // ============================================================
+// INTERNAL - PAYMENT ATTEMPT RECONCILIATION
+// ============================================================
+
+router.post(
+  "/internal/reconcile-attempts",
+  reconcilePaymentAttemptsController,
+);
+
+// ============================================================
 // CUSTOMER - UPI / CASHFREE
 //
 // These routes intentionally sit before counter authentication.
@@ -106,6 +119,25 @@ router.get(
   "/customer/cashfree/payment/:paymentId/status",
   requireCustomerAuth,
   getCustomerCashfreePaymentStatusController,
+);
+
+
+router.get(
+  "/customer/cashfree/attempt/active",
+  requireCustomerAuth,
+  getCustomerActivePaymentAttemptController,
+);
+
+router.get(
+  "/customer/cashfree/attempt/:attemptId/status",
+  requireCustomerAuth,
+  getCustomerPaymentAttemptStatusController,
+);
+
+router.post(
+  "/customer/cashfree/attempt/:attemptId/cancel-request",
+  requireCustomerAuth,
+  cancelCustomerPaymentAttemptController,
 );
 
 router.get(

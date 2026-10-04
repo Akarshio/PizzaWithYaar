@@ -8,8 +8,8 @@ import {
 import {
   Payment,
   PaymentMethod,
-  type CustomerUpiStatus,
 } from "./payment.model.js";
+import type { IPaymentAttempt } from "./payment-attempt.model.js";
 
 import {
   generateUpiQr,
@@ -38,6 +38,12 @@ import {
 import {
   sendCustomerOrderPush,
 } from "../customers/customerOrderPush.service.js";
+
+import {
+  appendPaymentAttemptTransitionInPlace,
+  ensurePaymentAttemptForPayment,
+  isBlockingPaymentAttempt,
+} from "./payment-attempt.service.js";
 
 
 // ============================================================
@@ -117,19 +123,11 @@ export const recordCustomerUpiResult = async (
     message?: string;
   },
 ) => {
-  if (!customerId?.trim()) {
-    throw new Error("Customer is required");
-  }
-
-  if (!mongoose.Types.ObjectId.isValid(input.paymentId)) {
-    throw new Error("Invalid payment ID");
-  }
+  if (!customerId?.trim()) throw new Error("Customer is required");
+  if (!mongoose.Types.ObjectId.isValid(input.paymentId)) throw new Error("Invalid payment ID");
 
   const appPackage = input.appPackage?.trim();
-  if (!appPackage) {
-    throw new Error("UPI app package is required");
-  }
-
+  if (!appPackage) throw new Error("UPI app package is required");
   if (!input.appVerified || !isTrustedCustomerUpiPackage(appPackage)) {
     throw new Error("UPI app verification failed");
   }
@@ -140,14 +138,14 @@ export const recordCustomerUpiResult = async (
   }
 
   const transactionReference = input.transactionReference?.trim();
-  if (!transactionReference) {
-    throw new Error("Transaction reference is required");
-  }
+  if (!transactionReference) throw new Error("Transaction reference is required");
 
   type CustomerUpiResult = {
     payment: InstanceType<typeof Payment>;
     order: InstanceType<typeof Order>;
+    attempt: IPaymentAttempt;
     alreadyFinalized: boolean;
+    stale: boolean;
     status: "SUCCESS" | "FAILED" | "CANCELLED" | "UNKNOWN";
   };
 
@@ -155,136 +153,137 @@ export const recordCustomerUpiResult = async (
   let result: CustomerUpiResult;
 
   try {
-    result = await session.withTransaction(
-      async (): Promise<CustomerUpiResult> => {
-        const payment = await Payment.findOne({
-          _id: input.paymentId,
-          customerId: customerId.trim(),
-          method: "upi",
-        }).session(session);
+    result = await session.withTransaction(async (): Promise<CustomerUpiResult> => {
+      const payment = await Payment.findOne({
+        _id: input.paymentId,
+        customerId: customerId.trim(),
+        method: "upi",
+      }).session(session);
+      if (!payment) throw new Error("UPI payment not found");
 
-        if (!payment) {
-          throw new Error("UPI payment not found");
-        }
+      const expectedReference = payment.upiTransactionReference || payment.orderReference;
+      if (expectedReference !== transactionReference) {
+        throw new Error("Transaction reference mismatch");
+      }
 
-        const expectedReference =
-          payment.upiTransactionReference || payment.orderReference;
+      const order = await Order.findOne({
+        _id: payment.orderId,
+        customerId: customerId.trim(),
+        source: "customer_app",
+      }).session(session);
+      if (!order) throw new Error("Associated customer order not found");
 
-        if (expectedReference !== transactionReference) {
-          throw new Error("Transaction reference mismatch");
-        }
+      const attempt = await ensurePaymentAttemptForPayment(payment, session);
+      if (!attempt) throw new Error("Payment attempt record not found");
 
-        const order = await Order.findOne({
-          _id: payment.orderId,
-          customerId: customerId.trim(),
-          source: "customer_app",
-        }).session(session);
+      if (payment.status === "paid" && attempt.status === "SUCCESS") {
+        return { payment, order, attempt, alreadyFinalized: true, stale: false, status: "SUCCESS" };
+      }
 
-        if (!order) {
-          throw new Error("Associated customer order not found");
-        }
+      const now = new Date();
+      payment.upiAppPackage = appPackage;
+      payment.upiAppVerified = true;
+      payment.upiProviderTransactionId = input.providerTransactionId?.trim() || undefined;
+      payment.upiResponseCode = input.responseCode?.trim() || undefined;
+      payment.upiResponseMessage = input.message?.trim() || undefined;
+      payment.upiStatus =
+        input.status === "SUCCESS" ? "success" :
+        input.status === "FAILED" ? "failed" :
+        input.status === "CANCELLED" ? "cancelled" :
+        "unknown";
+      payment.upiLastCallbackAt = now;
 
-        // A terminal payment can never be downgraded or upgraded by a later
-        // callback. A retry gets a new payment attempt/order instead.
-        if (payment.status === "paid") {
-          return {
-            payment,
-            order,
-            alreadyFinalized: true,
-            status: "SUCCESS",
-          };
-        }
+      const activeAttempt = isBlockingPaymentAttempt(attempt.status);
 
-        if (payment.status === "failed") {
-          return {
-            payment,
-            order,
-            alreadyFinalized: true,
-            status: payment.upiStatus === "cancelled"
-              ? "CANCELLED"
-              : "FAILED",
-          };
-        }
-
-        const now = new Date();
-        const normalizedStatus: CustomerUpiStatus =
-          input.status === "SUCCESS"
-            ? "success"
-            : input.status === "FAILED"
-              ? "failed"
-              : input.status === "CANCELLED"
-                ? "cancelled"
-                : "unknown";
-
-        payment.upiAppPackage = appPackage;
-        payment.upiAppVerified = true;
-        payment.upiProviderTransactionId =
-          input.providerTransactionId?.trim() || undefined;
-        payment.upiResponseCode =
-          input.responseCode?.trim() || undefined;
-        payment.upiResponseMessage =
-          input.message?.trim() || undefined;
-        payment.upiStatus = normalizedStatus;
-        payment.upiLastCallbackAt = now;
-
-        if (input.status === "SUCCESS") {
-          payment.status = "paid";
-          payment.transactionId =
-            input.providerTransactionId?.trim() ||
-            payment.upiTransactionReference ||
-            payment.orderReference;
-          payment.paidAt = now;
-
-          order.paymentMethod = "upi";
-          order.paymentStatus = "paid";
-          order.orderStatus = "confirmed";
+      if (input.status === "SUCCESS") {
+        if (!activeAttempt) {
+          attempt.staleSuccessObservedAt = now;
+          attempt.staleSuccessCashfreePaymentId = input.providerTransactionId?.trim() || undefined;
+          attempt.lastCashfreeStatus = "SUCCESS";
+          attempt.lastReconciledAt = now;
+          payment.cashfreeStatus = "SUCCESS";
+          payment.cashfreePaymentId = input.providerTransactionId?.trim() || payment.cashfreePaymentId;
+          payment.status = payment.status === "pending" ? "failed" : payment.status;
+          payment.upiStatus = "unknown";
           await payment.save({ session });
-          await order.save({ session });
-
-          return {
-            payment,
-            order,
-            alreadyFinalized: false,
-            status: "SUCCESS",
-          };
+          await attempt.save({ session });
+          return { payment, order, attempt, alreadyFinalized: false, stale: true, status: "SUCCESS" };
         }
 
-        if (input.status === "FAILED" || input.status === "CANCELLED") {
-          payment.status = "failed";
-          order.paymentStatus = "failed";
-          order.orderStatus = "cancelled";
-          order.cancelledAt = now;
-          order.cancellationReason =
-            input.status === "CANCELLED"
-              ? "UPI payment cancelled by customer"
-              : "UPI payment failed";
+        payment.status = "paid";
+        payment.transactionId =
+          input.providerTransactionId?.trim() ||
+          payment.upiTransactionReference ||
+          payment.orderReference;
+        payment.paidAt = now;
+        order.paymentMethod = "upi";
+        order.paymentStatus = "paid";
+        order.orderStatus = "confirmed";
+        appendPaymentAttemptTransitionInPlace(attempt, "SUCCESS", "Verified customer UPI success result");
+        attempt.lastCashfreeStatus = "SUCCESS";
+        attempt.lastReconciledAt = now;
+        attempt.cashfreePaymentId = input.providerTransactionId?.trim() || attempt.cashfreePaymentId;
 
+        await payment.save({ session });
+        await order.save({ session });
+        await attempt.save({ session });
+        return { payment, order, attempt, alreadyFinalized: false, stale: false, status: "SUCCESS" };
+      }
+
+      if (input.status === "FAILED" || input.status === "CANCELLED") {
+        if (!activeAttempt && ["CANCELLED", "EXPIRED_SOFT", "EXPIRED_FINAL", "FAILED", "SUCCESS"].includes(attempt.status)) {
           await payment.save({ session });
-          await order.save({ session });
-
           return {
             payment,
             order,
-            alreadyFinalized: false,
+            attempt,
+            alreadyFinalized: true,
+            stale: false,
             status: input.status,
           };
         }
 
+        payment.status = "failed";
+        order.paymentStatus = "failed";
+        order.orderStatus = "cancelled";
+        order.cancelledAt = now;
+        order.cancellationReason =
+          input.status === "CANCELLED" ? "UPI payment cancelled by customer" : "UPI payment failed";
+
+        const targetStatus =
+          attempt.status === "CANCEL_REQUESTED" || input.status === "CANCELLED"
+            ? "CANCELLED"
+            : "FAILED";
+        appendPaymentAttemptTransitionInPlace(
+          attempt,
+          targetStatus,
+          `Customer UPI ${input.status.toLowerCase()}`,
+        );
+
         await payment.save({ session });
-        return {
-          payment,
-          order,
-          alreadyFinalized: false,
-          status: "UNKNOWN",
-        };
-      },
-    );
+        await order.save({ session });
+        await attempt.save({ session });
+
+        // Reservation release is idempotent and is already guarded by the
+        // exact order-level reservation/redemption snapshots.
+        const { releaseCouponReservationForFailedOrder } = await import("../coupons/coupon.service.js");
+        const { releasePromotionUsageForFailedOrder } = await import("../featured-collections/collection-promotion.usage.js");
+        await releaseCouponReservationForFailedOrder(session, order);
+        await releasePromotionUsageForFailedOrder(order.collectionPromotions, session);
+
+        return { payment, order, attempt, alreadyFinalized: false, stale: false, status: input.status };
+      }
+
+      await payment.save({ session });
+      attempt.lastReconciledAt = now;
+      await attempt.save({ session });
+      return { payment, order, attempt, alreadyFinalized: false, stale: false, status: "UNKNOWN" };
+    });
   } finally {
     await session.endSession();
   }
 
-
-  if (!result.alreadyFinalized && result.status === "SUCCESS") {
+  if (!result.alreadyFinalized && !result.stale && result.status === "SUCCESS") {
     try {
       await createAuditLog({
         action: "PAYMENT_CONFIRMED",
@@ -295,8 +294,7 @@ export const recordCustomerUpiResult = async (
           method: result.payment.method,
           amount: result.payment.amount,
           transactionId: result.payment.transactionId || null,
-          upiTransactionReference:
-            result.payment.upiTransactionReference || null,
+          upiTransactionReference: result.payment.upiTransactionReference || null,
           upiAppPackage: result.payment.upiAppPackage || null,
           upiAppVerified: result.payment.upiAppVerified === true,
           customerUpiIntentResult: true,
@@ -308,19 +306,10 @@ export const recordCustomerUpiResult = async (
 
     if (result.order.customerId) {
       try {
-        await sendCustomerOrderPush(
-          result.order.customerId,
-          result.order.orderId,
-          "order_placed",
-        );
+        await sendCustomerOrderPush(result.order.customerId, result.order.orderId, "order_placed");
       } catch (error) {
         console.error("Customer UPI customer push failed after commit:", error);
       }
-    } else {
-      console.warn(
-        "Customer UPI order has no customerId; skipping customer push:",
-        result.order.orderId,
-      );
     }
 
     try {
@@ -337,10 +326,7 @@ export const recordCustomerUpiResult = async (
     }
   }
 
-  if (
-    !result.alreadyFinalized &&
-    (result.status === "FAILED" || result.status === "CANCELLED")
-  ) {
+  if (!result.alreadyFinalized && !result.stale && (result.status === "FAILED" || result.status === "CANCELLED")) {
     try {
       await createAuditLog({
         action: "PAYMENT_FAILED",
@@ -350,8 +336,7 @@ export const recordCustomerUpiResult = async (
         metadata: {
           method: result.payment.method,
           amount: result.payment.amount,
-          upiTransactionReference:
-            result.payment.upiTransactionReference || null,
+          upiTransactionReference: result.payment.upiTransactionReference || null,
           upiAppPackage: result.payment.upiAppPackage || null,
           upiStatus: result.payment.upiStatus || null,
         },
@@ -363,6 +348,7 @@ export const recordCustomerUpiResult = async (
 
   return result;
 };
+
 
 // ============================================================
 // CREATE PAYMENT

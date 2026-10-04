@@ -17,6 +17,12 @@ import {
 import { Order } from "./order.model.js";
 import { Payment } from "../payments/payment.model.js";
 import { buildCustomerUpiTransactionReference } from "../payments/payment.service.js";
+import { PaymentAttempt } from "../payments/payment-attempt.model.js";
+import {
+  createCustomerPaymentAttempt,
+  getBlockingCustomerPaymentAttempt,
+  findPaymentAttemptByPaymentId,
+} from "../payments/payment-attempt.service.js";
 import { assertOrderStatusTransition } from "./orderStatus.service.js";
 import { sendCustomerOrderPush } from "../customers/customerOrderPush.service.js";
 import {
@@ -79,6 +85,7 @@ export interface CreateCustomerOrderInput {
     | "cash";
 
   couponCode?: string;
+  paymentAttemptFingerprint?: string;
   idempotencyKey?: string;
 }
 
@@ -629,9 +636,14 @@ export const createCustomerOrder =
           );
         }
 
+        const paymentAttempt = existingPayment.paymentAttemptId
+          ? await findPaymentAttemptByPaymentId(String(existingPayment._id), customerId.trim())
+          : null;
+
         return {
           order: existingOrder,
           payment: existingPayment,
+          paymentAttempt,
           alreadyPaid: existingPayment.status === "paid",
           idempotentReplay: true,
         };
@@ -657,6 +669,17 @@ export const createCustomerOrder =
       throw new Error(
         "Customer account is inactive",
       );
+    }
+
+    if (input.paymentMethod === "upi") {
+      const activeAttempt = await getBlockingCustomerPaymentAttempt(customerId.trim());
+      if (activeAttempt && String(activeAttempt.idempotencyKey) !== idempotencyKey) {
+        throw new Error(
+          (activeAttempt as any).recoveryRequired === true
+            ? "A previous UPI payment needs review before another UPI payment can be started."
+            : "Another UPI payment is already being verified. Please wait for it to finish or cancel it before starting another payment.",
+        );
+      }
     }
 
     let resolvedOutletId = input.outletId;
@@ -1048,6 +1071,7 @@ export const createCustomerOrder =
     try {
       let createdOrder: InstanceType<typeof Order> | null = null;
       let createdPayment: InstanceType<typeof Payment> | null = null;
+      let createdPaymentAttempt: InstanceType<typeof PaymentAttempt> | null = null;
 
       await session.withTransaction(async () => {
         createdOrder = new Order(
@@ -1169,6 +1193,21 @@ export const createCustomerOrder =
         if (!createdPayment) {
           throw new Error("Failed to create customer payment");
         }
+
+        if (input.paymentMethod === "upi") {
+          createdPaymentAttempt = await createCustomerPaymentAttempt(
+            session,
+            {
+              customerId: customer._id,
+              orderId: createdOrder._id,
+              paymentId: createdPayment._id,
+              idempotencyKey: idempotencyKey ?? `PWY-${createdOrder.orderId}`,
+              checkoutFingerprint: String(input.paymentAttemptFingerprint ?? "").trim() || `legacy-${createdOrder.orderId}`,
+            },
+          );
+          createdPayment.paymentAttemptId = createdPaymentAttempt._id;
+          await createdPayment.save({ session });
+        }
       });
 
       if (!createdOrder || !createdPayment) {
@@ -1213,6 +1252,7 @@ export const createCustomerOrder =
       return {
         order: createdOrder,
         payment: createdPayment,
+        paymentAttempt: createdPaymentAttempt,
         alreadyPaid: false,
         idempotentReplay: false,
       };
@@ -1238,14 +1278,29 @@ export const createCustomerOrder =
           });
 
           if (existingOrder) {
+            const paymentAttempt = existingPayment.paymentAttemptId
+              ? await findPaymentAttemptByPaymentId(String(existingPayment._id), String(customer._id))
+              : null;
+
             return {
               order: existingOrder,
               payment: existingPayment,
+              paymentAttempt,
               alreadyPaid: existingPayment.status === "paid",
               idempotentReplay: true,
             };
           }
         }
+      }
+
+      if (
+        input.paymentMethod === "upi" &&
+        error?.code === 11000 &&
+        String(error?.message || "").toLowerCase().includes("customer_one_blocking_payment_attempt")
+      ) {
+        throw new Error(
+          "Another UPI payment is already being verified. Please wait for it to finish or cancel it before starting another payment.",
+        );
       }
 
       console.error(

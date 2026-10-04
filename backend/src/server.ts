@@ -1,19 +1,24 @@
 import dotenv from "dotenv";
 import app from "./app.js";
 import { connectDB } from "./db/connection.js";
+import { startPaymentAttemptReconciliationWorker } from "./modules/payments/payment-attempt.worker.js";
+import { ensurePaymentAttemptIndexes } from "./modules/payments/payment-attempt.service.js";
 
 dotenv.config();
-connectDB();
 
-const PORT =
-   Number(process.env.PORT) || 5000;
+const PORT = Number(process.env.PORT) || 5000;
 
-app.listen(
-  PORT,
-  "0.0.0.0",
-  () => {
-    console.log(
-      `Server running on port ${PORT}`
-    );
-  }
-);
+const startServer = async () => {
+  await connectDB();
+  await ensurePaymentAttemptIndexes();
+  startPaymentAttemptReconciliationWorker();
+
+  app.listen(PORT, "0.0.0.0", () => {
+    console.log(`Server running on port ${PORT}`);
+  });
+};
+
+void startServer().catch((error) => {
+  console.error("Backend startup initialization failed:", error);
+  process.exit(1);
+});

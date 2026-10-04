@@ -89,6 +89,8 @@ export interface IPayment
 
   cashfreeLastWebhookAt?: Date;
 
+  paymentAttemptId?: mongoose.Types.ObjectId;
+
   createdAt: Date;
 
   updatedAt: Date;
@@ -293,6 +295,12 @@ const paymentSchema =
 
       cashfreeLastWebhookAt: {
         type: Date,
+      },
+
+      paymentAttemptId: {
+        type: Schema.Types.ObjectId,
+        ref: "PaymentAttempt",
+        index: true,
       },
 
       // --------------------------------------------------------
