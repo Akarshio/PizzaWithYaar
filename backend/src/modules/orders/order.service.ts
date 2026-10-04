@@ -1108,8 +1108,22 @@ export const createCustomerOrder =
         }
 
         for (const context of effectiveCollectionContexts) {
-          await reservePromotionUsage(context.promotion, customerId, session);
+          const reservations = await reservePromotionUsage(
+            context.promotion,
+            customerId,
+            session,
+          );
+          const storedPromotion = createdOrder.collectionPromotions?.find(
+            (promotion) => promotion.promotionId === context.promotion.id,
+          );
+
+          if (storedPromotion && reservations.length > 0) {
+            storedPromotion.usageReservations = reservations;
+          }
         }
+
+        createdOrder.markModified("collectionPromotions");
+        await createdOrder.save({ session });
 
         if (input.couponCode?.trim() && calculated.coupon) {
           await claimCouponForOrder(

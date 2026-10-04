@@ -46,6 +46,13 @@ export interface IOrderOffer {
   discountValue: number;
 }
 
+export type OrderCollectionPromotionUsageScope = "customer" | "day" | "campaign";
+
+export interface IOrderCollectionPromotionUsageReservation {
+  scope: OrderCollectionPromotionUsageScope;
+  scopeKey: string;
+}
+
 export interface IOrderCollectionPromotion {
   collectionId: string;
   promotionId: string;
@@ -54,6 +61,7 @@ export interface IOrderCollectionPromotion {
   promotionType: string;
   label: string;
   discount: number;
+  usageReservations?: IOrderCollectionPromotionUsageReservation[];
 }
 
 export interface IOrderCoupon {
@@ -608,6 +616,22 @@ const orderSchema =
               promotionType: { type: String, required: true },
               label: { type: String, required: true },
               discount: { type: Number, required: true, min: 0 },
+              usageReservations: {
+                type: [
+                  new Schema(
+                    {
+                      scope: {
+                        type: String,
+                        enum: ["customer", "day", "campaign"],
+                        required: true,
+                      },
+                      scopeKey: { type: String, required: true },
+                    },
+                    { _id: false },
+                  ),
+                ],
+                default: undefined,
+              },
             },
             { _id: false },
           ),
