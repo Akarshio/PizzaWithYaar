@@ -16,6 +16,8 @@ import {
   createMenuItem,
   updateMenuItem,
   toggleMenuItemActive,
+  toggleMenuVariantActive,
+  toggleMenuAddOnActive,
 } from "./menu.service.js";
 
 
@@ -697,3 +699,82 @@ export const toggleMenuItemController =
       });
     }
   };
+
+export const toggleMenuVariantController = async (
+  req: AuthenticatedAdminRequest & Request<{ id: string; variantName: string }>,
+  res: Response,
+): Promise<void> => {
+  try {
+    const { id, variantName } = req.params;
+    const active = req.body?.active;
+    if (typeof active !== "boolean") {
+      res.status(400).json({ success: false, message: "active must be boolean" });
+      return;
+    }
+
+    if (req.admin?.role === "manager") {
+      const managerOutletId = req.admin.outletId;
+      if (!managerOutletId) {
+        res.status(403).json({ success: false, message: "Manager is not assigned to an outlet" });
+        return;
+      }
+      const requestedOutletId = readOutletId(req.body?.outletId);
+      if (requestedOutletId && requestedOutletId !== managerOutletId) {
+        res.status(403).json({ success: false, message: "Manager cannot access another outlet" });
+        return;
+      }
+      const item = await toggleMenuVariantActive(managerOutletId, id, variantName, active);
+      res.status(200).json({ success: true, data: item });
+      return;
+    }
+
+    const outletId = requireOutletId(req.body?.outletId);
+    const item = await toggleMenuVariantActive(outletId, id, variantName, active);
+    res.status(200).json({ success: true, data: item });
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      message: error instanceof Error ? error.message : "Failed to update variant status",
+    });
+  }
+};
+
+export const toggleMenuAddOnController = async (
+  req: AuthenticatedAdminRequest & Request<{ id: string; addOnName: string }>,
+  res: Response,
+): Promise<void> => {
+  try {
+    const { id, addOnName } = req.params;
+    const active = req.body?.active;
+    if (typeof active !== "boolean") {
+      res.status(400).json({ success: false, message: "active must be boolean" });
+      return;
+    }
+
+    if (req.admin?.role === "manager") {
+      const managerOutletId = req.admin.outletId;
+      if (!managerOutletId) {
+        res.status(403).json({ success: false, message: "Manager is not assigned to an outlet" });
+        return;
+      }
+      const requestedOutletId = readOutletId(req.body?.outletId);
+      if (requestedOutletId && requestedOutletId !== managerOutletId) {
+        res.status(403).json({ success: false, message: "Manager cannot access another outlet" });
+        return;
+      }
+      const item = await toggleMenuAddOnActive(managerOutletId, id, addOnName, active);
+      res.status(200).json({ success: true, data: item });
+      return;
+    }
+
+    const outletId = requireOutletId(req.body?.outletId);
+    const item = await toggleMenuAddOnActive(outletId, id, addOnName, active);
+    res.status(200).json({ success: true, data: item });
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      message: error instanceof Error ? error.message : "Failed to update add-on status",
+    });
+  }
+};
+

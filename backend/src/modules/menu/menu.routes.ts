@@ -11,6 +11,8 @@ import {
   createMenuItemController,
   updateMenuItemController,
   toggleMenuItemController,
+  toggleMenuVariantController,
+  toggleMenuAddOnController,
 } from "./menu.controller.js";
 
 import {
@@ -95,6 +97,22 @@ router.patch(
   toggleMenuItemController
 );
 
+
+
+
+router.patch(
+  "/:id/variants/:variantName/active",
+  requireAdminAuth,
+  requireAdminRole("owner", "manager"),
+  toggleMenuVariantController,
+);
+
+router.patch(
+  "/:id/addons/:addOnName/active",
+  requireAdminAuth,
+  requireAdminRole("owner", "manager"),
+  toggleMenuAddOnController,
+);
 
 // Owner only
 // Edit menu item.

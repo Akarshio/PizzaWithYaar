@@ -8,16 +8,19 @@ import {
 
 import {
   getAdminMenu,
+  toggleMenuAddOn,
   toggleMenuItem,
+  toggleMenuVariant,
   type MenuItem,
 } from "@/lib/api";
 
 import MenuItemForm from "./MenuItemForm";
+import MenuCategoryManager from "./MenuCategoryManager";
 import { useAdminOutlet } from "./AdminOutletProvider";
 
 
 export default function MenuTable() {
-  const { outletId, isOwner, loading: outletLoading } = useAdminOutlet();
+  const { outletId, loading: outletLoading } = useAdminOutlet();
   const [menu, setMenu] =
     useState<MenuItem[]>([]);
 
@@ -41,6 +44,9 @@ export default function MenuTable() {
 
   const [editingItem, setEditingItem] =
     useState<MenuItem | null>(null);
+
+  const [initialCategory, setInitialCategory] = useState("");
+  const [availabilitySaving, setAvailabilitySaving] = useState<string | null>(null);
 
 
   // ==========================================================
@@ -189,8 +195,9 @@ export default function MenuTable() {
   // ==========================================================
 
   const openAddForm =
-    () => {
+    (categoryName = "") => {
       setEditingItem(null);
+      setInitialCategory(categoryName);
       setShowForm(true);
       setError(null);
     };
@@ -203,10 +210,55 @@ export default function MenuTable() {
   const openEditForm =
     (item: MenuItem) => {
       setEditingItem(item);
+      setInitialCategory(item.category);
       setShowForm(true);
       setError(null);
     };
 
+
+  const replaceMenuItem = (updated: MenuItem) => {
+    setMenu((current) => current.map((item) =>
+      item._id === updated._id ? updated : item,
+    ));
+  };
+
+  const handleVariantToggle = async (item: MenuItem, variantName: string, active: boolean) => {
+    const key = `${item._id}:variant:${variantName}`;
+    try {
+      setAvailabilitySaving(key);
+      setError(null);
+      const updated = await toggleMenuVariant(
+        item._id,
+        variantName,
+        active,
+        outletId ?? undefined,
+      );
+      replaceMenuItem(updated);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Failed to update variant availability");
+    } finally {
+      setAvailabilitySaving(null);
+    }
+  };
+
+  const handleAddOnToggle = async (item: MenuItem, addOnName: string, active: boolean) => {
+    const key = `${item._id}:addon:${addOnName}`;
+    try {
+      setAvailabilitySaving(key);
+      setError(null);
+      const updated = await toggleMenuAddOn(
+        item._id,
+        addOnName,
+        active,
+        outletId ?? undefined,
+      );
+      replaceMenuItem(updated);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Failed to update add-on availability");
+    } finally {
+      setAvailabilitySaving(null);
+    }
+  };
 
   // ==========================================================
   // FORM SAVED
@@ -244,6 +296,7 @@ export default function MenuTable() {
 
       setShowForm(false);
       setEditingItem(null);
+      setInitialCategory("");
       setError(null);
     };
 
@@ -297,6 +350,12 @@ export default function MenuTable() {
 
   return (
     <div className="space-y-5">
+
+      <MenuCategoryManager
+        menu={menu}
+        onMenuChanged={replaceMenuItem}
+        onAddNewItem={openAddForm}
+      />
 
       {/* ======================================================
           FILTERS + ADD BUTTON
@@ -569,35 +628,28 @@ export default function MenuTable() {
 
                       <td className="px-6 py-5">
 
-                        <div className="space-y-1">
-
-                          {item.variants.map(
-                            (
-                              variant
-                            ) => (
-
-                              <p
-                                key={
-                                  variant.name
-                                }
-                                className="text-sm text-zinc-800"
-                              >
-                                <span className="capitalize font-medium">
-                                  {
-                                    variant.name
-                                  }
+                        <div className="space-y-2">
+                          {item.variants.map((variant) => {
+                            const active = variant.active !== false;
+                            const saveKey = `${item._id}:variant:${variant.name}`;
+                            return (
+                              <div key={variant.name} className="flex items-center gap-2">
+                                <span className={active ? "text-sm font-medium text-zinc-800" : "text-sm font-medium text-zinc-400 line-through"}>
+                                  {variant.name} — ₹{variant.price}
                                 </span>
-
-                                {" — ₹"}
-
-                                {
-                                  variant.price
-                                }
-                              </p>
-
-                            )
-                          )}
-
+                                <button
+                                  type="button"
+                                  disabled={availabilitySaving === saveKey}
+                                  onClick={() => void handleVariantToggle(item, variant.name, !active)}
+                                  className={active
+                                    ? "rounded-full border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800"
+                                    : "rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-800"}
+                                >
+                                  {availabilitySaving === saveKey ? "Saving" : active ? "Disable" : "Enable"}
+                                </button>
+                              </div>
+                            );
+                          })}
                         </div>
 
                       </td>
@@ -607,12 +659,31 @@ export default function MenuTable() {
 
                       <td className="px-6 py-5">
 
-                        <span className="text-sm font-medium text-zinc-800">
-                          {
-                            item.addOns
-                              .length
-                          }
-                        </span>
+                        <div className="space-y-2">
+                          {item.addOns.length === 0 ? (
+                            <span className="text-sm text-zinc-500">None</span>
+                          ) : item.addOns.map((addon) => {
+                            const active = addon.active !== false;
+                            const saveKey = `${item._id}:addon:${addon.name}`;
+                            return (
+                              <div key={addon.name} className="flex items-center gap-2">
+                                <span className={active ? "text-sm font-medium text-zinc-800" : "text-sm font-medium text-zinc-400 line-through"}>
+                                  {addon.name}
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={availabilitySaving === saveKey}
+                                  onClick={() => void handleAddOnToggle(item, addon.name, !active)}
+                                  className={active
+                                    ? "rounded-full border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800"
+                                    : "rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-800"}
+                                >
+                                  {availabilitySaving === saveKey ? "Saving" : active ? "Disable" : "Enable"}
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
 
                       </td>
 
@@ -717,14 +788,14 @@ export default function MenuTable() {
           item={
             editingItem
           }
+          initialCategory={initialCategory}
           onSaved={
             handleFormSaved
           }
           onCancel={() => {
             setShowForm(false);
-            setEditingItem(
-              null
-            );
+            setEditingItem(null);
+            setInitialCategory("");
           }}
         />
 
