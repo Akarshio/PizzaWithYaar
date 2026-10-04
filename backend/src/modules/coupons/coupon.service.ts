@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 
+import { hasActualCustomerOrder } from "../orders/customer-order-eligibility.service.js";
 import { Order } from "../orders/order.model.js";
 import { CustomerCoupon } from "./customerCoupon.model.js";
 import { CouponUsage } from "./couponUsage.model.js";
@@ -104,32 +105,9 @@ const hasPreviousCustomerOrder = async (
   customerId: mongoose.Types.ObjectId,
   excludedOrderId?: mongoose.Types.ObjectId,
   session?: mongoose.ClientSession,
-): Promise<boolean> => {
-  const query = {
-    customerId,
-    source: "customer_app" as const,
-    // A real customer order permanently consumes new-user eligibility.
-    // The only customer-app records that must be ignored are UPI payment
-    // attempts which never reached a successful payment. COD orders count as
-    // real orders even while their cash payment is still pending, and a
-    // previously paid UPI order still counts even if it was later cancelled
-    // or refunded.
-    $or: [
-      { paymentMethod: { $ne: "upi" as const } },
-      { paymentMethod: "upi" as const, paymentStatus: "paid" as const },
-    ],
-    ...(excludedOrderId ? { _id: { $ne: excludedOrderId } } : {}),
-  };
+): Promise<boolean> =>
+  hasActualCustomerOrder(customerId, excludedOrderId, session);
 
-  const queryResult = Order.exists(query);
-  if (session) {
-    queryResult.session(session);
-  }
-
-  const existing = await queryResult;
-
-  return Boolean(existing);
-};
 
 const assertCouponEligibility = async (
   coupon: InstanceType<typeof CustomerCoupon>,

@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
-import { Order, type IOrderCollectionPromotion } from "../orders/order.model.js";
+import { type IOrderCollectionPromotion } from "../orders/order.model.js";
+import { getActualCustomerOrderCount } from "../orders/customer-order-eligibility.service.js";
 import CollectionPromotionUsageModel, { type CollectionPromotionUsageScope } from "./collection-promotion-usage.model.js";
 import type { CollectionPublicPromotion } from "./featured-collection.types.js";
 
@@ -17,10 +18,7 @@ const getLocalDateKey = (date: Date, timezone: string) => {
 };
 
 export const getPromotionOrderCount = async (customerId: string) =>
-  Order.countDocuments({
-    customerId: new mongoose.Types.ObjectId(customerId),
-    orderStatus: { $ne: "cancelled" },
-  });
+  getActualCustomerOrderCount(customerId);
 
 export const assertPromotionCustomerEligibility = async (
   promotion: CollectionPublicPromotion,
@@ -174,5 +172,12 @@ export const releasePromotionUsageForFailedOrder = async (
         { session },
       );
     }
+
+    // Make rollback idempotent. The same terminal payment can be observed
+    // through client reconciliation, webhook delivery, and the background
+    // worker. Once the exact reservations for this order have been released,
+    // clear the snapshot so a later duplicate reconciliation cannot decrement
+    // the same usage again.
+    promotion.usageReservations = [];
   }
 };
