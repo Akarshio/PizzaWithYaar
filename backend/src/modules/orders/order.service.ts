@@ -167,6 +167,7 @@ export const calculateOrder = async (
     const variant =
       menuItem.variants.find(
         (v) =>
+          v.active !== false &&
           v.name.toLowerCase() ===
           inputItem.variant.toLowerCase(),
       );
@@ -189,12 +190,29 @@ export const calculateOrder = async (
       const inputAddon of
         inputItem.addons ?? []
     ) {
+      const itemAddOnConfigs = Array.isArray(menuItem.addOns)
+        ? menuItem.addOns
+        : [];
+      const hasItemLevelAddOns = itemAddOnConfigs.length > 0;
+      const configuredAddOn = itemAddOnConfigs.find(
+        (candidate: any) =>
+          candidate.active !== false &&
+          String(candidate.name).trim().toLowerCase() ===
+            inputAddon.name.trim().toLowerCase(),
+      );
+
+      if (hasItemLevelAddOns && !configuredAddOn) {
+        throw new Error(
+          `Add-on "${inputAddon.name}" is not available for "${inputItem.itemName}"`,
+        );
+      }
+
       const addon =
         await AddOn.findOne({
           outletId,
           name: {
             $regex:
-              `^${inputAddon.name}$`,
+              `^${inputAddon.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`,
             $options: "i",
           },
           active: true,
@@ -206,10 +224,8 @@ export const calculateOrder = async (
         );
       }
 
-      const addonPrice =
-        addon.prices[
-          inputItem.variant as keyof typeof addon.prices
-        ];
+      const variantKey = inputItem.variant.trim().toLowerCase() as keyof typeof addon.prices;
+      const addonPrice = addon.prices[variantKey];
 
       if (
         addonPrice ===

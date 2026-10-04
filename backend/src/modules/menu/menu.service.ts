@@ -1,6 +1,8 @@
 import mongoose from "mongoose";
 
 import { MenuItem } from "./menu.model.js";
+import { AddOn } from "./addon.model.js";
+import { MenuCategory } from "./category.model.js";
 import { Order } from "../orders/order.model.js";
 
 const toObjectId = (
@@ -97,6 +99,7 @@ export const getItemPrice = async (
   const variant =
     item.variants.find(
       (v) =>
+        v.active !== false &&
         normalize(v.name) ===
         normalize(size)
     );
@@ -111,6 +114,57 @@ export const getItemPrice = async (
 };
 
 
+const escapeRegex = (value: string) =>
+  value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const ensureMenuCategory = async (
+  outletId: mongoose.Types.ObjectId,
+  category: string,
+) => {
+  await MenuCategory.findOneAndUpdate(
+    {
+      outletId,
+      name: { $regex: `^${escapeRegex(category)}$`, $options: "i" },
+    },
+    {
+      $setOnInsert: {
+        outletId,
+        name: category,
+        active: true,
+      },
+    },
+    { upsert: true, new: true },
+  );
+};
+
+const syncGlobalAddOns = async (
+  outletId: mongoose.Types.ObjectId,
+  addOns: MenuAddOnInput[],
+) => {
+  for (const addOn of addOns) {
+    const name = addOn.name.trim();
+    if (!name) continue;
+
+    await AddOn.findOneAndUpdate(
+      {
+        outletId,
+        name: { $regex: `^${escapeRegex(name)}$`, $options: "i" },
+      },
+      {
+        $set: {
+          prices: addOn.prices ?? {},
+        },
+        $setOnInsert: {
+          outletId,
+          name,
+          active: true,
+        },
+      },
+      { upsert: true, new: true },
+    );
+  }
+};
+
 // ============================================================
 // ADMIN - CREATE MENU ITEM
 // ============================================================
@@ -118,10 +172,12 @@ export const getItemPrice = async (
 export interface MenuVariantInput {
   name: string;
   price: number;
+  active?: boolean;
 }
 
 export interface MenuAddOnInput {
   name: string;
+  active?: boolean;
   prices: {
     regular?: number;
     medium?: number;
@@ -180,6 +236,16 @@ export const createMenuItem = async (
     );
   }
 
+  await ensureMenuCategory(outletId, category);
+
+  const normalizedAddOns = (input.addOns ?? []).map((addOn) => ({
+    name: addOn.name.trim(),
+    prices: addOn.prices ?? {},
+    active: addOn.active !== false,
+  }));
+
+  await syncGlobalAddOns(outletId, normalizedAddOns);
+
   return await MenuItem.create({
     outletId,
     name,
@@ -187,9 +253,17 @@ export const createMenuItem = async (
     description:
       input.description?.trim() ?? "",
     variants:
-      input.variants ?? [],
+      (input.variants ?? []).map((variant) => ({
+        name: variant.name.trim(),
+        price: variant.price,
+        active: variant.active !== false,
+      })),
     addOns:
-      input.addOns ?? [],
+      (input.addOns ?? []).map((addOn) => ({
+        name: addOn.name.trim(),
+        prices: addOn.prices ?? {},
+        active: addOn.active !== false,
+      })),
     active:
       input.active ?? true,
   });
@@ -257,8 +331,11 @@ export const updateMenuItem = async (
       input.variants
     )
   ) {
-    updateData.variants =
-      input.variants;
+    updateData.variants = input.variants.map((variant) => ({
+      name: variant.name.trim(),
+      price: variant.price,
+      active: variant.active !== false,
+    }));
   }
 
   if (
@@ -266,8 +343,11 @@ export const updateMenuItem = async (
       input.addOns
     )
   ) {
-    updateData.addOns =
-      input.addOns;
+    updateData.addOns = input.addOns.map((addOn) => ({
+      name: addOn.name.trim(),
+      prices: addOn.prices ?? {},
+      active: addOn.active !== false,
+    }));
   }
 
   if (
@@ -299,6 +379,14 @@ export const updateMenuItem = async (
         `Menu item "${updateData.name}" already exists in this outlet`
       );
     }
+  }
+
+  if (typeof updateData.category === "string") {
+    await ensureMenuCategory(outletObjectId, updateData.category);
+  }
+
+  if (Array.isArray(updateData.addOns)) {
+    await syncGlobalAddOns(outletObjectId, updateData.addOns);
   }
 
   const item =
@@ -485,3 +573,47 @@ export const getRecentMenuItems = async (
     })
     .limit(safeLimit);
 };
+export const toggleMenuVariantActive = async (
+  outletId: string | mongoose.Types.ObjectId,
+  id: string,
+  variantName: string,
+  active: boolean,
+) => {
+  const item = await MenuItem.findOne({
+    _id: id,
+    outletId: toObjectId(outletId),
+  });
+  if (!item) throw new Error("Menu item not found in this outlet");
+
+  const variant = item.variants.find(
+    (candidate) => normalize(candidate.name) === normalize(variantName),
+  );
+  if (!variant) throw new Error("Variant not found in this menu item");
+
+  variant.active = active;
+  await item.save();
+  return item;
+};
+
+export const toggleMenuAddOnActive = async (
+  outletId: string | mongoose.Types.ObjectId,
+  id: string,
+  addOnName: string,
+  active: boolean,
+) => {
+  const item = await MenuItem.findOne({
+    _id: id,
+    outletId: toObjectId(outletId),
+  });
+  if (!item) throw new Error("Menu item not found in this outlet");
+
+  const addOn = item.addOns.find(
+    (candidate) => normalize(candidate.name) === normalize(addOnName),
+  );
+  if (!addOn) throw new Error("Add-on is not configured for this menu item");
+
+  addOn.active = active;
+  await item.save();
+  return item;
+};
+

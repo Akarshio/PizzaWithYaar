@@ -36,7 +36,9 @@ const toItem = async (
   if (!menuItem) throw new Error(`Menu item "${input.itemName}" not found`);
 
   const variant = (menuItem as any).variants?.find(
-    (candidate: any) => String(candidate.name).toLowerCase() === input.variant.trim().toLowerCase(),
+    (candidate: any) =>
+      candidate.active !== false &&
+      String(candidate.name).toLowerCase() === input.variant.trim().toLowerCase(),
   );
   if (!variant) throw new Error(`Variant "${input.variant}" not available for "${input.itemName}"`);
 
@@ -44,6 +46,24 @@ const toItem = async (
   let addonsTotal = 0;
   for (const inputAddon of input.addons ?? []) {
     if (!inputAddon?.name?.trim()) continue;
+
+    const itemAddOnConfigs = Array.isArray((menuItem as any).addOns)
+      ? (menuItem as any).addOns
+      : [];
+    const hasItemLevelAddOns = itemAddOnConfigs.length > 0;
+    const configuredAddOn = itemAddOnConfigs.find(
+      (candidate: any) =>
+        candidate.active !== false &&
+        String(candidate.name).trim().toLowerCase() ===
+          inputAddon.name.trim().toLowerCase(),
+    );
+
+    if (hasItemLevelAddOns && !configuredAddOn) {
+      throw new Error(
+        `Add-on "${inputAddon.name}" is not available for "${input.itemName}"`,
+      );
+    }
+
     const addon = await AddOn.findOne({
       outletId,
       name: { $regex: `^${escapeRegex(inputAddon.name.trim())}$`, $options: "i" },
@@ -57,8 +77,8 @@ const toItem = async (
     }
 
     const prices = (addon as any).prices ?? {};
-    const rawVariant = input.variant.trim();
-    const addonPrice = prices[rawVariant] ?? prices[rawVariant.toLowerCase()] ?? prices[rawVariant.toUpperCase()];
+    const rawVariant = input.variant.trim().toLowerCase();
+    const addonPrice = prices[rawVariant];
     if (addonPrice === undefined) {
       throw new Error(`Add-on "${inputAddon.name}" is not available for variant "${input.variant}"`);
     }
@@ -97,7 +117,7 @@ const toItem = async (
 
 const chooseRewardVariant = (menuItem: any, requestedVariant?: string) => {
   const variants = Array.isArray(menuItem?.variants)
-    ? menuItem.variants.filter((item: any) => Number(item.price) >= 0)
+    ? menuItem.variants.filter((item: any) => item.active !== false && Number(item.price) >= 0)
     : [];
   if (variants.length === 0) throw new Error(`Reward item "${menuItem?.name ?? "Unknown"}" has no active variants`);
 

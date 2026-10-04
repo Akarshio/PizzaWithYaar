@@ -595,11 +595,13 @@ export const updateOrderStatus =
 export interface MenuVariant {
   name: string;
   price: number;
+  active?: boolean;
 }
 
 
 export interface MenuAddOn {
   name: string;
+  active?: boolean;
 
   prices: {
     regular?: number;
@@ -641,6 +643,13 @@ export interface CreateMenuItemInput {
   addOns: MenuAddOn[];
 
   active: boolean;
+}
+
+export interface MenuCategory {
+  _id: string;
+  name: string;
+  active: boolean;
+  itemCount: number;
 }
 
 
@@ -2575,6 +2584,72 @@ export const getMenu =
     return result.data;
   };
 
+
+export const getMenuCategories = async (outletId: string): Promise<MenuCategory[]> => {
+  const response = await fetch(
+    `${API_BASE_URL}/api/menu/categories${buildQuery({ outletId })}`,
+    { method: "GET", headers: getAdminSessionHeaders(), cache: "no-store" },
+  );
+  const result = await parseJson(response);
+  requireSuccess(result, "Failed to fetch menu categories");
+  if (!Array.isArray(result.data)) throw new Error("Invalid menu categories response");
+  return result.data as MenuCategory[];
+};
+
+export const createMenuCategory = async (data: { outletId: string; name: string }): Promise<MenuCategory> => {
+  const response = await fetch(`${API_BASE_URL}/api/menu/categories`, {
+    method: "POST",
+    headers: { ...getAdminSessionHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+    cache: "no-store",
+  });
+  const result = await parseJson(response);
+  requireSuccess(result, "Failed to create category");
+  if (!result.data) throw new Error("Invalid category response");
+  return result.data as MenuCategory;
+};
+
+export const toggleMenuVariant = async (
+  id: string,
+  variantName: string,
+  active: boolean,
+  outletId?: string,
+): Promise<MenuItem> => {
+  const response = await fetch(
+    `${API_BASE_URL}/api/menu/${encodeURIComponent(id)}/variants/${encodeURIComponent(variantName)}/active`,
+    {
+      method: "PATCH",
+      headers: { ...getAdminSessionHeaders(), "Content-Type": "application/json" },
+      body: JSON.stringify({ active, ...(outletId ? { outletId } : {}) }),
+      cache: "no-store",
+    },
+  );
+  const result = await parseJson(response);
+  requireSuccess(result, "Failed to update variant availability");
+  if (!result.data) throw new Error("Invalid variant update response");
+  return result.data as MenuItem;
+};
+
+export const toggleMenuAddOn = async (
+  id: string,
+  addOnName: string,
+  active: boolean,
+  outletId?: string,
+): Promise<MenuItem> => {
+  const response = await fetch(
+    `${API_BASE_URL}/api/menu/${encodeURIComponent(id)}/addons/${encodeURIComponent(addOnName)}/active`,
+    {
+      method: "PATCH",
+      headers: { ...getAdminSessionHeaders(), "Content-Type": "application/json" },
+      body: JSON.stringify({ active, ...(outletId ? { outletId } : {}) }),
+      cache: "no-store",
+    },
+  );
+  const result = await parseJson(response);
+  requireSuccess(result, "Failed to update add-on availability");
+  if (!result.data) throw new Error("Invalid add-on update response");
+  return result.data as MenuItem;
+};
 
 // ============================================================
 // PUBLIC ADDONS

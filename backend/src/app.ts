@@ -25,6 +25,7 @@ import couponRoutes from "./modules/coupons/coupon.routes.js";
 import customerHomeRoutes from "./modules/customerHome/customerHome.routes.js";
 import appConfigAdminRoutes from "./modules/admin/app-config.admin.routes.js";
 import addonAdminRoutes from "./modules/addon/addon.admin.routes.js";
+import menuCategoryRoutes from "./modules/menu/category.routes.js";
 import {
   animatedHeroAdminRoutes,
   animatedHeroRoutes,
@@ -275,6 +276,11 @@ app.use(
 app.use(
   "/api/admin/addons",
   addonAdminRoutes,
+);
+
+app.use(
+  "/api/menu/categories",
+  menuCategoryRoutes,
 );
 
 export default app;

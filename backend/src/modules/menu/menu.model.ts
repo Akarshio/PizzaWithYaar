@@ -6,10 +6,12 @@ import mongoose, {
 export interface IVariant {
   name: string;
   price: number;
+  active: boolean;
 }
 
 export interface IAddOn {
   name: string;
+  active: boolean;
 
   prices: {
     regular?: number;
@@ -50,6 +52,11 @@ const variantSchema =
         type: Number,
         required: true,
       },
+
+      active: {
+        type: Boolean,
+        default: true,
+      },
     },
     {
       _id: false,
@@ -63,6 +70,11 @@ const addOnSchema =
         type: String,
         required: true,
         trim: true,
+      },
+
+      active: {
+        type: Boolean,
+        default: true,
       },
 
       prices: {
