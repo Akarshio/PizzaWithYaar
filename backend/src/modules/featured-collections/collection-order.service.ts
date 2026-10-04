@@ -63,7 +63,7 @@ const lineTotal = (item: CollectionOrderBaseItem, quantity = item.quantity) =>
 
 const chooseRewardVariant = (menuItem: any, requestedVariant?: string) => {
   const variants = Array.isArray(menuItem?.variants)
-    ? menuItem.variants.filter((variant: any) => Number(variant.price) >= 0)
+    ? menuItem.variants.filter((variant: any) => variant?.active !== false && Number(variant.price) >= 0)
     : [];
 
   if (variants.length === 0) {
