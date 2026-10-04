@@ -969,9 +969,7 @@ export const createCustomerOrder =
       }
     }
 
-    const couponLocked = effectiveCollectionContexts.some(
-      (context) => context.promotion.config.stacking?.blockCustomerCoupons !== false,
-    );
+    const couponLocked = effectiveCollectionContexts.length > 0;
 
     for (const context of effectiveCollectionContexts) {
       await assertPromotionCustomerEligibility(context.promotion, customerId);

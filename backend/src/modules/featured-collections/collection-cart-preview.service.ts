@@ -406,9 +406,7 @@ export const previewFeaturedCollectionCart = async (input: {
 
   return {
     hasCollectionItems: true,
-    couponLocked: contexts.some(
-      (context) => context.promotion.config.stacking?.blockCustomerCoupons !== false,
-    ),
+    couponLocked: contexts.length > 0,
     subtotal,
     generatedRewardGross: roundMoney(generatedRewardGross),
     collectionDiscount: roundMoney(collectionDiscount),

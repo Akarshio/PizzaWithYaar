@@ -69,7 +69,7 @@ export const resolveConfiguredCollectionRewards = async (args: {
       ? (menuItem as any).variants
       : []
     )
-      .filter((variant: any) => Number(variant?.price) >= 0)
+      .filter((variant: any) => variant?.active !== false && Number(variant?.price) >= 0)
       .filter(
         (variant: any) =>
           wantedVariants.size === 0 ||

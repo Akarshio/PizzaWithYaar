@@ -156,38 +156,50 @@ const toProductPreview = (
   item: any,
   promotion: CollectionPublicPromotion | null,
 ): FeaturedCollectionProductPreview => {
-  const variants = (item.variants ?? []).map((variant: any) => {
-    const originalPrice = Number(variant.price ?? 0);
-    let discountedPrice: number | null = null;
+  const variantScope = promotion
+    ? getPromotionVariantScope(
+        [String(item._id)],
+        promotion.config ?? {},
+      ).find((entry) => entry.itemId === String(item._id))
+    : undefined;
 
-    if (promotion?.type === "percentage") {
-      const eligibleItems = Array.isArray(promotion.config.eligibleItems)
-        ? promotion.config.eligibleItems
-        : [];
-      const selectorApplies =
-        eligibleItems.length === 0 ||
-        eligibleItems.some((selector: any) => {
-          if (String(selector?.itemId) !== String(item._id)) return false;
-          const variants = Array.isArray(selector?.variants)
-            ? selector.variants.filter(Boolean).map((value: unknown) => String(value).trim().toLowerCase())
-            : [];
-          return variants.length === 0 || variants.includes(String(variant.name).trim().toLowerCase());
-        });
-      if (selectorApplies) {
-        discountedPrice = Math.max(
-          0,
-          Math.round((originalPrice * (1 - Number(promotion.config.discountValue ?? 0) / 100)) * 100) / 100,
-        );
+  const variants = (item.variants ?? [])
+    .filter((variant: any) => {
+      if (variant?.active === false) return false;
+      if (variantScope?.variants === null || variantScope === undefined) return true;
+      return variantScope.variants.includes(
+        String(variant?.name ?? "").trim().toLowerCase(),
+      );
+    })
+    .map((variant: any) => {
+      const originalPrice = Number(variant.price ?? 0);
+      let discountedPrice: number | null = null;
+
+      if (promotion?.type === "percentage") {
+        const selectorApplies =
+          variantScope?.variants === null ||
+          variantScope?.variants?.includes(
+            String(variant.name).trim().toLowerCase(),
+          );
+        if (selectorApplies) {
+          discountedPrice = Math.max(
+            0,
+            Math.round(
+              (originalPrice *
+                (1 - Number(promotion.config.discountValue ?? 0) / 100)) *
+                100,
+            ) / 100,
+          );
+        }
       }
-    }
 
-    return {
-      name: variant.name,
-      price: originalPrice,
-      originalPrice,
-      discountedPrice,
-    };
-  });
+      return {
+        name: variant.name,
+        price: originalPrice,
+        originalPrice,
+        discountedPrice,
+      };
+    });
 
   return {
     _id: String(item._id),
@@ -196,7 +208,11 @@ const toProductPreview = (
     description: item.description,
     imageUrl: item.imageUrl,
     variants,
-    addOns: item.addOns ?? [],
+    // Keep the existing embedded item configuration source, but never expose
+    // disabled add-ons through the Featured Collection payload.
+    addOns: Array.isArray(item.addOns)
+      ? item.addOns.filter((addon: any) => addon?.active !== false)
+      : [],
     active: item.active,
   };
 };
@@ -527,7 +543,7 @@ const validatePromotionRewardItems = async (
 
   if (promotion.config.rewardItemId && promotion.config.rewardVariant) {
     const rewardItem = itemMap.get(String(promotion.config.rewardItemId));
-    const variants = new Set((rewardItem?.variants ?? []).map((variant: any) => String(variant.name).trim().toLowerCase()));
+    const variants = new Set((rewardItem?.variants ?? []).filter((variant: any) => variant?.active !== false).map((variant: any) => String(variant.name).trim().toLowerCase()));
     if (!variants.has(String(promotion.config.rewardVariant).trim().toLowerCase())) {
       throw new Error("rewardVariant must match an active variant of rewardItemId");
     }
@@ -536,7 +552,7 @@ const validatePromotionRewardItems = async (
   for (const tier of Array.isArray(promotion.config.tiers) ? promotion.config.tiers : []) {
     if (!tier?.freeItemId || !tier.rewardVariant) continue;
     const rewardItem = itemMap.get(String(tier.freeItemId));
-    const variants = new Set((rewardItem?.variants ?? []).map((variant: any) => String(variant.name).trim().toLowerCase()));
+    const variants = new Set((rewardItem?.variants ?? []).filter((variant: any) => variant?.active !== false).map((variant: any) => String(variant.name).trim().toLowerCase()));
     if (!variants.has(String(tier.rewardVariant).trim().toLowerCase())) {
       throw new Error("Tier rewardVariant must match an active variant of its free item");
     }
@@ -612,7 +628,7 @@ const validatePromotionSelectors = async (
         const item = itemMap.get(String(selector.itemId));
         const variants = Array.isArray(selector.variants) ? selector.variants.filter(Boolean).map((value: unknown) => String(value).trim().toLowerCase()) : [];
         if (variants.length === 0) continue;
-        const activeVariantNames = new Set((item?.variants ?? []).map((variant: any) => String(variant.name).trim().toLowerCase()));
+        const activeVariantNames = new Set((item?.variants ?? []).filter((variant: any) => variant?.active !== false).map((variant: any) => String(variant.name).trim().toLowerCase()));
         for (const variant of variants) {
           if (!activeVariantNames.has(variant)) {
             throw new Error(`${group.label} contains an invalid variant \"${variant}\" for product ${selector.itemId}`);
@@ -623,7 +639,7 @@ const validatePromotionSelectors = async (
 
     if (config.addonTarget?.itemId && Array.isArray(config.addonTarget.variants) && config.addonTarget.variants.length) {
       const item = itemMap.get(String(config.addonTarget.itemId));
-      const activeVariantNames = new Set((item?.variants ?? []).map((variant: any) => String(variant.name).trim().toLowerCase()));
+      const activeVariantNames = new Set((item?.variants ?? []).filter((variant: any) => variant?.active !== false).map((variant: any) => String(variant.name).trim().toLowerCase()));
       for (const variant of config.addonTarget.variants) {
         if (!activeVariantNames.has(String(variant).trim().toLowerCase())) {
           throw new Error(`addonTarget contains an invalid variant \"${String(variant)}\" for product ${config.addonTarget.itemId}`);
@@ -633,7 +649,7 @@ const validatePromotionSelectors = async (
 
     if (config.rewardSelection?.itemId) {
       const item = itemMap.get(String(config.rewardSelection.itemId));
-      const activeVariantNames = new Set((item?.variants ?? []).map((variant: any) => String(variant.name).trim().toLowerCase()));
+      const activeVariantNames = new Set((item?.variants ?? []).filter((variant: any) => variant?.active !== false).map((variant: any) => String(variant.name).trim().toLowerCase()));
       const configuredVariants = [
         ...(Array.isArray((config.rewardSelection as any).variants)
           ? (config.rewardSelection as any).variants
@@ -700,7 +716,7 @@ const validatePromotionSelectors = async (
 
 const choosePreviewRewardVariant = (menuItem: any, requestedVariant?: string) => {
   const variants = Array.isArray(menuItem?.variants)
-    ? menuItem.variants.filter((variant: any) => Number(variant?.price) >= 0)
+    ? menuItem.variants.filter((variant: any) => variant?.active !== false && Number(variant?.price) >= 0)
     : [];
   if (variants.length === 0) {
     throw new Error(`Preview reward item "${menuItem?.name ?? "Unknown"}" has no active variants`);
@@ -921,7 +937,8 @@ export const getFeaturedCollectionsHome = async (
       const products = collectionProductIds
         .map((id: string) => itemMap.get(id))
         .filter((item): item is (typeof items)[number] => Boolean(item))
-        .map((item: (typeof items)[number]) => toProductPreview(item, promotion));
+        .map((item: (typeof items)[number]) => toProductPreview(item, promotion))
+        .filter((item) => item.variants.length > 0);
 
       return {
         id: collection.id,
@@ -990,7 +1007,8 @@ export const getFeaturedCollectionDetail = async (
       .map((id: unknown) => String(id))
       .map((id: string) => itemMap.get(id))
       .filter((item): item is (typeof items)[number] => Boolean(item))
-      .map((item: (typeof items)[number]) => toProductPreview(item, promotion)),
+      .map((item: (typeof items)[number]) => toProductPreview(item, promotion))
+      .filter((item) => item.variants.length > 0),
   };
 };
 
