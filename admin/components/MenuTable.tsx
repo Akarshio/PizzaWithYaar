@@ -452,9 +452,9 @@ export default function MenuTable() {
 
             <button
               type="button"
-              onClick={
-                openAddForm
-              }
+              onClick={() => {
+                openAddForm();
+              }}
               className="rounded-xl bg-pink-700 px-5 py-3 text-sm font-semibold text-white hover:bg-pink-800"
             >
               + Add Item

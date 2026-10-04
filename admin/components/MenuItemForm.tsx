@@ -19,6 +19,7 @@ import { useAdminOutlet } from "./AdminOutletProvider";
 
 interface MenuItemFormProps {
   item?: MenuItem | null;
+  initialCategory?: string;
   onSaved: (item: MenuItem) => void;
   onCancel: () => void;
 }
@@ -26,15 +27,18 @@ interface MenuItemFormProps {
 const EMPTY_VARIANT: MenuVariant = {
   name: "",
   price: 0,
+  active: true,
 };
 
 const EMPTY_ADDON: MenuAddOn = {
   name: "",
+  active: true,
   prices: {},
 };
 
 export default function MenuItemForm({
   item,
+  initialCategory = "",
   onSaved,
   onCancel,
 }: MenuItemFormProps) {
@@ -69,7 +73,7 @@ export default function MenuItemForm({
   useEffect(() => {
     if (!item) {
       setName("");
-      setCategory("");
+      setCategory(initialCategory);
       setDescription("");
       setVariants([
         {
@@ -93,6 +97,7 @@ export default function MenuItemForm({
             (variant) => ({
               name: variant.name,
               price: variant.price,
+              active: variant.active !== false,
             })
           )
         : [
@@ -105,6 +110,7 @@ export default function MenuItemForm({
       item.addOns.map(
         (addon) => ({
           name: addon.name,
+          active: addon.active !== false,
           prices: {
             ...addon.prices,
           },
@@ -162,6 +168,14 @@ export default function MenuItemForm({
     );
   };
 
+  const toggleVariantActive = (index: number) => {
+    setVariants((current) => current.map((variant, variantIndex) =>
+      variantIndex === index
+        ? { ...variant, active: variant.active !== false ? false : true }
+        : variant,
+    ));
+  };
+
   const updateAddOn = (
     index: number,
     field: "name" | "regular" | "medium" | "big",
@@ -214,6 +228,14 @@ export default function MenuItemForm({
     );
   };
 
+  const toggleAddOnActive = (index: number) => {
+    setAddOns((current) => current.map((addon, addonIndex) =>
+      addonIndex === index
+        ? { ...addon, active: addon.active !== false ? false : true }
+        : addon,
+    ));
+  };
+
   const handleSubmit = async (
     event: FormEvent<HTMLFormElement>
   ) => {
@@ -248,6 +270,7 @@ export default function MenuItemForm({
             variant.name.trim(),
           price:
             Number(variant.price),
+          active: variant.active !== false,
         }))
         .filter(
           (variant) =>
@@ -297,6 +320,7 @@ export default function MenuItemForm({
         .map((addon) => ({
           name:
             addon.name.trim(),
+          active: addon.active !== false,
           prices: {
             regular:
               addon.prices.regular,
@@ -528,21 +552,25 @@ export default function MenuItemForm({
                       className="rounded-xl border border-zinc-400 px-4 py-3 text-sm outline-none focus:border-pink-600"
                     />
 
-                    <button
-                      type="button"
-                      onClick={() =>
-                        removeVariant(
-                          index
-                        )
-                      }
-                      disabled={
-                        variants.length ===
-                        1
-                      }
-                      className="rounded-xl border border-red-300 px-4 py-3 text-sm font-semibold text-red-900 hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-40"
-                    >
-                      Remove
-                    </button>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => toggleVariantActive(index)}
+                        className={variant.active === false
+                          ? "rounded-xl border border-emerald-300 px-3 py-3 text-sm font-semibold text-emerald-800 hover:bg-emerald-50"
+                          : "rounded-xl border border-amber-300 px-3 py-3 text-sm font-semibold text-amber-800 hover:bg-amber-50"}
+                      >
+                        {variant.active === false ? "Enable" : "Disable"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => removeVariant(index)}
+                        disabled={variants.length === 1}
+                        className="rounded-xl border border-red-300 px-3 py-3 text-sm font-semibold text-red-900 hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        Remove
+                      </button>
+                    </div>
                   </div>
                 )
               )}
@@ -603,17 +631,24 @@ export default function MenuItemForm({
                           className="flex-1 rounded-xl border border-zinc-400 px-4 py-3 text-sm outline-none focus:border-pink-600"
                         />
 
-                        <button
-                          type="button"
-                          onClick={() =>
-                            removeAddOn(
-                              index
-                            )
-                          }
-                          className="rounded-xl border border-red-300 px-4 py-3 text-sm font-semibold text-red-900 hover:bg-red-100"
-                        >
-                          Remove
-                        </button>
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() => toggleAddOnActive(index)}
+                            className={addon.active === false
+                              ? "rounded-xl border border-emerald-300 px-3 py-3 text-sm font-semibold text-emerald-800 hover:bg-emerald-50"
+                              : "rounded-xl border border-amber-300 px-3 py-3 text-sm font-semibold text-amber-800 hover:bg-amber-50"}
+                          >
+                            {addon.active === false ? "Enable" : "Disable"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => removeAddOn(index)}
+                            className="rounded-xl border border-red-300 px-3 py-3 text-sm font-semibold text-red-900 hover:bg-red-100"
+                          >
+                            Remove
+                          </button>
+                        </div>
                       </div>
 
                       <div className="grid gap-3 md:grid-cols-3">
