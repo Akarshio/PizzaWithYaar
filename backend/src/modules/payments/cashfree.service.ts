@@ -1,4 +1,4 @@
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import axios from "axios";
 import mongoose from "mongoose";
 
@@ -52,7 +52,10 @@ const getCashfreeCredentials = () => {
   return { clientId, clientSecret };
 };
 
-const cashfreeHeaders = () => {
+const cashfreeHeaders = (options?: {
+  idempotencyKey?: string;
+  requestId?: string;
+}) => {
   const { clientId, clientSecret } = getCashfreeCredentials();
   return {
     "x-client-id": clientId,
@@ -60,6 +63,12 @@ const cashfreeHeaders = () => {
     Accept: "application/json",
     "Content-Type": "application/json",
     "x-api-version": CASHFREE_API_VERSION,
+    ...(options?.idempotencyKey
+      ? { "x-idempotency-key": options.idempotencyKey }
+      : {}),
+    ...(options?.requestId
+      ? { "x-request-id": options.requestId }
+      : {}),
   };
 };
 
@@ -533,11 +542,67 @@ export const createCashfreeOrderForCustomerPayment = async (
   const phone = String((requestBody.customer_details as Record<string, unknown>).customer_phone || "");
   if (phone.length !== 10) throw new Error("Customer phone number is invalid for Cashfree");
 
-  const response = await axios.post<CashfreeOrderResponse>(
-    `${CASHFREE_BASE_URL}/pg/orders`,
-    requestBody,
-    { headers: cashfreeHeaders(), timeout: 15_000 },
-  );
+  // Cashfree requires a UUID idempotency key for Create Order. Persist the
+  // key on the PaymentAttempt so a retry after a network/API failure cannot
+  // create a second Cashfree order for the same attempt.
+  let cashfreeIdempotencyKey = attempt.cashfreeIdempotencyKey?.trim();
+  if (!cashfreeIdempotencyKey) {
+    cashfreeIdempotencyKey = randomUUID();
+    const persistedAttempt = await PaymentAttempt.findOneAndUpdate(
+      { _id: attempt._id, $or: [
+        { cashfreeIdempotencyKey: { $exists: false } },
+        { cashfreeIdempotencyKey: { $in: [null, ""] } },
+      ] },
+      { $set: { cashfreeIdempotencyKey } },
+      { new: true },
+    );
+    if (persistedAttempt?.cashfreeIdempotencyKey) {
+      cashfreeIdempotencyKey = persistedAttempt.cashfreeIdempotencyKey;
+    } else {
+      const refreshedAttempt = await PaymentAttempt.findById(attempt._id).lean();
+      if (!refreshedAttempt?.cashfreeIdempotencyKey) {
+        throw new Error("Unable to persist Cashfree idempotency key for payment attempt");
+      }
+      cashfreeIdempotencyKey = refreshedAttempt.cashfreeIdempotencyKey;
+    }
+  }
+
+  const cashfreeRequestId = randomUUID();
+
+  let response;
+  try {
+    response = await axios.post<CashfreeOrderResponse>(
+      `${CASHFREE_BASE_URL}/pg/orders`,
+      requestBody,
+      {
+        headers: cashfreeHeaders({
+          idempotencyKey: cashfreeIdempotencyKey,
+          requestId: cashfreeRequestId,
+        }),
+        timeout: 15_000,
+      },
+    );
+  } catch (error: any) {
+    const provider = error?.response?.data;
+    const providerMessage =
+      typeof provider?.message === "string" ? provider.message.trim() : "";
+    const providerCode =
+      typeof provider?.code === "string" ? provider.code.trim() : "";
+    console.error("Cashfree Create Order failed", {
+      status: error?.response?.status ?? null,
+      code: providerCode || null,
+      message: providerMessage || error?.message || "Unknown Cashfree error",
+      type: typeof provider?.type === "string" ? provider.type : null,
+      requestId: cashfreeRequestId,
+      cashfreeOrderId: requestBody.order_id,
+    });
+
+    throw new Error(
+      providerMessage
+        ? `Cashfree Create Order failed: ${providerMessage}${providerCode ? ` (${providerCode})` : ""}`
+        : `Cashfree Create Order failed (request ${cashfreeRequestId}).`,
+    );
+  }
 
   const cashfreeOrder = response.data;
   if (!cashfreeOrder?.order_id || !cashfreeOrder?.payment_session_id) {

@@ -63,6 +63,8 @@ export interface IPaymentAttempt extends Document {
   orderId: mongoose.Types.ObjectId;
   paymentId: mongoose.Types.ObjectId;
   idempotencyKey: string;
+  /** Stable Cashfree Create Order idempotency key (UUID). */
+  cashfreeIdempotencyKey?: string;
   checkoutFingerprint: string;
   flow: "upi";
   status: PaymentAttemptStatus;
@@ -110,6 +112,7 @@ const paymentAttemptSchema = new Schema<IPaymentAttempt>(
     orderId: { type: Schema.Types.ObjectId, ref: "Order", required: true, unique: true, index: true },
     paymentId: { type: Schema.Types.ObjectId, ref: "Payment", required: true, unique: true, index: true },
     idempotencyKey: { type: String, required: true, unique: true, index: true, trim: true },
+    cashfreeIdempotencyKey: { type: String, unique: true, sparse: true, index: true, trim: true },
     checkoutFingerprint: { type: String, required: true, index: true },
     flow: { type: String, enum: ["upi"], default: "upi", required: true },
     status: { type: String, enum: PAYMENT_ATTEMPT_STATUSES, required: true, default: "CREATED", index: true },

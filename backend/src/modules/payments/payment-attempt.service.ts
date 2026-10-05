@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { randomUUID } from "node:crypto";
 
 import { Order } from "../orders/order.model.js";
 import { releaseCouponReservationForFailedOrder } from "../coupons/coupon.service.js";
@@ -196,6 +197,7 @@ export const createCustomerPaymentAttempt = async (
     orderId: params.orderId,
     paymentId: params.paymentId,
     idempotencyKey: params.idempotencyKey,
+    cashfreeIdempotencyKey: randomUUID(),
     checkoutFingerprint: params.checkoutFingerprint,
     flow: "upi",
     status: "CREATED",
@@ -671,6 +673,7 @@ export const ensurePaymentAttemptForPayment = async (
     orderId: payment.orderId,
     paymentId: payment._id,
     idempotencyKey: payment.idempotencyKey,
+    cashfreeIdempotencyKey: randomUUID(),
     checkoutFingerprint: `legacy-${String(payment._id)}`,
     flow: "upi",
     status:
