@@ -15,8 +15,24 @@ import {
 
 export const PAYMENT_ATTEMPT_SOFT_DEADLINE_MS =
   Number(process.env.PWY_UPI_SOFT_DEADLINE_MS || 60_000);
-export const CASHFREE_ORDER_EXPIRY_MS =
-  Number(process.env.PWY_UPI_CASHFREE_EXPIRY_MS || 15 * 60_000);
+const MIN_CASHFREE_ORDER_EXPIRY_MS = 16 * 60_000; // Cashfree requires strictly more than 15 minutes.
+const MAX_CASHFREE_ORDER_EXPIRY_MS = 29 * 24 * 60 * 60_000; // Keep safely below Cashfree's 30-day limit.
+const DEFAULT_CASHFREE_ORDER_EXPIRY_MS = 20 * 60_000;
+
+const configuredCashfreeExpiryMs = Number(
+  process.env.PWY_UPI_CASHFREE_EXPIRY_MS || DEFAULT_CASHFREE_ORDER_EXPIRY_MS,
+);
+
+export const CASHFREE_ORDER_EXPIRY_MS = Math.min(
+  Math.max(
+    Number.isFinite(configuredCashfreeExpiryMs)
+      ? configuredCashfreeExpiryMs
+      : DEFAULT_CASHFREE_ORDER_EXPIRY_MS,
+    MIN_CASHFREE_ORDER_EXPIRY_MS,
+  ),
+  MAX_CASHFREE_ORDER_EXPIRY_MS,
+);
+
 export const PAYMENT_ATTEMPT_FINAL_GRACE_MS =
   Number(process.env.PWY_UPI_FINAL_GRACE_MS || 2 * 60_000);
 
