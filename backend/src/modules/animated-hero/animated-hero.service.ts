@@ -2,13 +2,47 @@ import AnimatedHeroModel, {
   ANIMATED_HERO_MEDIA_TYPES,
   type AnimatedHeroMediaType,
   type AnimatedHeroRecord,
-} from "./animated-hero.model.js";
+} from './animated-hero.model.js';
+import type {
+  AnimatedHeroAction,
+  AnimatedHeroBackground,
+  AnimatedHeroCategoryConfig,
+  AnimatedHeroHeaderConfig,
+  AnimatedHeroPresentation,
+  AnimatedHeroVisualConfig,
+  AnimatedHeroTextConfig,
+  AnimatedHeroFontWeight,
+} from './animated-hero.types.js';
 import {
   assertAnimatedHeroAssetExists,
   buildAnimatedHeroAssetKey,
   createAnimatedHeroUploadUrl,
-  publicUrlForKey,
-} from "../app-config/r2.service.js";
+  publicUrlForAnimatedHeroKey,
+} from './animated-hero.storage.js';
+import {assertStaticPngAnimatedHeroAsset} from './animated-hero.asset.js';
+
+const SUPPORTED_HERO_ICON_NAMES = new Set([
+  'pizza-outline',
+  'restaurant-outline',
+  'cafe-outline',
+  'ice-cream-outline',
+  'bicycle-outline',
+  'bag-handle-outline',
+  'cart-outline',
+  'location-outline',
+  'flame-outline',
+  'heart-outline',
+  'sparkles-outline',
+]);
+
+function optionalHeroIcon(value: unknown, fieldName: string): string | undefined {
+  const icon = optionalString(value, fieldName, 80);
+  if (icon === undefined) return undefined;
+  if (!SUPPORTED_HERO_ICON_NAMES.has(icon)) {
+    throw new Error(`${fieldName} uses an unsupported Ionicons name`);
+  }
+  return icon;
+}
 
 const MEDIA_RULES: Record<
   AnimatedHeroMediaType,
@@ -19,33 +53,39 @@ const MEDIA_RULES: Record<
     prefix: string;
   }
 > = {
-  "lottie-json": {
-    extensions: [".json"],
-    contentTypes: ["application/json", "text/json"],
+  'lottie-json': {
+    extensions: ['.json'],
+    contentTypes: ['application/json', 'text/json'],
     maxBytes: 5 * 1024 * 1024,
-    prefix: "lottie",
+    prefix: 'lottie',
   },
   dotlottie: {
-    extensions: [".lottie"],
+    extensions: ['.lottie'],
     contentTypes: [
-      "application/octet-stream",
-      "application/zip",
-      "application/x-zip-compressed",
+      'application/octet-stream',
+      'application/zip',
+      'application/x-zip-compressed',
     ],
     maxBytes: 10 * 1024 * 1024,
-    prefix: "dotlottie",
+    prefix: 'dotlottie',
   },
   gif: {
-    extensions: [".gif"],
-    contentTypes: ["image/gif"],
+    extensions: ['.gif'],
+    contentTypes: ['image/gif'],
     maxBytes: 8 * 1024 * 1024,
-    prefix: "gif",
+    prefix: 'gif',
+  },
+  png: {
+    extensions: ['.png'],
+    contentTypes: ['image/png'],
+    maxBytes: 8 * 1024 * 1024,
+    prefix: 'png',
   },
   mp4: {
-    extensions: [".mp4"],
-    contentTypes: ["video/mp4"],
+    extensions: ['.mp4'],
+    contentTypes: ['video/mp4'],
     maxBytes: 25 * 1024 * 1024,
-    prefix: "video",
+    prefix: 'video',
   },
 };
 
@@ -56,9 +96,14 @@ type AnimatedHeroInput = {
   startsAt?: string;
   endsAt?: string;
   priority?: number;
+  presentation?: AnimatedHeroPresentation;
 };
 
-type AnimatedHeroUpdate = Partial<Omit<AnimatedHeroInput, "id">>;
+type AnimatedHeroUpdate = Partial<Omit<AnimatedHeroInput, 'id'>> & {
+  assetKey?: string;
+  mediaType?: AnimatedHeroMediaType;
+  contentType?: string;
+};
 
 export type AnimatedHeroPublic = {
   id: string;
@@ -70,6 +115,8 @@ export type AnimatedHeroPublic = {
   startsAt?: string;
   endsAt?: string;
   priority: number;
+  updatedAt?: string;
+  presentation?: AnimatedHeroPresentation;
 };
 
 export type AnimatedHeroAdmin = AnimatedHeroPublic & {
@@ -80,7 +127,7 @@ export type AnimatedHeroAdmin = AnimatedHeroPublic & {
 export const isAnimatedHeroMediaType = (
   value: unknown,
 ): value is AnimatedHeroMediaType =>
-  typeof value === "string" &&
+  typeof value === 'string' &&
   (ANIMATED_HERO_MEDIA_TYPES as readonly string[]).includes(value);
 
 export function getMediaRule(mediaType: AnimatedHeroMediaType) {
@@ -88,7 +135,7 @@ export function getMediaRule(mediaType: AnimatedHeroMediaType) {
 }
 
 function normalizeId(value: string): string {
-  return value.trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-");
+  return value.trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-');
 }
 
 function parseTime(value?: string): number | null {
@@ -114,7 +161,7 @@ function normalizeOptionalDate(
 function normalizePriority(value: number | undefined): number {
   const priority = Number(value ?? 0);
   if (!Number.isFinite(priority)) {
-    throw new Error("Priority must be a valid number");
+    throw new Error('Priority must be a valid number');
   }
   return priority;
 }
@@ -124,8 +171,243 @@ function validateWindow(startsAt?: string, endsAt?: string): void {
   const ends = parseTime(endsAt);
 
   if (starts !== null && ends !== null && starts > ends) {
-    throw new Error("startsAt must be before endsAt");
+    throw new Error('startsAt must be before endsAt');
   }
+}
+
+function isHex(value: unknown): value is string {
+  return typeof value === 'string' && /^#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?$/.test(value);
+}
+
+function optionalString(value: unknown, fieldName: string, maxLength: number): string | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  if (typeof value !== 'string') throw new Error(`${fieldName} must be a string`);
+  const normalized = value.trim();
+  if (normalized.length > maxLength) throw new Error(`${fieldName} is too long`);
+  return normalized || undefined;
+}
+
+function optionalHex(value: unknown, fieldName: string): string | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  if (!isHex(value)) throw new Error(`${fieldName} must be a valid HEX color (RRGGBB or RRGGBBAA)`);
+  return value.toUpperCase();
+}
+
+function optionalFontWeight(
+  value: unknown,
+  fieldName: string,
+): AnimatedHeroFontWeight | undefined {
+  const normalized = optionalString(value, fieldName, 6);
+  if (normalized === undefined) return undefined;
+  if (!['normal', 'bold', '100', '200', '300', '400', '500', '600', '700', '800', '900'].includes(normalized)) {
+    throw new Error(`${fieldName} must use a native supported font weight`);
+  }
+  return normalized as AnimatedHeroFontWeight;
+}
+
+function optionalNumber(
+  value: unknown,
+  fieldName: string,
+  min: number,
+  max: number,
+): number | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  const number = Number(value);
+  if (!Number.isFinite(number) || number < min || number > max) {
+    throw new Error(`${fieldName} must be between ${min} and ${max}`);
+  }
+  return number;
+}
+
+function normalizeAction(value: unknown): AnimatedHeroAction | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'object') throw new Error('CTA action must be an object');
+
+  const action = value as {type?: unknown; value?: unknown};
+  if (
+    action.type !== 'menu' &&
+    action.type !== 'category' &&
+    action.type !== 'cart' &&
+    action.type !== 'orders' &&
+    action.type !== 'external-url'
+  ) {
+    throw new Error('CTA action type is unsupported');
+  }
+
+  if (action.type === 'menu' || action.type === 'cart' || action.type === 'orders') {
+    return {type: action.type};
+  }
+
+  const target = optionalString(action.value, 'CTA action value', 500);
+  if (!target) throw new Error(`CTA action value is required for ${action.type}`);
+
+  if (action.type === 'external-url') {
+    let url: URL;
+    try {
+      url = new URL(target);
+    } catch {
+      throw new Error('CTA external URL must be a valid URL');
+    }
+    if (url.protocol !== 'https:') {
+      throw new Error('CTA external URL must use HTTPS');
+    }
+    return {type: 'external-url', value: url.toString()};
+  }
+
+  return {type: 'category', value: target};
+}
+
+function normalizeVisualConfig(value: unknown, fieldName: string): AnimatedHeroVisualConfig | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'object') throw new Error(`${fieldName} must be an object`);
+  const source = value as Record<string, unknown>;
+  return {
+    backgroundColor: optionalHex(source.backgroundColor, `${fieldName}.backgroundColor`),
+    activeBackgroundColor: optionalHex(source.activeBackgroundColor, `${fieldName}.activeBackgroundColor`),
+    textColor: optionalHex(source.textColor, `${fieldName}.textColor`),
+    activeTextColor: optionalHex(source.activeTextColor, `${fieldName}.activeTextColor`),
+    iconColor: optionalHex(source.iconColor, `${fieldName}.iconColor`),
+    activeIconColor: optionalHex(source.activeIconColor, `${fieldName}.activeIconColor`),
+    iconBackgroundColor: optionalHex(source.iconBackgroundColor, `${fieldName}.iconBackgroundColor`),
+    activeIconBackgroundColor: optionalHex(source.activeIconBackgroundColor, `${fieldName}.activeIconBackgroundColor`),
+    icon: optionalHeroIcon(source.icon, `${fieldName}.icon`),
+    iconSize: optionalNumber(source.iconSize, `${fieldName}.iconSize`, 10, 32),
+    borderColor: optionalHex(source.borderColor, `${fieldName}.borderColor`),
+    activeBorderColor: optionalHex(source.activeBorderColor, `${fieldName}.activeBorderColor`),
+    radius: optionalNumber(source.radius, `${fieldName}.radius`, 0, 40),
+    backgroundType:
+      source.backgroundType === undefined || source.backgroundType === null || source.backgroundType === ''
+        ? undefined
+        : source.backgroundType === 'gradient'
+          ? 'gradient'
+          : source.backgroundType === 'solid'
+            ? 'solid'
+            : (() => { throw new Error(`${fieldName}.backgroundType must be solid or gradient`); })(),
+    gradientStartColor: optionalHex(source.gradientStartColor, `${fieldName}.gradientStartColor`),
+    gradientEndColor: optionalHex(source.gradientEndColor, `${fieldName}.gradientEndColor`),
+    gradientAngle: optionalNumber(source.gradientAngle, `${fieldName}.gradientAngle`, 0, 360),
+    activeGradientStartColor: optionalHex(source.activeGradientStartColor, `${fieldName}.activeGradientStartColor`),
+    activeGradientEndColor: optionalHex(source.activeGradientEndColor, `${fieldName}.activeGradientEndColor`),
+    activeGradientAngle: optionalNumber(source.activeGradientAngle, `${fieldName}.activeGradientAngle`, 0, 360),
+    buttonText: optionalString(source.buttonText, `${fieldName}.buttonText`, 80),
+    buttonBackgroundColor: optionalHex(source.buttonBackgroundColor, `${fieldName}.buttonBackgroundColor`),
+    buttonTextColor: optionalHex(source.buttonTextColor, `${fieldName}.buttonTextColor`),
+    buttonBorderColor: optionalHex(source.buttonBorderColor, `${fieldName}.buttonBorderColor`),
+    buttonBorderWidth: optionalNumber(source.buttonBorderWidth, `${fieldName}.buttonBorderWidth`, 0, 8),
+    buttonRadius: optionalNumber(source.buttonRadius, `${fieldName}.buttonRadius`, 0, 40),
+  };
+}
+
+function normalizePresentation(value: unknown): AnimatedHeroPresentation | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'object') throw new Error('Presentation must be an object');
+
+  const source = value as Record<string, unknown>;
+  const backgroundSource = (source.background ?? {}) as Record<string, unknown>;
+  const textSource = (source.text ?? {}) as Record<string, unknown>;
+  const ctaSource = (source.cta ?? {}) as Record<string, unknown>;
+  const headerSource = (source.header ?? {}) as Record<string, unknown>;
+  const categoriesSource = (source.categories ?? {}) as Record<string, unknown>;
+
+  const background: AnimatedHeroBackground | undefined = source.background
+    ? {
+        type:
+          backgroundSource.type === 'gradient' ? 'gradient' : 'solid',
+        color: optionalHex(backgroundSource.color, 'background.color'),
+        startColor: optionalHex(backgroundSource.startColor, 'background.startColor'),
+        endColor: optionalHex(backgroundSource.endColor, 'background.endColor'),
+        angle: optionalNumber(backgroundSource.angle, 'background.angle', 0, 360),
+        borderColor: optionalHex(backgroundSource.borderColor, 'background.borderColor'),
+        borderWidth: optionalNumber(backgroundSource.borderWidth, 'background.borderWidth', 0, 8),
+        radius: optionalNumber(backgroundSource.radius, 'background.radius', 0, 40),
+      }
+    : undefined;
+
+  const text: AnimatedHeroTextConfig | undefined = source.text
+    ? {
+        eyebrow: optionalString(textSource.eyebrow, 'text.eyebrow', 120),
+        title: optionalString(textSource.title, 'text.title', 180),
+        subtitle: optionalString(textSource.subtitle, 'text.subtitle', 300),
+        color: optionalHex(textSource.color, 'text.color'),
+        eyebrowColor: optionalHex(textSource.eyebrowColor, 'text.eyebrowColor'),
+        titleColor: optionalHex(textSource.titleColor, 'text.titleColor'),
+        subtitleColor: optionalHex(textSource.subtitleColor, 'text.subtitleColor'),
+        fontFamily: optionalString(textSource.fontFamily, 'text.fontFamily', 100),
+        eyebrowFontSize: optionalNumber(textSource.eyebrowFontSize, 'text.eyebrowFontSize', 7, 32),
+        eyebrowFontWeight: optionalFontWeight(textSource.eyebrowFontWeight, 'text.eyebrowFontWeight'),
+        titleFontSize: optionalNumber(textSource.titleFontSize, 'text.titleFontSize', 14, 48),
+        titleFontWeight: optionalFontWeight(textSource.titleFontWeight, 'text.titleFontWeight'),
+        subtitleFontSize: optionalNumber(textSource.subtitleFontSize, 'text.subtitleFontSize', 8, 24),
+        subtitleFontWeight: optionalFontWeight(textSource.subtitleFontWeight, 'text.subtitleFontWeight'),
+        alignment:
+          textSource.alignment === 'center' || textSource.alignment === 'right'
+            ? textSource.alignment
+            : 'left',
+      }
+    : undefined;
+
+  const cta: AnimatedHeroPresentation['cta'] = source.cta
+    ? {
+        enabled: ctaSource.enabled !== false,
+        text: optionalString(ctaSource.text, 'cta.text', 80),
+        backgroundColor: optionalHex(ctaSource.backgroundColor, 'cta.backgroundColor'),
+        textColor: optionalHex(ctaSource.textColor, 'cta.textColor'),
+        borderColor: optionalHex(ctaSource.borderColor, 'cta.borderColor'),
+        borderWidth: optionalNumber(ctaSource.borderWidth, 'cta.borderWidth', 0, 8),
+        radius: optionalNumber(ctaSource.radius, 'cta.radius', 0, 40),
+        height: optionalNumber(ctaSource.height, 'cta.height', 30, 72),
+        paddingHorizontal: optionalNumber(ctaSource.paddingHorizontal, 'cta.paddingHorizontal', 6, 40),
+        paddingVertical: optionalNumber(ctaSource.paddingVertical, 'cta.paddingVertical', 4, 24),
+        fontSize: optionalNumber(ctaSource.fontSize, 'cta.fontSize', 8, 24),
+        fontWeight: optionalFontWeight(ctaSource.fontWeight, 'cta.fontWeight'),
+        action: normalizeAction(ctaSource.action),
+      }
+    : undefined;
+
+  const header: AnimatedHeroHeaderConfig | undefined = source.header
+    ? {
+        labelColor: optionalHex(headerSource.labelColor, 'header.labelColor'),
+        textColor: optionalHex(headerSource.textColor, 'header.textColor'),
+        metaColor: optionalHex(headerSource.metaColor, 'header.metaColor'),
+        iconColor: optionalHex(headerSource.iconColor, 'header.iconColor'),
+        cartBackgroundColor: optionalHex(headerSource.cartBackgroundColor, 'header.cartBackgroundColor'),
+        cartBorderColor: optionalHex(headerSource.cartBorderColor, 'header.cartBorderColor'),
+      }
+    : undefined;
+
+  const categories: AnimatedHeroCategoryConfig | undefined = source.categories
+    ? {
+        labelColor: optionalHex(categoriesSource.labelColor, 'categories.labelColor'),
+        iconColor: optionalHex(categoriesSource.iconColor, 'categories.iconColor'),
+        iconSize: optionalNumber(categoriesSource.iconSize, 'categories.iconSize', 12, 40),
+        chipBackgroundColor: optionalHex(categoriesSource.chipBackgroundColor, 'categories.chipBackgroundColor'),
+        chipBorderColor: optionalHex(categoriesSource.chipBorderColor, 'categories.chipBorderColor'),
+        iconOverrides: Array.isArray(categoriesSource.iconOverrides)
+          ? categoriesSource.iconOverrides.map((entry, index) => {
+              if (!entry || typeof entry !== 'object') {
+                throw new Error(`categories.iconOverrides[${index}] must be an object`);
+              }
+              const item = entry as Record<string, unknown>;
+              const key = optionalString(item.key, `categories.iconOverrides[${index}].key`, 120);
+              const icon = optionalHeroIcon(item.icon, `categories.iconOverrides[${index}].icon`);
+              if (!key || !icon) {
+                throw new Error(`categories.iconOverrides[${index}] requires key and icon`);
+              }
+              return {key, icon};
+            })
+          : undefined,
+      }
+    : undefined;
+
+  return {
+    background,
+    text,
+    cta,
+    header,
+    categories,
+    quickDelivery: normalizeVisualConfig(source.quickDelivery, 'quickDelivery'),
+    takeaway: normalizeVisualConfig(source.takeaway, 'takeaway'),
+  };
 }
 
 function isWithinWindow(item: AnimatedHeroRecord, now = Date.now()): boolean {
@@ -133,6 +415,9 @@ function isWithinWindow(item: AnimatedHeroRecord, now = Date.now()): boolean {
 
   const starts = parseTime(item.startsAt);
   const ends = parseTime(item.endsAt);
+
+  if (starts === null && item.startsAt?.trim()) return false;
+  if (ends === null && item.endsAt?.trim()) return false;
 
   if (starts !== null && now < starts) return false;
   if (ends !== null && now > ends) return false;
@@ -142,7 +427,7 @@ function isWithinWindow(item: AnimatedHeroRecord, now = Date.now()): boolean {
 
 function toPublic(item: AnimatedHeroRecord, active = false): AnimatedHeroPublic {
   if (!item.assetKey || !item.mediaType) {
-    throw new Error("Animated hero media is missing");
+    throw new Error('Animated hero media is missing');
   }
 
   return {
@@ -151,10 +436,12 @@ function toPublic(item: AnimatedHeroRecord, active = false): AnimatedHeroPublic 
     enabled: item.enabled,
     active,
     mediaType: item.mediaType,
-    mediaUrl: publicUrlForKey(item.assetKey),
+    mediaUrl: publicUrlForAnimatedHeroKey(item.assetKey),
     startsAt: item.startsAt,
     endsAt: item.endsAt,
     priority: Number(item.priority ?? 0),
+    updatedAt: item.updatedAt?.toISOString(),
+    presentation: normalizePresentation(item.presentation),
   };
 }
 
@@ -164,39 +451,39 @@ function toAdmin(item: AnimatedHeroRecord): AnimatedHeroAdmin {
     name: item.name,
     enabled: item.enabled,
     active: isWithinWindow(item),
-    mediaType: item.mediaType ?? "lottie-json",
-    mediaUrl: item.assetKey ? publicUrlForKey(item.assetKey) : "",
-    assetKey: item.assetKey ?? "",
+    mediaType: item.mediaType ?? 'lottie-json',
+    mediaUrl: item.assetKey ? publicUrlForAnimatedHeroKey(item.assetKey) : '',
+    assetKey: item.assetKey ?? '',
     contentType: item.contentType,
     startsAt: item.startsAt,
     endsAt: item.endsAt,
     priority: Number(item.priority ?? 0),
+    updatedAt: item.updatedAt?.toISOString(),
+    presentation: normalizePresentation(item.presentation),
   };
 }
 
 async function findById(id: string): Promise<AnimatedHeroRecord> {
-  const item = await AnimatedHeroModel.findOne({ id: normalizeId(id) }).lean();
+  const item = await AnimatedHeroModel.findOne({id: normalizeId(id)}).lean();
 
-  if (!item) throw new Error("Animated hero not found");
+  if (!item) throw new Error('Animated hero not found');
   return item as AnimatedHeroRecord;
 }
 
 export async function getAnimatedHeroes(): Promise<AnimatedHeroAdmin[]> {
   const items = await AnimatedHeroModel.find()
-    .sort({ priority: -1, createdAt: -1 })
+    .sort({priority: -1, createdAt: -1})
     .lean();
 
-  return items.map((item) => toAdmin(item as AnimatedHeroRecord));
+  return items.map(item => toAdmin(item as AnimatedHeroRecord));
 }
 
 export async function getActiveAnimatedHero(): Promise<AnimatedHeroPublic | null> {
-  const items = await AnimatedHeroModel.find({ enabled: true })
-    .sort({ priority: -1, createdAt: -1 })
+  const items = await AnimatedHeroModel.find({enabled: true})
+    .sort({priority: -1, createdAt: -1})
     .lean();
 
-  const active = items.find((item) =>
-    isWithinWindow(item as AnimatedHeroRecord),
-  );
+  const active = items.find(item => isWithinWindow(item as AnimatedHeroRecord));
 
   return active ? toPublic(active as AnimatedHeroRecord, true) : null;
 }
@@ -205,15 +492,16 @@ export async function createAnimatedHero(data: AnimatedHeroInput) {
   const id = normalizeId(data.id);
   const name = data.name.trim();
 
-  if (!id) throw new Error("Animated hero ID is required");
-  if (!name) throw new Error("Animated hero name is required");
-  if (await AnimatedHeroModel.exists({ id })) {
-    throw new Error("An animated hero with this ID already exists");
+  if (!id) throw new Error('Animated hero ID is required');
+  if (!name) throw new Error('Animated hero name is required');
+  if (await AnimatedHeroModel.exists({id})) {
+    throw new Error('An animated hero with this ID already exists');
   }
 
-  const startsAt = normalizeOptionalDate(data.startsAt, "startsAt");
-  const endsAt = normalizeOptionalDate(data.endsAt, "endsAt");
+  const startsAt = normalizeOptionalDate(data.startsAt, 'startsAt');
+  const endsAt = normalizeOptionalDate(data.endsAt, 'endsAt');
   validateWindow(startsAt, endsAt);
+  const presentation = normalizePresentation(data.presentation);
 
   const item = await AnimatedHeroModel.create({
     id,
@@ -222,52 +510,136 @@ export async function createAnimatedHero(data: AnimatedHeroInput) {
     startsAt,
     endsAt,
     priority: normalizePriority(data.priority),
+    presentation,
   });
 
   return toAdmin(item.toObject() as AnimatedHeroRecord);
 }
 
-export async function updateAnimatedHero(
+async function validateAndInspectUploadedHeroAsset(
   id: string,
-  data: AnimatedHeroUpdate,
-) {
+  mediaType: AnimatedHeroMediaType,
+  assetKey: string,
+): Promise<{contentType?: string}> {
+  const rule = getMediaRule(mediaType);
+  const prefix = `${rule.prefix}/animated-hero/${id}/`;
+  const extension = rule.extensions[0];
+
+  if (!assetKey.startsWith(prefix) || !assetKey.toLowerCase().endsWith(extension)) {
+    throw new Error('Invalid animated hero asset key for selected media type');
+  }
+
+  const metadata = await assertAnimatedHeroAssetExists(assetKey);
+  if (typeof metadata.size === 'number' && metadata.size > rule.maxBytes) {
+    throw new Error(
+      `Animated hero file is too large. Maximum size is ${Math.round(
+        rule.maxBytes / (1024 * 1024),
+      )} MB`,
+    );
+  }
+
+  if (
+    metadata.contentType &&
+    !rule.contentTypes.includes(metadata.contentType.toLowerCase())
+  ) {
+    throw new Error('Uploaded asset has an unsupported content type');
+  }
+
+  if (mediaType === 'png') {
+    const png = await assertStaticPngAnimatedHeroAsset(assetKey, rule.maxBytes);
+    if (png.width < 2 || png.height < 2) {
+      throw new Error('PNG hero dimensions are invalid');
+    }
+    const ratio = png.width / png.height;
+    if (!Number.isFinite(ratio) || ratio <= 0.5 || ratio > 10) {
+      throw new Error('PNG hero aspect ratio must be between 0.5:1 and 10:1');
+    }
+  }
+
+  return {contentType: metadata.contentType};
+}
+
+export async function updateAnimatedHero(id: string, data: AnimatedHeroUpdate) {
   const current = await findById(id);
 
   const startsAt =
     data.startsAt === undefined
       ? current.startsAt
-      : normalizeOptionalDate(data.startsAt, "startsAt");
+      : normalizeOptionalDate(data.startsAt, 'startsAt');
   const endsAt =
     data.endsAt === undefined
       ? current.endsAt
-      : normalizeOptionalDate(data.endsAt, "endsAt");
+      : normalizeOptionalDate(data.endsAt, 'endsAt');
 
   validateWindow(startsAt, endsAt);
 
   const name = data.name?.trim() || current.name;
-  if (!name) throw new Error("Animated hero name is required");
+  if (!name) throw new Error('Animated hero name is required');
+
+  const presentation =
+    data.presentation === undefined
+      ? current.presentation
+      : normalizePresentation(data.presentation);
+
+  const hasAssetPatch =
+    data.assetKey !== undefined ||
+    data.mediaType !== undefined ||
+    data.contentType !== undefined;
+
+  let mediaPatch: {
+    assetKey: string;
+    mediaType: AnimatedHeroMediaType;
+    contentType?: string;
+  } | null = null;
+
+  if (hasAssetPatch) {
+    if (!data.assetKey || !data.mediaType) {
+      throw new Error('assetKey and mediaType are required together');
+    }
+    if (!isAnimatedHeroMediaType(data.mediaType)) {
+      throw new Error('Unsupported animated hero media type');
+    }
+
+    const metadata = await validateAndInspectUploadedHeroAsset(
+      current.id,
+      data.mediaType,
+      data.assetKey,
+    );
+    mediaPatch = {
+      assetKey: data.assetKey,
+      mediaType: data.mediaType,
+      contentType: metadata.contentType ?? data.contentType ?? current.contentType,
+    };
+  }
+
+  const setFields: Record<string, unknown> = {
+    name,
+    enabled: data.enabled ?? current.enabled,
+    startsAt,
+    endsAt,
+    priority: normalizePriority(data.priority ?? current.priority),
+    presentation,
+  };
+
+  if (mediaPatch) {
+    setFields.assetKey = mediaPatch.assetKey;
+    setFields.mediaType = mediaPatch.mediaType;
+    setFields.contentType = mediaPatch.contentType;
+  }
 
   const saved = await AnimatedHeroModel.findOneAndUpdate(
-    { id: current.id },
-    {
-      $set: {
-        name,
-        enabled: data.enabled ?? current.enabled,
-        startsAt,
-        endsAt,
-        priority: normalizePriority(data.priority ?? current.priority),
-      },
-    },
-    { new: true },
+    {id: current.id},
+    {$set: setFields},
+    {new: true},
   ).lean();
 
-  if (!saved) throw new Error("Animated hero could not be updated");
+  if (!saved) throw new Error('Animated hero could not be updated');
   return toAdmin(saved as AnimatedHeroRecord);
 }
 
 export async function deleteAnimatedHero(id: string): Promise<void> {
-  const result = await AnimatedHeroModel.deleteOne({ id: normalizeId(id) });
-  if (result.deletedCount === 0) throw new Error("Animated hero not found");
+  const result = await AnimatedHeroModel.deleteOne({id: normalizeId(id)});
+  if (result.deletedCount === 0) throw new Error('Animated hero not found');
 }
 
 function normalizeContentType(mediaType: AnimatedHeroMediaType, contentType: string) {
@@ -275,7 +647,9 @@ function normalizeContentType(mediaType: AnimatedHeroMediaType, contentType: str
   const rule = getMediaRule(mediaType);
 
   if (!rule.contentTypes.includes(normalized)) {
-    throw new Error(`Unsupported content type for ${mediaType}: ${normalized || "missing"}`);
+    throw new Error(
+      `Unsupported content type for ${mediaType}: ${normalized || 'missing'}`,
+    );
   }
 
   return normalized;
@@ -289,7 +663,7 @@ export async function createAnimationUpload(
   const item = await findById(id);
   const rule = getMediaRule(mediaType);
   const normalizedContentType = normalizeContentType(mediaType, contentType);
-  const extension = rule.extensions[0].replace(".", "");
+  const extension = rule.extensions[0].replace('.', '');
   const assetKey = buildAnimatedHeroAssetKey(item.id, rule.prefix, extension);
 
   const uploadUrl = await createAnimatedHeroUploadUrl(
@@ -300,7 +674,7 @@ export async function createAnimationUpload(
   return {
     assetKey,
     uploadUrl,
-    publicUrl: publicUrlForKey(assetKey),
+    publicUrl: publicUrlForAnimatedHeroKey(assetKey),
     mediaType,
     contentType: normalizedContentType,
     maxBytes: rule.maxBytes,
@@ -319,11 +693,11 @@ export async function commitAnimationUpload(
   const extension = rule.extensions[0];
 
   if (!assetKey.startsWith(prefix) || !assetKey.toLowerCase().endsWith(extension)) {
-    throw new Error("Invalid animated hero asset key for selected media type");
+    throw new Error('Invalid animated hero asset key for selected media type');
   }
 
   const metadata = await assertAnimatedHeroAssetExists(assetKey);
-  if (typeof metadata.size === "number" && metadata.size > rule.maxBytes) {
+  if (typeof metadata.size === 'number' && metadata.size > rule.maxBytes) {
     throw new Error(
       `Animated hero file is too large. Maximum size is ${Math.round(
         rule.maxBytes / (1024 * 1024),
@@ -335,11 +709,22 @@ export async function commitAnimationUpload(
     metadata.contentType &&
     !rule.contentTypes.includes(metadata.contentType.toLowerCase())
   ) {
-    throw new Error("Uploaded asset has an unsupported content type");
+    throw new Error('Uploaded asset has an unsupported content type');
+  }
+
+  if (mediaType === 'png') {
+    const png = await assertStaticPngAnimatedHeroAsset(assetKey, rule.maxBytes);
+    if (png.width < 2 || png.height < 2) {
+      throw new Error('PNG hero dimensions are invalid');
+    }
+    const ratio = png.width / png.height;
+    if (!Number.isFinite(ratio) || ratio <= 0.5 || ratio > 10) {
+      throw new Error('PNG hero aspect ratio must be between 0.5:1 and 10:1');
+    }
   }
 
   const saved = await AnimatedHeroModel.findOneAndUpdate(
-    { id: normalizedId },
+    {id: normalizedId},
     {
       $set: {
         assetKey,
@@ -347,7 +732,7 @@ export async function commitAnimationUpload(
         contentType: metadata.contentType || undefined,
       },
     },
-    { new: true },
+    {new: true},
   ).lean();
 
   if (!saved) throw new Error(`Animated hero ${item.id} could not be updated`);
