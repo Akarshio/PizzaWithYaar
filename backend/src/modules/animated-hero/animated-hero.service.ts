@@ -12,8 +12,6 @@ import type {
   AnimatedHeroPresentation,
   AnimatedHeroSurfaceConfig,
   AnimatedHeroSurfaceStateConfig,
-  AnimatedHeroVisualConfig,
-  AnimatedHeroVisualStateConfig,
   AnimatedHeroVisualStateKey,
   AnimatedHeroTextConfig,
   AnimatedHeroFontWeight,
@@ -25,29 +23,6 @@ import {
   publicUrlForAnimatedHeroKey,
 } from './animated-hero.storage.js';
 import {assertStaticPngAnimatedHeroAsset} from './animated-hero.asset.js';
-
-const SUPPORTED_HERO_ICON_NAMES = new Set([
-  'pizza-outline',
-  'restaurant-outline',
-  'cafe-outline',
-  'ice-cream-outline',
-  'bicycle-outline',
-  'bag-handle-outline',
-  'cart-outline',
-  'location-outline',
-  'flame-outline',
-  'heart-outline',
-  'sparkles-outline',
-]);
-
-function optionalHeroIcon(value: unknown, fieldName: string): string | undefined {
-  const icon = optionalString(value, fieldName, 80);
-  if (icon === undefined) return undefined;
-  if (!SUPPORTED_HERO_ICON_NAMES.has(icon)) {
-    throw new Error(`${fieldName} uses an unsupported Ionicons name`);
-  }
-  return icon;
-}
 
 const MEDIA_RULES: Record<
   AnimatedHeroMediaType,
@@ -273,26 +248,17 @@ function normalizeSurfaceStateConfig(value: unknown, fieldName: string): Animate
   if (typeof value !== 'object') throw new Error(`${fieldName} must be an object`);
   const source = value as Record<string, unknown>;
   const mode = source.mode === undefined || source.mode === null || source.mode === ''
-    ? 'glass'
-    : source.mode === 'transparent' || source.mode === 'glass' || source.mode === 'solid' || source.mode === 'gradient'
+    ? 'transparent'
+    : source.mode === 'transparent' || source.mode === 'solid' || source.mode === 'gradient'
       ? source.mode
-      : (() => { throw new Error(`${fieldName}.mode must be transparent, glass, solid or gradient`); })();
-
+      : (() => { throw new Error(`${fieldName}.mode must be transparent, solid or gradient; Backdrop blur is not supported`); })();
   return {
     mode,
     tintColor: optionalHex(source.tintColor, `${fieldName}.tintColor`),
     opacity: optionalNumber(source.opacity, `${fieldName}.opacity`, 0, 1),
-    borderColor: optionalHex(source.borderColor, `${fieldName}.borderColor`),
-    borderOpacity: optionalNumber(source.borderOpacity, `${fieldName}.borderOpacity`, 0, 1),
-    borderWidth: optionalNumber(source.borderWidth, `${fieldName}.borderWidth`, 0, 8),
-    radius: optionalNumber(source.radius, `${fieldName}.radius`, 0, 48),
-    shadowColor: optionalHex(source.shadowColor, `${fieldName}.shadowColor`),
-    shadowOpacity: optionalNumber(source.shadowOpacity, `${fieldName}.shadowOpacity`, 0, 1),
-    shadowRadius: optionalNumber(source.shadowRadius, `${fieldName}.shadowRadius`, 0, 40),
     gradientStartColor: optionalHex(source.gradientStartColor, `${fieldName}.gradientStartColor`),
     gradientEndColor: optionalHex(source.gradientEndColor, `${fieldName}.gradientEndColor`),
     gradientAngle: optionalNumber(source.gradientAngle, `${fieldName}.gradientAngle`, 0, 360),
-    blurAmount: optionalNumber(source.blurAmount, `${fieldName}.blurAmount`, 0, 100),
   };
 }
 
@@ -313,98 +279,13 @@ function normalizeSurfaceConfig(value: unknown, fieldName: string): AnimatedHero
   return {...base, states};
 }
 
-function normalizeVisualStateConfig(value: unknown, fieldName: string): AnimatedHeroVisualStateConfig | undefined {
-  if (value === undefined || value === null) return undefined;
-  if (typeof value !== 'object') throw new Error(`${fieldName} must be an object`);
-  const source = value as Record<string, unknown>;
-  return {
-    surface: normalizeSurfaceConfig(source.surface, `${fieldName}.surface`),
-    backgroundColor: optionalHex(source.backgroundColor, `${fieldName}.backgroundColor`),
-    activeBackgroundColor: optionalHex(source.activeBackgroundColor, `${fieldName}.activeBackgroundColor`),
-    textColor: optionalHex(source.textColor, `${fieldName}.textColor`),
-    activeTextColor: optionalHex(source.activeTextColor, `${fieldName}.activeTextColor`),
-    iconColor: optionalHex(source.iconColor, `${fieldName}.iconColor`),
-    activeIconColor: optionalHex(source.activeIconColor, `${fieldName}.activeIconColor`),
-    iconBackgroundColor: optionalHex(source.iconBackgroundColor, `${fieldName}.iconBackgroundColor`),
-    activeIconBackgroundColor: optionalHex(source.activeIconBackgroundColor, `${fieldName}.activeIconBackgroundColor`),
-    icon: optionalHeroIcon(source.icon, `${fieldName}.icon`),
-    borderColor: optionalHex(source.borderColor, `${fieldName}.borderColor`),
-    activeBorderColor: optionalHex(source.activeBorderColor, `${fieldName}.activeBorderColor`),
-    radius: optionalNumber(source.radius, `${fieldName}.radius`, 0, 40),
-    backgroundType:
-      source.backgroundType === undefined || source.backgroundType === null || source.backgroundType === ''
-        ? undefined
-        : source.backgroundType === 'gradient'
-          ? 'gradient'
-          : source.backgroundType === 'solid'
-            ? 'solid'
-            : (() => { throw new Error(`${fieldName}.backgroundType must be solid or gradient`); })(),
-    gradientStartColor: optionalHex(source.gradientStartColor, `${fieldName}.gradientStartColor`),
-    gradientEndColor: optionalHex(source.gradientEndColor, `${fieldName}.gradientEndColor`),
-    gradientAngle: optionalNumber(source.gradientAngle, `${fieldName}.gradientAngle`, 0, 360),
-    activeGradientStartColor: optionalHex(source.activeGradientStartColor, `${fieldName}.activeGradientStartColor`),
-    activeGradientEndColor: optionalHex(source.activeGradientEndColor, `${fieldName}.activeGradientEndColor`),
-    activeGradientAngle: optionalNumber(source.activeGradientAngle, `${fieldName}.activeGradientAngle`, 0, 360),
-    buttonText: optionalString(source.buttonText, `${fieldName}.buttonText`, 80),
-    buttonBackgroundColor: optionalHex(source.buttonBackgroundColor, `${fieldName}.buttonBackgroundColor`),
-    buttonTextColor: optionalHex(source.buttonTextColor, `${fieldName}.buttonTextColor`),
-    buttonBorderColor: optionalHex(source.buttonBorderColor, `${fieldName}.buttonBorderColor`),
-    buttonBorderWidth: optionalNumber(source.buttonBorderWidth, `${fieldName}.buttonBorderWidth`, 0, 8),
-    buttonRadius: optionalNumber(source.buttonRadius, `${fieldName}.buttonRadius`, 0, 40),
-  };
-}
-
-function normalizeVisualConfig(value: unknown, fieldName: string): AnimatedHeroVisualConfig | undefined {
-  const base = normalizeVisualStateConfig(value, fieldName);
-  if (!base) return undefined;
-  const source = value as Record<string, unknown>;
-  const statesValue = source.states;
-  if (statesValue === undefined || statesValue === null) return base;
-  if (typeof statesValue !== 'object') throw new Error(`${fieldName}.states must be an object`);
-  const statesSource = statesValue as Record<string, unknown>;
-  const states: Partial<Record<AnimatedHeroVisualStateKey, AnimatedHeroVisualStateConfig>> = {};
-  const keys: AnimatedHeroVisualStateKey[] = ['lightHero', 'darkHero', 'lightNoHero', 'darkNoHero'];
-  for (const key of keys) {
-    const normalized = normalizeVisualStateConfig(statesSource[key], `${fieldName}.states.${key}`);
-    if (normalized) states[key] = normalized;
-  }
-  return {...base, states};
-}
-
 function normalizeCategoryStateConfig(value: unknown, fieldName: string) {
   if (value === undefined || value === null) return undefined;
   if (typeof value !== 'object') throw new Error(`${fieldName} must be an object`);
   const source = value as Record<string, unknown>;
-  const itemStyle = (raw: unknown, styleField: string) => {
-    if (raw === undefined || raw === null) return undefined;
-    if (typeof raw !== 'object') throw new Error(`${styleField} must be an object`);
-    const item = raw as Record<string, unknown>;
-    return {
-      iconColor: optionalHex(item.iconColor, `${styleField}.iconColor`),
-      iconOutlineColor: optionalHex(item.iconOutlineColor, `${styleField}.iconOutlineColor`),
-      labelColor: optionalHex(item.labelColor, `${styleField}.labelColor`),
-      surface: normalizeSurfaceConfig(item.surface, `${styleField}.surface`),
-    };
-  };
-  const normalizeOverrides = (raw: unknown, overrideField: string) =>
-    Array.isArray(raw)
-      ? raw.map((entry, index) => {
-          if (!entry || typeof entry !== 'object') throw new Error(`${overrideField}[${index}] must be an object`);
-          const item = entry as Record<string, unknown>;
-          const key = optionalString(item.key, `${overrideField}[${index}].key`, 120);
-          const icon = optionalHeroIcon(item.icon, `${overrideField}[${index}].icon`);
-          if (!key || !icon) throw new Error(`${overrideField}[${index}] requires key and icon`);
-          return {key, icon};
-        })
-      : undefined;
   return {
-    iconColor: optionalHex(source.iconColor, `${fieldName}.iconColor`),
     iconOutlineColor: optionalHex(source.iconOutlineColor, `${fieldName}.iconOutlineColor`),
     labelColor: optionalHex(source.labelColor, `${fieldName}.labelColor`),
-    surface: normalizeSurfaceConfig(source.surface, `${fieldName}.surface`),
-    iconOverrides: normalizeOverrides(source.iconOverrides, `${fieldName}.iconOverrides`),
-    selected: itemStyle(source.selected, `${fieldName}.selected`),
-    unselected: itemStyle(source.unselected, `${fieldName}.unselected`),
   };
 }
 
@@ -433,13 +314,7 @@ function normalizeHeaderStateMap(value: unknown, fieldName: string) {
     if (typeof raw !== 'object') throw new Error(`${fieldName}.${key} must be an object`);
     const item = raw as Record<string, unknown>;
     result[key] = {
-      labelColor: optionalHex(item.labelColor, `${fieldName}.${key}.labelColor`),
       textColor: optionalHex(item.textColor, `${fieldName}.${key}.textColor`),
-      metaColor: optionalHex(item.metaColor, `${fieldName}.${key}.metaColor`),
-      iconColor: optionalHex(item.iconColor, `${fieldName}.${key}.iconColor`),
-      cartBackgroundColor: optionalHex(item.cartBackgroundColor, `${fieldName}.${key}.cartBackgroundColor`),
-      cartBorderColor: optionalHex(item.cartBorderColor, `${fieldName}.${key}.cartBorderColor`),
-      cartSurface: normalizeSurfaceConfig(item.cartSurface, `${fieldName}.${key}.cartSurface`),
     };
   }
   return result;
@@ -475,7 +350,7 @@ function sanitizeLockedLayoutFields(value: unknown, reject: boolean, path = 'pre
 
 const PRESENTATION_ALLOWED_KEYS = new Set([
   'background', 'text', 'cta', 'heroAction', 'header', 'categories',
-  'quickTakeawayParent', 'quickDelivery', 'takeaway',
+  'quickTakeawayParent',
 ]);
 const BACKGROUND_ALLOWED_KEYS = new Set([
   'type', 'color', 'startColor', 'endColor', 'angle', 'borderColor', 'borderWidth', 'radius',
@@ -484,46 +359,64 @@ const TEXT_ALLOWED_KEYS = new Set([
   'eyebrow', 'title', 'subtitle', 'color', 'eyebrowColor', 'titleColor', 'subtitleColor',
   'fontFamily', 'eyebrowFontWeight', 'titleFontWeight', 'subtitleFontWeight', 'alignment',
 ]);
-const CTA_ALLOWED_KEYS = new Set(['enabled', 'action']);
+const CTA_ALLOWED_KEYS = new Set(['enabled', 'text', 'action']);
 const ACTION_ALLOWED_KEYS = new Set(['type', 'value']);
-const HEADER_ALLOWED_KEYS = new Set([
-  'labelColor', 'textColor', 'metaColor', 'iconColor', 'cartBackgroundColor', 'cartBorderColor',
-  'cartSurface', 'states',
-]);
-const CATEGORY_ALLOWED_KEYS = new Set([
-  'labelColor', 'iconColor', 'chipBackgroundColor', 'chipBorderColor', 'iconOverrides', 'states',
-]);
-const CATEGORY_STATE_ALLOWED_KEYS = new Set([
-  'iconColor', 'iconOutlineColor', 'labelColor', 'surface', 'iconOverrides', 'selected', 'unselected',
-]);
-const CATEGORY_ITEM_ALLOWED_KEYS = new Set(['iconColor', 'iconOutlineColor', 'labelColor', 'surface']);
-const VISUAL_ALLOWED_KEYS = new Set([
-  'surface', 'backgroundColor', 'activeBackgroundColor', 'textColor', 'activeTextColor',
-  'iconColor', 'activeIconColor', 'iconBackgroundColor', 'activeIconBackgroundColor', 'icon',
-  'borderColor', 'activeBorderColor', 'radius', 'backgroundType', 'gradientStartColor',
-  'gradientEndColor', 'gradientAngle', 'activeGradientStartColor', 'activeGradientEndColor',
-  'activeGradientAngle', 'buttonText', 'buttonBackgroundColor', 'buttonTextColor',
-  'buttonBorderColor', 'buttonBorderWidth', 'buttonRadius', 'states',
-]);
+const HEADER_ALLOWED_KEYS = new Set(['textColor', 'states']);
+const CATEGORY_ALLOWED_KEYS = new Set(['labelColor', 'iconOutlineColor', 'states']);
+const CATEGORY_STATE_ALLOWED_KEYS = new Set(['iconOutlineColor', 'labelColor']);
+const VISUAL_STATE_KEYS = ['lightHero', 'darkHero', 'lightNoHero', 'darkNoHero'] as const;
+
 const SURFACE_ALLOWED_KEYS = new Set([
-  'mode', 'tintColor', 'opacity', 'borderColor', 'borderOpacity', 'borderWidth', 'radius',
-  'shadowColor', 'shadowOpacity', 'shadowRadius', 'gradientStartColor', 'gradientEndColor',
-  'gradientAngle', 'blurAmount', 'states',
+  'mode', 'tintColor', 'opacity', 'gradientStartColor', 'gradientEndColor', 'gradientAngle', 'states',
 ]);
-const VISUAL_STATE_KEYS: AnimatedHeroVisualStateKey[] = [
-  'lightHero', 'darkHero', 'lightNoHero', 'darkNoHero',
-];
 
 function assertKnownKeys(value: unknown, allowed: Set<string>, path: string): void {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+  if (value === undefined || value === null) return;
+  if (typeof value !== 'object' || Array.isArray(value)) {
     throw new Error(`${path} must be an object`);
   }
   for (const key of Object.keys(value as Record<string, unknown>)) {
-    if (!allowed.has(key)) throw new Error(`${path}.${key} is unsupported`);
+    if (!allowed.has(key)) throw new Error(`${path}.${key} is not allowed`);
   }
 }
 
-function assertPresentationShape(value: unknown): void {
+function assertHex(value: unknown, path: string): void {
+  if (value === undefined || value === null || value === '') return;
+  if (!isHex(value)) throw new Error(`${path} must be a valid HEX color`);
+}
+
+function assertEnum(value: unknown, path: string, allowed: readonly string[]): void {
+  if (value === undefined || value === null || value === '') return;
+  if (typeof value !== 'string' || !allowed.includes(value)) {
+    throw new Error(`${path} must be one of: ${allowed.join(', ')}`);
+  }
+}
+
+function assertNumber(value: unknown, path: string, min: number, max: number): void {
+  if (value === undefined || value === null || value === '') return;
+  const number = Number(value);
+  if (!Number.isFinite(number) || number < min || number > max) {
+    throw new Error(`${path} must be between ${min} and ${max}`);
+  }
+}
+
+function validateSurfaceShape(value: unknown, path: string): void {
+  if (value === undefined || value === null) return;
+  assertKnownKeys(value, SURFACE_ALLOWED_KEYS, path);
+  const surface = value as Record<string, unknown>;
+  if (surface.mode === 'glass') throw new Error(`${path}.mode=glass is not supported; Backdrop blur has been removed from Animation Area`);
+  assertEnum(surface.mode, `${path}.mode`, ['transparent', 'solid', 'gradient']);
+  for (const field of ['tintColor', 'gradientStartColor', 'gradientEndColor']) assertHex(surface[field], `${path}.${field}`);
+  assertNumber(surface.opacity, `${path}.opacity`, 0, 1);
+  assertNumber(surface.gradientAngle, `${path}.gradientAngle`, 0, 360);
+  if (surface.states !== undefined) {
+    const states = surface.states as Record<string, unknown>;
+    assertKnownKeys(states, new Set(VISUAL_STATE_KEYS), `${path}.states`);
+    for (const key of VISUAL_STATE_KEYS) validateSurfaceShape(states[key], `${path}.states.${key}`);
+  }
+}
+
+export function assertPresentationShape(value: unknown): void {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new Error('Presentation must be an object');
   }
@@ -539,6 +432,12 @@ function assertPresentationShape(value: unknown): void {
     if (cta.enabled !== undefined && cta.enabled !== false) {
       throw new Error('presentation.cta.enabled must remain false');
     }
+    if (cta.text !== undefined && cta.text !== null && typeof cta.text !== 'string') {
+      throw new Error('presentation.cta.text must be a string');
+    }
+    if (typeof cta.text === 'string' && cta.text.trim().length > 80) {
+      throw new Error('presentation.cta.text must be 80 characters or fewer');
+    }
     if (cta.action !== undefined) assertKnownKeys(cta.action, ACTION_ALLOWED_KEYS, 'presentation.cta.action');
   }
 
@@ -548,30 +447,11 @@ function assertPresentationShape(value: unknown): void {
   };
   validateActionShape(source.heroAction, 'presentation.heroAction');
 
-  const validateSurfaceShape = (value: unknown, path: string) => {
-    if (value === undefined || value === null) return;
-    assertKnownKeys(value, SURFACE_ALLOWED_KEYS, path);
-    const surface = value as Record<string, unknown>;
-    if (surface.states !== undefined) {
-      assertKnownKeys(surface.states, new Set(VISUAL_STATE_KEYS), `${path}.states`);
-      const states = surface.states as Record<string, unknown>;
-      for (const key of VISUAL_STATE_KEYS) {
-        if (states[key] !== undefined) validateSurfaceShape(states[key], `${path}.states.${key}`);
-      }
-    }
-  };
-
-  const validateCategoryItemShape = (value: unknown, path: string) => {
-    if (value === undefined || value === null) return;
-    assertKnownKeys(value, CATEGORY_ITEM_ALLOWED_KEYS, path);
-    const item = value as Record<string, unknown>;
-    validateSurfaceShape(item.surface, `${path}.surface`);
-  };
 
   if (source.header !== undefined) {
     assertKnownKeys(source.header, HEADER_ALLOWED_KEYS, 'presentation.header');
     const header = source.header as Record<string, unknown>;
-    validateSurfaceShape(header.cartSurface, 'presentation.header.cartSurface');
+    assertHex(header.textColor, 'presentation.header.textColor');
     if (header.states !== undefined) {
       assertKnownKeys(header.states, new Set(VISUAL_STATE_KEYS), 'presentation.header.states');
       const states = header.states as Record<string, unknown>;
@@ -579,7 +459,7 @@ function assertPresentationShape(value: unknown): void {
         const item = states[key];
         if (item === undefined) continue;
         assertKnownKeys(item, HEADER_ALLOWED_KEYS, `presentation.header.states.${key}`);
-        validateSurfaceShape((item as Record<string, unknown>).cartSurface, `presentation.header.states.${key}.cartSurface`);
+        assertHex((item as Record<string, unknown>).textColor, `presentation.header.states.${key}.textColor`);
       }
     }
   }
@@ -587,9 +467,8 @@ function assertPresentationShape(value: unknown): void {
   if (source.categories !== undefined) {
     assertKnownKeys(source.categories, CATEGORY_ALLOWED_KEYS, 'presentation.categories');
     const categories = source.categories as Record<string, unknown>;
-    if (categories.iconOverrides !== undefined && !Array.isArray(categories.iconOverrides)) {
-      throw new Error('presentation.categories.iconOverrides must be an array');
-    }
+    assertHex(categories.labelColor, 'presentation.categories.labelColor');
+    assertHex(categories.iconOutlineColor, 'presentation.categories.iconOutlineColor');
     if (categories.states !== undefined) {
       assertKnownKeys(categories.states, new Set(VISUAL_STATE_KEYS), 'presentation.categories.states');
       const states = categories.states as Record<string, unknown>;
@@ -598,35 +477,14 @@ function assertPresentationShape(value: unknown): void {
         if (item === undefined) continue;
         assertKnownKeys(item, CATEGORY_STATE_ALLOWED_KEYS, `presentation.categories.states.${key}`);
         const state = item as Record<string, unknown>;
-        validateSurfaceShape(state.surface, `presentation.categories.states.${key}.surface`);
-        validateCategoryItemShape(state.selected, `presentation.categories.states.${key}.selected`);
-        validateCategoryItemShape(state.unselected, `presentation.categories.states.${key}.unselected`);
-        if (state.iconOverrides !== undefined && !Array.isArray(state.iconOverrides)) {
-          throw new Error(`presentation.categories.states.${key}.iconOverrides must be an array`);
-        }
+        assertHex(state.labelColor, `presentation.categories.states.${key}.labelColor`);
+        assertHex(state.iconOutlineColor, `presentation.categories.states.${key}.iconOutlineColor`);
       }
     }
   }
 
   validateSurfaceShape(source.quickTakeawayParent, 'presentation.quickTakeawayParent');
-
-  const validateVisualShape = (value: unknown, path: string) => {
-    if (value === undefined || value === null) return;
-    assertKnownKeys(value, VISUAL_ALLOWED_KEYS, path);
-    const visual = value as Record<string, unknown>;
-    validateSurfaceShape(visual.surface, `${path}.surface`);
-    if (visual.states !== undefined) {
-      assertKnownKeys(visual.states, new Set(VISUAL_STATE_KEYS), `${path}.states`);
-      const states = visual.states as Record<string, unknown>;
-      for (const key of VISUAL_STATE_KEYS) {
-        if (states[key] !== undefined) validateVisualShape(states[key], `${path}.states.${key}`);
-      }
-    }
-  };
-
-  validateVisualShape(source.quickDelivery, 'presentation.quickDelivery');
-  validateVisualShape(source.takeaway, 'presentation.takeaway');
-};
+}
 
 function normalizePresentation(value: unknown, rejectLockedLayoutFields = false): AnimatedHeroPresentation | undefined {
   if (value === undefined || value === null) return undefined;
@@ -681,19 +539,14 @@ function normalizePresentation(value: unknown, rejectLockedLayoutFields = false)
     ? {
         // Native CTA overlay is intentionally disabled. Hero actions remain separately configurable.
         enabled: false,
+        text: optionalString(ctaSource.text, 'cta.text', 80),
         action: normalizeAction(ctaSource.action),
       }
     : undefined;
 
   const header: AnimatedHeroHeaderConfig | undefined = source.header
     ? {
-        labelColor: optionalHex(headerSource.labelColor, 'header.labelColor'),
         textColor: optionalHex(headerSource.textColor, 'header.textColor'),
-        metaColor: optionalHex(headerSource.metaColor, 'header.metaColor'),
-        iconColor: optionalHex(headerSource.iconColor, 'header.iconColor'),
-        cartBackgroundColor: optionalHex(headerSource.cartBackgroundColor, 'header.cartBackgroundColor'),
-        cartBorderColor: optionalHex(headerSource.cartBorderColor, 'header.cartBorderColor'),
-        cartSurface: normalizeSurfaceConfig(headerSource.cartSurface, 'header.cartSurface'),
         states: normalizeHeaderStateMap(headerSource.states, 'header.states'),
       }
     : undefined;
@@ -701,24 +554,8 @@ function normalizePresentation(value: unknown, rejectLockedLayoutFields = false)
   const categories: AnimatedHeroCategoryConfig | undefined = source.categories
     ? {
         labelColor: optionalHex(categoriesSource.labelColor, 'categories.labelColor'),
-        iconColor: optionalHex(categoriesSource.iconColor, 'categories.iconColor'),
-        chipBackgroundColor: optionalHex(categoriesSource.chipBackgroundColor, 'categories.chipBackgroundColor'),
-        chipBorderColor: optionalHex(categoriesSource.chipBorderColor, 'categories.chipBorderColor'),
+        iconOutlineColor: optionalHex(categoriesSource.iconOutlineColor, 'categories.iconOutlineColor'),
         states: normalizeStateMap(categoriesSource.states, 'categories.states'),
-        iconOverrides: Array.isArray(categoriesSource.iconOverrides)
-          ? categoriesSource.iconOverrides.map((entry, index) => {
-              if (!entry || typeof entry !== 'object') {
-                throw new Error(`categories.iconOverrides[${index}] must be an object`);
-              }
-              const item = entry as Record<string, unknown>;
-              const key = optionalString(item.key, `categories.iconOverrides[${index}].key`, 120);
-              const icon = optionalHeroIcon(item.icon, `categories.iconOverrides[${index}].icon`);
-              if (!key || !icon) {
-                throw new Error(`categories.iconOverrides[${index}] requires key and icon`);
-              }
-              return {key, icon};
-            })
-          : undefined,
       }
     : undefined;
 
@@ -730,8 +567,6 @@ function normalizePresentation(value: unknown, rejectLockedLayoutFields = false)
     header,
     categories,
     quickTakeawayParent,
-    quickDelivery: normalizeVisualConfig(source.quickDelivery, 'quickDelivery'),
-    takeaway: normalizeVisualConfig(source.takeaway, 'takeaway'),
   };
 }
 

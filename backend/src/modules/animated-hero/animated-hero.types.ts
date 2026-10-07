@@ -35,21 +35,13 @@ export type AnimatedHeroVisualStateKey =
   | 'darkNoHero';
 
 export interface AnimatedHeroSurfaceStateConfig {
-  mode?: 'transparent' | 'glass' | 'solid' | 'gradient';
+  /** Background appearance only. Liquid Glass/backdrop blur is intentionally unsupported. */
+  mode?: 'transparent' | 'solid' | 'gradient';
   tintColor?: string;
   opacity?: number;
-  borderColor?: string;
-  borderOpacity?: number;
-  borderWidth?: number;
-  radius?: number;
-  shadowColor?: string;
-  shadowOpacity?: number;
-  shadowRadius?: number;
   gradientStartColor?: string;
   gradientEndColor?: string;
   gradientAngle?: number;
-  /** Backdrop blur intensity for glass surfaces. */
-  blurAmount?: number;
 }
 
 export interface AnimatedHeroSurfaceConfig extends AnimatedHeroSurfaceStateConfig {
@@ -83,47 +75,29 @@ export interface AnimatedHeroTextConfig {
 }
 
 export interface AnimatedHeroCtaConfig {
-  // Native CTA remains disabled. Action is retained only for legacy fallback.
+  // Native CTA remains disabled. Text is retained as canonical JSON metadata.
   enabled?: false;
+  text?: string;
   action?: AnimatedHeroAction;
 }
 
-export interface AnimatedHeroCategoryItemState {
-  iconColor?: string;
+export interface AnimatedHeroCategoryStateConfig {
   iconOutlineColor?: string;
   labelColor?: string;
-  surface?: AnimatedHeroSurfaceConfig;
-}
-
-export interface AnimatedHeroCategoryStateConfig extends AnimatedHeroCategoryItemState {
-  iconOverrides?: Array<{key: string; icon: string}>;
-  selected?: AnimatedHeroCategoryItemState;
-  unselected?: AnimatedHeroCategoryItemState;
 }
 
 export interface AnimatedHeroCategoryConfig {
   states?: Partial<Record<AnimatedHeroVisualStateKey, AnimatedHeroCategoryStateConfig>>;
-  // Legacy fallback fields remain accepted for backward compatibility.
   labelColor?: string;
-  iconColor?: string;
-  chipBackgroundColor?: string;
-  chipBorderColor?: string;
-  iconOverrides?: Array<{key: string; icon: string}>;
+  iconOutlineColor?: string;
 }
 
 export interface AnimatedHeroHeaderConfig {
-  labelColor?: string;
   textColor?: string;
-  metaColor?: string;
-  iconColor?: string;
-  cartBackgroundColor?: string;
-  cartBorderColor?: string;
-  cartSurface?: AnimatedHeroSurfaceConfig;
   states?: Partial<Record<AnimatedHeroVisualStateKey, AnimatedHeroHeaderConfig>>;
 }
 
 export interface AnimatedHeroVisualStateConfig {
-  surface?: AnimatedHeroSurfaceConfig;
   backgroundColor?: string;
   activeBackgroundColor?: string;
   textColor?: string;
@@ -165,6 +139,4 @@ export interface AnimatedHeroPresentation {
   header?: AnimatedHeroHeaderConfig;
   categories?: AnimatedHeroCategoryConfig;
   quickTakeawayParent?: AnimatedHeroSurfaceConfig;
-  quickDelivery?: AnimatedHeroVisualConfig;
-  takeaway?: AnimatedHeroVisualConfig;
 }

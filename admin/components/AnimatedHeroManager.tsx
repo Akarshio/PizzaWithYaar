@@ -30,8 +30,6 @@ import {
   type AnimatedHeroPresentation,
   type AnimatedHeroSurfaceConfig,
   type AnimatedHeroSurfaceStateConfig,
-  type AnimatedHeroVisualConfig,
-  type AnimatedHeroVisualStateConfig,
   type AnimatedHeroCategoryStateConfig,
   type AnimatedHeroVisualStateKey,
 } from '../lib/animatedHeroApi';
@@ -81,66 +79,32 @@ const MEDIA_OPTIONS: Array<{
 ];
 
 const DEFAULT_CATEGORY_STATE = {
-  iconColor: '#FFFFFF',
   iconOutlineColor: '#FFFFFF',
   labelColor: '#FFFFFF',
-  surface: {
-    mode: 'glass' as const,
-    tintColor: '#FFFFFF',
-    opacity: 0.16,
-    borderColor: '#FFFFFF',
-    borderOpacity: 0.28,
-    borderWidth: 1,
-    radius: 19,
-    shadowColor: '#000000',
-    shadowOpacity: 0.08,
-    shadowRadius: 8,
-  },
-  unselected: {
-    iconColor: '#FFFFFF',
-    iconOutlineColor: '#FFFFFF',
-    labelColor: '#FFFFFF',
-  },
-  selected: {
-    iconColor: '#FFFFFF',
-    iconOutlineColor: '#FFFFFF',
-    labelColor: '#FFFFFF',
-    surface: {
-      mode: 'solid' as const,
-      tintColor: '#DE1D83',
-      opacity: 1,
-      borderColor: '#DE1D83',
-      borderOpacity: 1,
-      borderWidth: 1,
-      radius: 19,
-    },
-  },
 };
 
 const DEFAULT_NO_HERO_CATEGORY_STATE = {
-  ...DEFAULT_CATEGORY_STATE,
-  iconColor: '#222222',
   iconOutlineColor: '#222222',
   labelColor: '#222222',
-  surface: { ...DEFAULT_CATEGORY_STATE.surface, tintColor: '#FFFFFF', opacity: 0.95, borderColor: '#E2E2E2', borderOpacity: 1 },
-  unselected: { iconColor: '#222222', iconOutlineColor: '#222222', labelColor: '#222222' },
-  selected: { ...DEFAULT_CATEGORY_STATE.selected },
 };
 
-const DEFAULT_GLASS_PARENT = {
-  mode: 'glass' as const,
-  tintColor: '#FFFFFF',
-  opacity: 0.16,
-  borderColor: '#FFFFFF',
-  borderOpacity: 0.28,
-  borderWidth: 1,
-  radius: 16,
-  shadowColor: '#000000',
-  shadowOpacity: 0.08,
-  shadowRadius: 10,
-  blurAmount: 26,
+const DEFAULT_PARENT_BACKGROUND: AnimatedHeroSurfaceConfig = {
+  mode: 'solid',
+  tintColor: '#F4F2EE',
+  opacity: 1,
+  gradientStartColor: '#F4F2EE',
+  gradientEndColor: '#F4F2EE',
+  gradientAngle: 90,
 };
 
+const DEFAULT_DARK_PARENT_BACKGROUND: AnimatedHeroSurfaceConfig = {
+  mode: 'solid',
+  tintColor: '#202127',
+  opacity: 1,
+  gradientStartColor: '#202127',
+  gradientEndColor: '#202127',
+  gradientAngle: 90,
+};
 
 const ANIMATION_VISUAL_STATES: Array<{
   key: AnimatedHeroVisualStateKey;
@@ -173,96 +137,32 @@ const DEFAULT_PRESENTATION: AnimatedHeroPresentation = {
   heroAction: {type: 'menu'},
   cta: {enabled: false},
   header: {
-    cartSurface: structuredClone(DEFAULT_GLASS_PARENT),
-    labelColor: '#FFFFFF',
     textColor: '#FFFFFF',
-    metaColor: '#E9DEE2',
-    iconColor: '#FFFFFF',
-    cartBackgroundColor: '#FFFFFF29',
-    cartBorderColor: '#FFFFFF61',
     states: {
-      lightHero: {cartSurface: structuredClone(DEFAULT_GLASS_PARENT), labelColor: '#FFFFFF', textColor: '#FFFFFF', metaColor: '#E9DEE2', iconColor: '#FFFFFF', cartBackgroundColor: '#FFFFFF29', cartBorderColor: '#FFFFFF61'},
-      darkHero: {cartSurface: structuredClone(DEFAULT_GLASS_PARENT), labelColor: '#FFFFFF', textColor: '#FFFFFF', metaColor: '#E9DEE2', iconColor: '#FFFFFF', cartBackgroundColor: '#00000029', cartBorderColor: '#FFFFFF33'},
-      lightNoHero: {cartSurface: structuredClone(DEFAULT_GLASS_PARENT), labelColor: '#777777', textColor: '#222222', metaColor: '#777777', iconColor: '#222222', cartBackgroundColor: '#FFFFFF', cartBorderColor: '#E2E2E2'},
-      darkNoHero: {cartSurface: structuredClone(DEFAULT_GLASS_PARENT), labelColor: '#BEBEBE', textColor: '#FFFFFF', metaColor: '#9F9F9F', iconColor: '#FFFFFF', cartBackgroundColor: '#FFFFFF12', cartBorderColor: '#FFFFFF20'},
+      lightHero: {textColor: '#FFFFFF'},
+      darkHero: {textColor: '#FFFFFF'},
+      lightNoHero: {textColor: '#222222'},
+      darkNoHero: {textColor: '#FFFFFF'},
     },
   },
   categories: {
     labelColor: '#FFFFFF',
-    iconColor: '#FFFFFF',
-      chipBackgroundColor: '#FFFFFF16',
-    chipBorderColor: '#FFFFFF26',
+    iconOutlineColor: '#FFFFFF',
     states: {
       lightHero: DEFAULT_CATEGORY_STATE,
       darkHero: DEFAULT_CATEGORY_STATE,
       lightNoHero: DEFAULT_NO_HERO_CATEGORY_STATE,
-      darkNoHero: {
-        ...DEFAULT_NO_HERO_CATEGORY_STATE,
-        iconColor: '#FFFFFF', iconOutlineColor: '#FFFFFF', labelColor: '#FFFFFF',
-        surface: {...DEFAULT_NO_HERO_CATEGORY_STATE.surface, tintColor: '#000000', opacity: 0.28, borderColor: '#FFFFFF', borderOpacity: 0.14},
-        unselected: {iconColor: '#FFFFFF', iconOutlineColor: '#FFFFFF', labelColor: '#FFFFFF'},
-      },
+      darkNoHero: {iconOutlineColor: '#FFFFFF', labelColor: '#FFFFFF'},
     },
   },
   quickTakeawayParent: {
-    ...DEFAULT_GLASS_PARENT,
-    states: Object.fromEntries(ANIMATION_VISUAL_STATES.map(({key}) => [key, structuredClone(DEFAULT_GLASS_PARENT)])) as Partial<Record<AnimatedHeroVisualStateKey, AnimatedHeroSurfaceStateConfig>>,
-  },
-  quickDelivery: {
-    backgroundColor: '#F5F5F5',
-    activeBackgroundColor: '#DE1D83',
-    textColor: '#222222',
-    activeTextColor: '#FFFFFF',
-    iconColor: '#222222',
-    activeIconColor: '#FFFFFF',
-    iconBackgroundColor: '#FFFFFF',
-    activeIconBackgroundColor: '#FFFFFF',
-    icon: 'bicycle-outline',
-    borderColor: '#E2E2E2',
-    activeBorderColor: '#DE1D83',
-    radius: 13,
-    states: Object.fromEntries(ANIMATION_VISUAL_STATES.map(({key}) => [key, {
-      backgroundColor: '#F5F5F5',
-      activeBackgroundColor: '#DE1D83',
-      textColor: '#222222',
-      activeTextColor: '#FFFFFF',
-      iconColor: '#222222',
-      activeIconColor: '#FFFFFF',
-      iconBackgroundColor: '#FFFFFF',
-      activeIconBackgroundColor: '#FFFFFF',
-      icon: 'bicycle-outline',
-        borderColor: '#E2E2E2',
-      activeBorderColor: '#DE1D83',
-      radius: 13,
-    }])) as Partial<Record<AnimatedHeroVisualStateKey, AnimatedHeroVisualStateConfig>>,
-  },
-  takeaway: {
-    backgroundColor: '#F5F5F5',
-    activeBackgroundColor: '#DE1D83',
-    textColor: '#222222',
-    activeTextColor: '#FFFFFF',
-    iconColor: '#222222',
-    activeIconColor: '#FFFFFF',
-    iconBackgroundColor: '#FFFFFF',
-    activeIconBackgroundColor: '#FFFFFF',
-    icon: 'bag-handle-outline',
-    borderColor: '#E2E2E2',
-    activeBorderColor: '#DE1D83',
-    radius: 13,
-    states: Object.fromEntries(ANIMATION_VISUAL_STATES.map(({key}) => [key, {
-      backgroundColor: '#F5F5F5',
-      activeBackgroundColor: '#DE1D83',
-      textColor: '#222222',
-      activeTextColor: '#FFFFFF',
-      iconColor: '#222222',
-      activeIconColor: '#FFFFFF',
-      iconBackgroundColor: '#FFFFFF',
-      activeIconBackgroundColor: '#FFFFFF',
-      icon: 'bag-handle-outline',
-        borderColor: '#E2E2E2',
-      activeBorderColor: '#DE1D83',
-      radius: 13,
-    }])) as Partial<Record<AnimatedHeroVisualStateKey, AnimatedHeroVisualStateConfig>>,
+    ...DEFAULT_PARENT_BACKGROUND,
+    states: {
+      lightHero: structuredClone(DEFAULT_PARENT_BACKGROUND),
+      darkHero: structuredClone(DEFAULT_DARK_PARENT_BACKGROUND),
+      lightNoHero: structuredClone(DEFAULT_PARENT_BACKGROUND),
+      darkNoHero: structuredClone(DEFAULT_DARK_PARENT_BACKGROUND),
+    },
   },
 };
 
@@ -271,8 +171,6 @@ const DEFAULT_AREA_PRESENTATION: AnimatedHeroPresentation = {
   header: structuredClone(DEFAULT_PRESENTATION.header),
   categories: structuredClone(DEFAULT_PRESENTATION.categories),
   quickTakeawayParent: structuredClone(DEFAULT_PRESENTATION.quickTakeawayParent),
-  quickDelivery: structuredClone(DEFAULT_PRESENTATION.quickDelivery),
-  takeaway: structuredClone(DEFAULT_PRESENTATION.takeaway),
   cta: {enabled: false},
 };
 
@@ -420,70 +318,7 @@ function NumberField({
 }
 
 
-function mergeSurface(
-  current: AnimatedHeroSurfaceConfig | undefined,
-  patch: Partial<AnimatedHeroSurfaceConfig>,
-): AnimatedHeroSurfaceConfig {
-  return {...(current ?? {}), ...patch};
-}
-
-function PreviewSurface({
-  config,
-  children,
-  className = '',
-  style,
-}: {
-  config?: AnimatedHeroSurfaceConfig;
-  children: React.ReactNode;
-  className?: string;
-  style?: React.CSSProperties;
-}) {
-  const mode = config?.mode ?? 'glass';
-  const tint = normalizeHex(config?.tintColor, '#FFFFFF');
-  const opacity = Math.max(0, Math.min(1, config?.opacity ?? (mode === 'glass' ? 0.16 : mode === 'transparent' ? 0 : 1)));
-  const borderOpacity = Math.max(0, Math.min(1, config?.borderOpacity ?? (mode === 'glass' ? 0.28 : 1)));
-  const border = normalizeHex(config?.borderColor, '#FFFFFF');
-  const backgroundColor = `${tint}${Math.round(opacity * 255).toString(16).padStart(2, '0')}`;
-  const borderColor = `${border}${Math.round(borderOpacity * 255).toString(16).padStart(2, '0')}`;
-  const start = normalizeHex(config?.gradientStartColor, tint);
-  const end = normalizeHex(config?.gradientEndColor, start);
-  const gradientAngle = toCssGradientAngle(config?.gradientAngle ?? 90);
-  const background = mode === 'gradient'
-    ? `linear-gradient(${gradientAngle}deg, ${start}${Math.round(opacity * 255).toString(16).padStart(2, '0')}, ${end}${Math.round(opacity * 255).toString(16).padStart(2, '0')})`
-    : mode === 'transparent'
-      ? 'transparent'
-      : backgroundColor;
-  const glassStyle: React.CSSProperties = mode === 'glass'
-    ? {
-        backgroundColor: backgroundColor,
-        backdropFilter: `blur(${Math.max(0, Math.min(100, config?.blurAmount ?? 26))}px) saturate(160%)`,
-        WebkitBackdropFilter: `blur(${Math.max(0, Math.min(100, config?.blurAmount ?? 26))}px) saturate(160%)`,
-      }
-    : {};
-
-  return (
-    <div
-      className={className}
-      style={{
-        position: 'relative',
-        overflow: 'hidden',
-        background,
-        border: `${config?.borderWidth ?? (mode === 'glass' ? 1 : 0)}px solid ${borderColor}`,
-        borderRadius: config?.radius ?? 16,
-        boxShadow:
-          (config?.shadowOpacity ?? 0) > 0
-            ? `0 8px ${config?.shadowRadius ?? 10}px rgba(0,0,0,${config?.shadowOpacity ?? 0})`
-            : undefined,
-        ...glassStyle,
-        ...style,
-      }}
-    >
-      {children}
-    </div>
-  );
-}
-
-function SurfaceEditor({
+function ParentBackgroundEditor({
   label,
   value,
   onChange,
@@ -492,41 +327,34 @@ function SurfaceEditor({
   value?: AnimatedHeroSurfaceConfig;
   onChange: (next: AnimatedHeroSurfaceConfig) => void;
 }) {
-  const surface = value ?? DEFAULT_GLASS_PARENT;
-  const patch = (next: Partial<AnimatedHeroSurfaceConfig>) => onChange(mergeSurface(surface, next));
+  const background = value ?? DEFAULT_PARENT_BACKGROUND;
+  const patch = (next: Partial<AnimatedHeroSurfaceConfig>) => onChange({...background, ...next});
   return (
     <div className="space-y-4 rounded-2xl border border-zinc-200 bg-zinc-50 p-4">
       <div>
         <p className="text-sm font-black text-zinc-900">{label}</p>
-        <p className="mt-1 text-xs text-zinc-500">Visual surface only; no business logic changes.</p>
+        <p className="mt-1 text-xs text-zinc-500">Legacy Quick Delivery / Takeaway layout remains untouched. Only the parent background is configurable.</p>
       </div>
       <select
-        value={surface.mode ?? 'glass'}
+        value={background.mode ?? 'transparent'}
         onChange={event => patch({mode: event.target.value as AnimatedHeroSurfaceConfig['mode']})}
         className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm"
       >
-        <option value="glass">Glass</option>
         <option value="transparent">Transparent</option>
         <option value="solid">Solid</option>
         <option value="gradient">Gradient</option>
       </select>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <ColorField label="Tint / fill" value={surface.tintColor} onChange={tintColor => patch({tintColor})} />
-        <NumberField label="Opacity" value={surface.opacity ?? 0.16} onChange={opacity => patch({opacity})} min={0} max={1} step={0.01} />
-        {surface.mode === 'glass' ? <NumberField label="Blur amount" value={surface.blurAmount ?? 26} onChange={blurAmount => patch({blurAmount})} min={0} max={100} /> : null}
-        <ColorField label="Border" value={surface.borderColor} onChange={borderColor => patch({borderColor})} />
-        <NumberField label="Border opacity" value={surface.borderOpacity ?? 0.28} onChange={borderOpacity => patch({borderOpacity})} min={0} max={1} step={0.01} />
-        <NumberField label="Border width" value={surface.borderWidth ?? 1} onChange={borderWidth => patch({borderWidth})} min={0} max={8} />
-        <NumberField label="Radius" value={surface.radius ?? 16} onChange={radius => patch({radius})} min={0} max={40} />
-        <ColorField label="Shadow" value={surface.shadowColor} onChange={shadowColor => patch({shadowColor})} />
-        <NumberField label="Shadow opacity" value={surface.shadowOpacity ?? 0} onChange={shadowOpacity => patch({shadowOpacity})} min={0} max={1} step={0.01} />
-        <NumberField label="Shadow radius" value={surface.shadowRadius ?? 10} onChange={shadowRadius => patch({shadowRadius})} min={0} max={32} />
-      </div>
-      {surface.mode === 'gradient' ? (
+      {background.mode !== 'transparent' ? (
         <div className="grid gap-4 sm:grid-cols-2">
-          <ColorField label="Gradient start" value={surface.gradientStartColor} onChange={gradientStartColor => patch({gradientStartColor})} />
-          <ColorField label="Gradient end" value={surface.gradientEndColor} onChange={gradientEndColor => patch({gradientEndColor})} />
-          <NumberField label="Gradient angle" value={surface.gradientAngle ?? 90} onChange={gradientAngle => patch({gradientAngle})} min={0} max={360} />
+          <ColorField label="Background" value={background.tintColor} onChange={tintColor => patch({tintColor})} />
+          <NumberField label="Opacity" value={background.opacity ?? 1} onChange={opacity => patch({opacity})} min={0} max={1} step={0.01} />
+        </div>
+      ) : null}
+      {background.mode === 'gradient' ? (
+        <div className="grid gap-4 sm:grid-cols-2">
+          <ColorField label="Gradient start" value={background.gradientStartColor} onChange={gradientStartColor => patch({gradientStartColor})} />
+          <ColorField label="Gradient end" value={background.gradientEndColor} onChange={gradientEndColor => patch({gradientEndColor})} />
+          <NumberField label="Gradient angle" value={background.gradientAngle ?? 90} onChange={gradientAngle => patch({gradientAngle})} min={0} max={360} />
         </div>
       ) : null}
     </div>
@@ -541,146 +369,20 @@ function CategoryStateEditor({
   onChange: (next: AnimatedHeroCategoryStateConfig) => void;
 }) {
   const patch = (next: Partial<AnimatedHeroCategoryStateConfig>) => onChange({...state, ...next});
+  const labelColor = state.labelColor;
+  const iconOutlineColor = state.iconOutlineColor;
   return (
-    <div className="space-y-4">
-      <div className="grid gap-4 sm:grid-cols-2">
-        <ColorField label="Default icon" value={state.iconColor} onChange={iconColor => patch({iconColor})} />
-        <ColorField label="Icon outline" value={state.iconOutlineColor} onChange={iconOutlineColor => patch({iconOutlineColor})} />
-        <ColorField label="Label" value={state.labelColor} onChange={labelColor => patch({labelColor})} />
-      </div>
-      <SurfaceEditor label="Category surface" value={state.surface} onChange={surface => patch({surface})} />
-      <div className="grid gap-4 md:grid-cols-2">
-        <div className="rounded-2xl border border-zinc-200 bg-white p-4">
-          <p className="mb-3 text-sm font-black text-zinc-900">Unselected state</p>
-          <div className="grid gap-3">
-            <ColorField label="Icon" value={state.unselected?.iconColor} onChange={iconColor => patch({unselected: {...state.unselected, iconColor}})} />
-            <ColorField label="Outline" value={state.unselected?.iconOutlineColor} onChange={iconOutlineColor => patch({unselected: {...state.unselected, iconOutlineColor}})} />
-            <ColorField label="Label" value={state.unselected?.labelColor} onChange={labelColor => patch({unselected: {...state.unselected, labelColor}})} />
-            <SurfaceEditor label="Unselected surface" value={state.unselected?.surface} onChange={surface => patch({unselected: {...state.unselected, surface}})} />
-          </div>
-        </div>
-        <div className="rounded-2xl border border-zinc-200 bg-white p-4">
-          <p className="mb-3 text-sm font-black text-zinc-900">Selected / active state</p>
-          <div className="grid gap-3">
-            <ColorField label="Icon" value={state.selected?.iconColor} onChange={iconColor => patch({selected: {...state.selected, iconColor}})} />
-            <ColorField label="Outline" value={state.selected?.iconOutlineColor} onChange={iconOutlineColor => patch({selected: {...state.selected, iconOutlineColor}})} />
-            <ColorField label="Label" value={state.selected?.labelColor} onChange={labelColor => patch({selected: {...state.selected, labelColor}})} />
-            <SurfaceEditor label="Selected surface" value={state.selected?.surface} onChange={surface => patch({selected: {...state.selected, surface}})} />
-          </div>
-        </div>
-      </div>
-      <div className="rounded-2xl border border-zinc-200 bg-white p-4">
-        <div className="mb-3 flex items-center justify-between">
-          <p className="text-sm font-black text-zinc-900">Icon overrides</p>
-          <button
-            type="button"
-            onClick={() => patch({iconOverrides: [...(state.iconOverrides ?? []), {key: '', icon: 'pizza-outline'}]})}
-            className="rounded-lg border border-zinc-200 px-2 py-1 text-xs font-black"
-          >+ Add</button>
-        </div>
-        <div className="space-y-2">
-          {(state.iconOverrides ?? []).map((override, index) => (
-            <div key={`${index}-${override.key}`} className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
-              <input
-                value={override.key}
-                onChange={event => {
-                  const next = [...(state.iconOverrides ?? [])];
-                  next[index] = {...next[index], key: event.target.value};
-                  patch({iconOverrides: next});
-                }}
-                placeholder="Category or label"
-                className="rounded-xl border border-zinc-200 px-3 py-2 text-sm"
-              />
-              <select
-                value={override.icon}
-                onChange={event => {
-                  const next = [...(state.iconOverrides ?? [])];
-                  next[index] = {...next[index], icon: event.target.value};
-                  patch({iconOverrides: next});
-                }}
-                className="rounded-xl border border-zinc-200 px-3 py-2 text-sm"
-              >
-                {Object.keys(PREVIEW_ICON_GLYPHS).map(iconName => <option key={iconName} value={iconName}>{iconName}</option>)}
-              </select>
-              <button
-                type="button"
-                onClick={() => patch({iconOverrides: (state.iconOverrides ?? []).filter((_, itemIndex) => itemIndex !== index)})}
-                className="rounded-xl border border-red-200 px-3 py-2 text-xs font-black text-red-600"
-              >Remove</button>
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function VisualStateEditor({
-  label,
-  value,
-  onChange,
-}: {
-  label: string;
-  value: AnimatedHeroVisualStateConfig;
-  onChange: (next: AnimatedHeroVisualStateConfig) => void;
-}) {
-  const patch = (next: Partial<AnimatedHeroVisualStateConfig>) => onChange({...value, ...next});
-  return (
-    <div className="space-y-4 rounded-2xl border border-zinc-200 bg-zinc-50 p-4">
-      <div>
-        <p className="text-sm font-black text-zinc-900">{label}</p>
-        <p className="mt-1 text-xs text-zinc-500">State-specific visual controls only. Business logic remains unchanged.</p>
-      </div>
-      <SurfaceEditor
-        label="Child surface"
-        value={value.surface}
-        onChange={surface => patch({surface})}
+    <div className="grid gap-4 sm:grid-cols-2">
+      <ColorField
+        label="Category name / text"
+        value={labelColor}
+        onChange={color => patch({labelColor: color})}
       />
-      <div className="grid gap-4 sm:grid-cols-2">
-        <ColorField label="Background" value={value.backgroundColor} onChange={backgroundColor => patch({backgroundColor})} />
-        <ColorField label="Active background" value={value.activeBackgroundColor} onChange={activeBackgroundColor => patch({activeBackgroundColor})} />
-        <ColorField label="Text" value={value.textColor} onChange={textColor => patch({textColor})} />
-        <ColorField label="Active text" value={value.activeTextColor} onChange={activeTextColor => patch({activeTextColor})} />
-        <ColorField label="Icon" value={value.iconColor} onChange={iconColor => patch({iconColor})} />
-        <ColorField label="Active icon" value={value.activeIconColor} onChange={activeIconColor => patch({activeIconColor})} />
-        <ColorField label="Icon background" value={value.iconBackgroundColor} onChange={iconBackgroundColor => patch({iconBackgroundColor})} />
-        <ColorField label="Active icon background" value={value.activeIconBackgroundColor} onChange={activeIconBackgroundColor => patch({activeIconBackgroundColor})} />
-        <ColorField label="Border" value={value.borderColor} onChange={borderColor => patch({borderColor})} />
-        <ColorField label="Active border" value={value.activeBorderColor} onChange={activeBorderColor => patch({activeBorderColor})} />
-        <NumberField label="Radius" value={value.radius ?? 13} onChange={radius => patch({radius})} min={0} max={40} />
-      </div>
-      <select
-        value={value.backgroundType ?? 'solid'}
-        onChange={event => patch({backgroundType: event.target.value === 'gradient' ? 'gradient' : 'solid'})}
-        className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm"
-      >
-        <option value="solid">Solid background</option>
-        <option value="gradient">Gradient background</option>
-      </select>
-      {value.backgroundType === 'gradient' ? (
-        <div className="grid gap-4 sm:grid-cols-2">
-          <ColorField label="Gradient start" value={value.gradientStartColor} onChange={gradientStartColor => patch({gradientStartColor})} />
-          <ColorField label="Gradient end" value={value.gradientEndColor} onChange={gradientEndColor => patch({gradientEndColor})} />
-          <NumberField label="Gradient angle" value={value.gradientAngle ?? 90} onChange={gradientAngle => patch({gradientAngle})} min={0} max={360} />
-          <ColorField label="Active gradient start" value={value.activeGradientStartColor} onChange={activeGradientStartColor => patch({activeGradientStartColor})} />
-          <ColorField label="Active gradient end" value={value.activeGradientEndColor} onChange={activeGradientEndColor => patch({activeGradientEndColor})} />
-          <NumberField label="Active gradient angle" value={value.activeGradientAngle ?? value.gradientAngle ?? 90} onChange={activeGradientAngle => patch({activeGradientAngle})} min={0} max={360} />
-        </div>
-      ) : null}
-      <div className="grid gap-4 sm:grid-cols-2">
-        <label className="space-y-2"><span className="text-sm font-bold text-zinc-700">Button text</span><input value={value.buttonText ?? ''} onChange={event => patch({buttonText: event.target.value})} className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm" /></label>
-        <ColorField label="Button background" value={value.buttonBackgroundColor} onChange={buttonBackgroundColor => patch({buttonBackgroundColor})} />
-        <ColorField label="Button text color" value={value.buttonTextColor} onChange={buttonTextColor => patch({buttonTextColor})} />
-        <ColorField label="Button border" value={value.buttonBorderColor} onChange={buttonBorderColor => patch({buttonBorderColor})} />
-        <NumberField label="Button border width" value={value.buttonBorderWidth ?? 1} onChange={buttonBorderWidth => patch({buttonBorderWidth})} min={0} max={8} />
-        <NumberField label="Button radius" value={value.buttonRadius ?? value.radius ?? 13} onChange={buttonRadius => patch({buttonRadius})} min={0} max={40} />
-      </div>
-      <label className="space-y-2 block">
-        <span className="text-sm font-bold text-zinc-700">Icon</span>
-        <select value={value.icon ?? ''} onChange={event => patch({icon: event.target.value || undefined})} className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm">
-          {Object.keys(PREVIEW_ICON_GLYPHS).map(iconName => <option key={iconName} value={iconName}>{iconName}</option>)}
-        </select>
-      </label>
+      <ColorField
+        label="Category outline"
+        value={iconOutlineColor}
+        onChange={color => patch({iconOutlineColor: color})}
+      />
     </div>
   );
 }
@@ -728,20 +430,6 @@ const PREVIEW_ICON_GLYPHS: Record<string, string> = {
   'sparkles-outline': '✦',
 };
 
-const PREVIEW_ICON_PATHS: Record<string, Array<{d: string; fill?: string}>> = {
-  'pizza-outline': [{d: 'M4 4c7-2 13 1 16 5L5 20C3 13 3 8 4 4Z'}, {d: 'M8 8h.01'}, {d: 'M12 11h.01'}, {d: 'M9 16h.01'}],
-  'restaurant-outline': [{d: 'M4 8h16M6 5c0 9 12 9 12 0M9 13v6M15 13v6'}],
-  'cafe-outline': [{d: 'M5 7h11v7a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4V7Z'}, {d: 'M16 9h2a2 2 0 0 1 0 4h-2M7 4h7'}],
-  'ice-cream-outline': [{d: 'M6 12l6 9 6-9'}, {d: 'M7 12a5 5 0 1 1 10 0H7Z'}],
-  'bicycle-outline': [{d: 'M5 17a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z'}, {d: '19 17a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z'}, {d: '8 11h4l3 6M9 11l3-4 3 4M12 7h-2'}],
-  'bag-handle-outline': [{d: 'M5 8h14l-1 12H6L5 8Z'}, {d: '9 8V6a3 3 0 0 1 6 0v2'}],
-  'cart-outline': [{d: '4 5h2l2 10h9l2-7H7'}, {d: '10 19h.01M17 19h.01'}],
-  'location-outline': [{d: '12 21s6-5.5 6-11a6 6 0 1 0-12 0c0 5.5 6 11 6 11Z'}, {d: '12 13a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z'}],
-  'flame-outline': [{d: '12 22c4 0 7-3 7-7 0-5-4-6-5-11-3 2-4 4-4 7 0 2 1 3 2 4 1-1 1-2 1-3 0-2-2-3-3-7-4 3-5 6-5 10 0 4 3 7 7 7Z'}],
-  'heart-outline': [{d: '12 20S5 16 5 10a4 4 0 0 1 7-3 4 4 0 0 1 7 3c0 6-7 10-7 10Z'}],
-  'sparkles-outline': [{d: '12 3v5M12 16v5M3 12h5M16 12h5'}, {d: '5 5l3 3M16 16l3 3M19 5l-3 3M8 16l-3 3'}],
-};
-
 function getPreviewIconName(
   category: string,
   name: string,
@@ -755,6 +443,20 @@ function getPreviewIconName(
     fallback
   );
 }
+
+const PREVIEW_ICON_PATHS: Record<string, Array<{d: string; fill?: string}>> = {
+  'pizza-outline': [{d: 'M4 4c7-2 13 1 16 5L5 20C3 13 3 8 4 4Z'}, {d: 'M8 8h.01'}, {d: 'M12 11h.01'}, {d: 'M9 16h.01'}],
+  'restaurant-outline': [{d: 'M4 8h16M6 5c0 9 12 9 12 0M9 13v6M15 13v6'}],
+  'cafe-outline': [{d: 'M5 7h11v7a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4V7Z'}, {d: 'M16 9h2a2 2 0 0 1 0 4h-2M7 4h7'}],
+  'ice-cream-outline': [{d: 'M6 12l6 9 6-9'}, {d: 'M7 12a5 5 0 1 1 10 0H7Z'}],
+  'bicycle-outline': [{d: 'M5 17a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z'}, {d: '19 17a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z'}, {d: '8 11h4l3 6M9 11l3-4 3 4M12 7h-2'}],
+  'bag-handle-outline': [{d: 'M5 8h14l-1 12H6L5 8Z'}, {d: '9 8V6a3 3 0 0 1 6 0v2'}],
+  'cart-outline': [{d: '4 5h2l2 10h9l2-7H7'}, {d: '10 19h.01M17 19h.01'}],
+  'location-outline': [{d: '12 21s6-5.5 6-11a6 6 0 1 0-12 0c0 5.5 6 11 6 11Z'}, {d: '12 13a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z'}],
+  'flame-outline': [{d: '12 22c4 0 7-3 7-7 0-5-4-6-5-11-3 2-4 4-4 7 0 2 1 3 2 4 1-1 1-2 1-3 0-2-2-3-3-7-4 3-5 6-5 10 0 4 3 7 7 7Z'}],
+  'heart-outline': [{d: '12 20S5 16 5 10a4 4 0 0 1 7-3 4 4 0 0 1 7 3c0 6-7 10-7 10Z'}],
+  'sparkles-outline': [{d: '12 3v5M12 16v5M3 12h5M16 12h5'}, {d: '5 5l3 3M16 16l3 3M19 5l-3 3M8 16l-3 3'}],
+};
 
 function PreviewIcon({name, color = '#222222', size = 18}: {name: string; color?: string; size?: number}) {
   const paths = PREVIEW_ICON_PATHS[name] ?? [];
@@ -772,29 +474,6 @@ function PreviewIcon({name, color = '#222222', size = 18}: {name: string; color?
   );
 }
 
-const cssVisualBackground = (
-  config: AnimatedHeroPresentation['quickDelivery'],
-  active: boolean,
-): string => {
-  if (!config || config.backgroundType !== 'gradient') {
-    return normalizeHex(
-      active ? config?.activeBackgroundColor ?? config?.buttonBackgroundColor ?? '#DE1D83' : config?.backgroundColor ?? config?.buttonBackgroundColor ?? '#F5F5F5',
-      active ? '#DE1D83' : '#F5F5F5',
-    );
-  }
-
-  const start = normalizeHex(
-    active ? config.activeGradientStartColor : config.gradientStartColor,
-    normalizeHex(active ? config.activeBackgroundColor : config.backgroundColor, active ? '#DE1D83' : '#F5F5F5'),
-  );
-  const end = normalizeHex(
-    active ? config.activeGradientEndColor : config.gradientEndColor,
-    start,
-  );
-  const angle = toCssGradientAngle(active ? config.activeGradientAngle ?? config.gradientAngle ?? 90 : config.gradientAngle ?? 90);
-  return `linear-gradient(${angle}deg, ${start}, ${end})`;
-};
-
 function previewHeroHeight(
   viewportHeight: number,
   topInset: number,
@@ -802,21 +481,6 @@ function previewHeroHeight(
 ): number {
   const safeAreaHeight = Math.max(1, viewportHeight - topInset - bottomInset);
   return Math.max(1, Math.round(topInset + safeAreaHeight * 0.5));
-}
-
-function resolveCategoryStateConfig(
-  config: AnimatedHeroPresentation['categories'],
-  stateKey: AnimatedHeroVisualStateKey,
-): AnimatedHeroCategoryStateConfig | undefined {
-  const state = config?.states?.[stateKey];
-  if (state) return state;
-  if (!config) return undefined;
-  return {
-    iconColor: config.iconColor,
-    iconOverrides: config.iconOverrides,
-    chipBackgroundColor: config.chipBackgroundColor,
-    chipBorderColor: config.chipBorderColor,
-  };
 }
 
 function PreviewFrame({
@@ -842,105 +506,71 @@ function PreviewFrame({
     ? `linear-gradient(${toCssGradientAngle(background?.angle ?? 90)}deg, ${normalizeHex(background?.startColor ?? background?.color ?? '#241215')}, ${normalizeHex(background?.endColor ?? background?.color ?? '#4B1E2B')})`
     : normalizeHex(background?.color ?? '#241215');
   const text = heroPresent ? presentation.text : undefined;
-  const categoryConfig = resolveCategoryStateConfig(
-    presentation.categories,
-    stateKey,
-  );
-  const categoryItemState = categoryConfig?.unselected ?? categoryConfig;
+  const categoryConfig = presentation.categories?.states?.[stateKey] ?? presentation.categories;
   const headerConfig = presentation.header?.states?.[stateKey] ?? presentation.header;
-  const delivery = presentation.quickDelivery?.states?.[stateKey] ?? presentation.quickDelivery;
-  const takeaway = presentation.takeaway?.states?.[stateKey] ?? presentation.takeaway;
   const parent = presentation.quickTakeawayParent?.states?.[stateKey] ?? presentation.quickTakeawayParent;
+  const parentMode = parent?.mode ?? 'transparent';
+  const parentOpacity = Math.max(0, Math.min(1, parent?.opacity ?? 1));
+  const parentTint = normalizeHex(parent?.tintColor ?? '#FFFFFF');
+  const parentStart = normalizeHex(parent?.gradientStartColor ?? parentTint);
+  const parentEnd = normalizeHex(parent?.gradientEndColor ?? parentStart);
+  const parentBackground = parentMode === 'solid'
+    ? `${parentTint}${Math.round(parentOpacity * 255).toString(16).padStart(2, '0')}`
+    : parentMode === 'gradient'
+      ? `linear-gradient(${toCssGradientAngle(parent?.gradientAngle ?? 90)}deg, ${parentStart}${Math.round(parentOpacity * 255).toString(16).padStart(2, '0')}, ${parentEnd}${Math.round(parentOpacity * 255).toString(16).padStart(2, '0')})`
+      : 'transparent';
   const heroHeight = previewHeroHeight(viewportHeight, 24, 0);
 
   return (
-    <div
-      className="overflow-hidden rounded-[28px] border border-zinc-200 shadow-sm"
-      style={{width, maxWidth: '100%'}}
-    >
+    <div className="overflow-hidden rounded-[28px] border border-zinc-200 shadow-sm" style={{width, maxWidth: '100%'}}>
       <div style={{background: heroBackground, minHeight: heroPresent ? heroHeight + 190 : 220}}>
         <div className="flex items-center justify-between px-4 py-3">
           <div>
-            <div className="text-[9px] font-black" style={{color: headerConfig?.labelColor ?? '#555'}}>DELIVERY</div>
+            <div className="text-[9px] font-black" style={{color: headerConfig?.textColor ?? '#222'}}>DELIVERY</div>
             <div className="text-xs font-black" style={{color: headerConfig?.textColor ?? '#222'}}>Chandmari Chowk</div>
-            <div className="mt-0.5 text-[9px] font-semibold" style={{color: headerConfig?.metaColor ?? '#777'}}>20 min · 1.5 km away</div>
+            <div className="mt-0.5 text-[9px] font-semibold" style={{color: headerConfig?.textColor ?? '#777'}}>20 min · 1.5 km away</div>
           </div>
-          <div
-            className="rounded-xl border px-3 py-2 text-[10px] font-black"
-            style={{
-              backgroundColor: headerConfig?.cartBackgroundColor ?? '#F4F4F4',
-              borderColor: headerConfig?.cartBorderColor ?? '#E3E3E3',
-              color: headerConfig?.iconColor ?? '#222',
-            }}
-          >CART</div>
+          <div className="px-3 py-2 text-[10px] font-black" style={{color: '#222'}}>CART</div>
         </div>
 
         <div className="px-3 pb-2">
-          <PreviewSurface config={parent}>
-            <div className="grid grid-cols-2 gap-2 p-1.5">
-              {[['Quick Delivery', delivery, true], ['Take Away', takeaway, false]].map(([label, config, active]) => (
-                <div
-                  key={String(label)}
-                  className="flex items-center justify-center gap-2 rounded-2xl border px-3 py-3 text-[10px] font-black"
-                  style={{
-                    background: cssVisualBackground(config as AnimatedHeroPresentation['quickDelivery'], Boolean(active)),
-                    borderColor: (config as AnimatedHeroPresentation['quickDelivery'])?.buttonBorderColor ?? (config as AnimatedHeroPresentation['quickDelivery'])?.borderColor ?? '#E2E2E2',
-                    borderWidth: (config as AnimatedHeroPresentation['quickDelivery'])?.buttonBorderWidth ?? 1,
-                    color: (config as AnimatedHeroPresentation['quickDelivery'])?.buttonTextColor ?? (config as AnimatedHeroPresentation['quickDelivery'])?.textColor ?? '#222222',
-                    borderRadius: (config as AnimatedHeroPresentation['quickDelivery'])?.buttonRadius ?? (config as AnimatedHeroPresentation['quickDelivery'])?.radius ?? 13,
-                  }}
-                >
-                  <PreviewIcon
-                    name={(config as AnimatedHeroPresentation['quickDelivery'])?.icon ?? (active ? 'bicycle-outline' : 'bag-handle-outline')}
-                    color={(config as AnimatedHeroPresentation['quickDelivery'])?.buttonTextColor ?? (config as AnimatedHeroPresentation['quickDelivery'])?.textColor ?? '#222222'}
-                    size={17}
-                  />
-                  {String(label)}
-                </div>
-              ))}
+          <div style={{background: parentBackground}} className="rounded-[16px] p-1">
+            <div className="flex gap-1">
+              <div className="flex min-h-[40px] flex-1 items-center justify-center gap-2 rounded-[13px] text-[10px] font-black" style={{background: '#DE1D83', color: '#FFFFFF'}}>
+                <PreviewIcon name="bicycle-outline" color="#FFFFFF" size={17} />
+                Quick Delivery
+              </div>
+              <div className="flex min-h-[40px] flex-1 items-center justify-center gap-2 rounded-[13px] text-[10px] font-black" style={{background: 'transparent', color: '#222222'}}>
+                <PreviewIcon name="bag-handle-outline" color="#222222" size={17} />
+                Take Away
+              </div>
             </div>
-          </PreviewSurface>
+          </div>
         </div>
 
-        <div className="flex gap-2 overflow-hidden px-3 py-3">
+        <div className="flex gap-[10px] overflow-hidden px-3 py-3">
           {[
             {category: 'Pizza', name: 'Pizza'},
             {category: 'Momos', name: 'Momos'},
             {category: 'Pasta', name: 'Pasta'},
             {category: 'Drinks', name: 'Drinks'},
           ].map((item, index) => (
-            <div key={item.name} className="flex min-w-0 flex-1 justify-center">
-              <PreviewSurface config={categoryItemState?.surface} className="flex min-h-[55px] w-full max-w-[78px] flex-col items-center justify-center gap-0.5 px-1 py-1">
-                <div className="flex h-[42px] w-[58px] items-center justify-center">
-                  <PreviewIcon
-                    name={getPreviewIconName(
-                      item.category,
-                      item.name,
-                      ['pizza-outline', 'restaurant-outline', 'cafe-outline', 'ice-cream-outline'][index],
-                      categoryConfig?.iconOverrides,
-                    )}
-                    color={categoryItemState?.iconColor ?? '#FFFFFF'}
-                    size={24}
-                  />
-                </div>
-                <span className="max-w-full truncate text-[9px] font-black" style={{color: categoryItemState?.labelColor ?? '#FFFFFF'}}>{item.name}</span>
-              </PreviewSurface>
+            <div key={item.name} className="flex w-[78px] shrink-0 flex-col items-center">
+              <div className="flex h-[42px] w-[58px] items-center justify-center">
+                <PreviewIcon
+                  name={getPreviewIconName(item.category, item.name, ['pizza-outline', 'restaurant-outline', 'cafe-outline', 'ice-cream-outline'][index], undefined)}
+                  color={categoryConfig?.iconOutlineColor ?? '#FFFFFF'}
+                  size={24}
+                />
+              </div>
+              <span className="mt-0.5 max-w-full truncate text-[9px] font-black" style={{color: categoryConfig?.labelColor ?? '#FFFFFF'}}>{item.name}</span>
             </div>
           ))}
         </div>
 
-        <div
-          className="relative overflow-hidden px-0"
-          style={{
-            height: heroPresent ? heroHeight : 96,
-            borderWidth: background?.borderWidth ?? 0,
-            borderStyle: 'solid',
-            borderColor: normalizeHex(background?.borderColor ?? 'transparent', 'transparent'),
-            borderRadius: background?.radius ?? 0,
-          }}
-        >
+        <div className="relative overflow-hidden px-0" style={{height: heroPresent ? heroHeight : 96}}>
           {heroPresent && mediaUrl ? <PreviewMedia url={mediaUrl} mediaType={mediaType} /> : (
-            <div className="flex h-full items-center justify-center px-4 text-xs font-black" style={{color: headerConfig?.metaColor ?? '#777'}}>
+            <div className="flex h-full items-center justify-center px-4 text-xs font-black" style={{color: headerConfig?.textColor ?? '#777'}}>
               No active hero — testing Light/Dark no-hero state
             </div>
           )}
@@ -960,11 +590,6 @@ function PreviewFrame({
 function ensureAreaStateDefaults(value: AnimatedHeroPresentation): AnimatedHeroPresentation {
   const parentBase: AnimatedHeroSurfaceConfig = value.quickTakeawayParent ?? DEFAULT_PRESENTATION.quickTakeawayParent ?? {};
   const parentDefaults = DEFAULT_PRESENTATION.quickTakeawayParent?.states ?? {};
-  const deliveryBase: AnimatedHeroVisualConfig = value.quickDelivery ?? DEFAULT_PRESENTATION.quickDelivery ?? {};
-  const deliveryDefaults = DEFAULT_PRESENTATION.quickDelivery?.states ?? {};
-  const takeawayBase: AnimatedHeroVisualConfig = value.takeaway ?? DEFAULT_PRESENTATION.takeaway ?? {};
-  const takeawayDefaults = DEFAULT_PRESENTATION.takeaway?.states ?? {};
-
   return {
     ...value,
     quickTakeawayParent: {
@@ -972,20 +597,6 @@ function ensureAreaStateDefaults(value: AnimatedHeroPresentation): AnimatedHeroP
       states: {
         ...parentDefaults,
         ...(parentBase.states ?? {}),
-      },
-    },
-    quickDelivery: {
-      ...deliveryBase,
-      states: {
-        ...deliveryDefaults,
-        ...(deliveryBase.states ?? {}),
-      },
-    },
-    takeaway: {
-      ...takeawayBase,
-      states: {
-        ...takeawayDefaults,
-        ...(takeawayBase.states ?? {}),
       },
     },
     cta: {enabled: false},
@@ -1092,9 +703,7 @@ export default function AnimatedHeroManager() {
     header: source.header,
     categories: source.categories,
     quickTakeawayParent: source.quickTakeawayParent,
-    quickDelivery: source.quickDelivery,
-    takeaway: source.takeaway,
-    cta: {enabled: false},
+    cta: {...(source.cta ?? {}), enabled: false},
   });
 
   const getCompletePresentationForJson = (): AnimatedHeroPresentation => ({
@@ -1104,9 +713,7 @@ export default function AnimatedHeroManager() {
     header: areaPresentation.header ?? presentation.header,
     categories: areaPresentation.categories ?? presentation.categories,
     quickTakeawayParent: areaPresentation.quickTakeawayParent ?? presentation.quickTakeawayParent,
-    quickDelivery: areaPresentation.quickDelivery ?? presentation.quickDelivery,
-    takeaway: areaPresentation.takeaway ?? presentation.takeaway,
-    cta: {enabled: false},
+    cta: {...(presentation.cta ?? areaPresentation.cta ?? {}), enabled: false},
     heroAction: presentation.heroAction ?? areaPresentation.heroAction,
     text: presentation.text ?? areaPresentation.text,
   });
@@ -1160,7 +767,7 @@ export default function AnimatedHeroManager() {
     setAreaPresentation(current => ensureAreaStateDefaults({
       ...current,
       ...nextArea,
-      cta: {enabled: false},
+      cta: {...(next.presentation.cta ?? {}), enabled: false},
     }));
     setForm({
       id: next.heroId,
@@ -1172,7 +779,7 @@ export default function AnimatedHeroManager() {
       presentation: {
         ...DEFAULT_PRESENTATION,
         ...next.presentation,
-        cta: {enabled: false},
+        cta: {...(next.presentation.cta ?? {}), enabled: false},
       },
     });
     setJsonMediaType(next.mediaType);
@@ -1270,11 +877,11 @@ export default function AnimatedHeroManager() {
             ...areaPresentation,
             ...presentationValue,
             ...item.presentation,
-            cta: {enabled: false},
+            cta: {...(presentationValue.cta ?? item.presentation?.cta ?? {}), enabled: false},
           }),
           text: presentationValue.text,
           heroAction: presentationValue.heroAction,
-          cta: {enabled: false},
+          cta: {...(presentationValue.cta ?? item.presentation?.cta ?? {}), enabled: false},
         },
       }),
     );
@@ -1658,20 +1265,20 @@ export default function AnimatedHeroManager() {
 
           <div className="rounded-2xl border border-zinc-200 p-4">
             <p className="text-sm font-black text-zinc-900">Quick Delivery + Takeaway parent surface — 4 explicit states</p>
-            <p className="mt-1 text-xs text-zinc-500">Configure the reusable parent independently for Light/Dark × Hero/No Hero. Default mode is Glass.</p>
+            <p className="mt-1 text-xs text-zinc-500">Configure the reusable parent independently for Light/Dark × Hero/No Hero with a normal solid/gradient background.</p>
             <div className="mt-4 grid gap-4 md:grid-cols-2">
               {ANIMATION_VISUAL_STATES.map(state => {
-                const current = areaPresentation.quickTakeawayParent?.states?.[state.key] ?? areaPresentation.quickTakeawayParent ?? DEFAULT_GLASS_PARENT;
+                const current = areaPresentation.quickTakeawayParent?.states?.[state.key] ?? areaPresentation.quickTakeawayParent ?? DEFAULT_PARENT_BACKGROUND;
                 return (
                   <details key={state.key} className="rounded-2xl border border-zinc-200 bg-zinc-50 p-4" open={previewStateKey === state.key}>
                     <summary className="cursor-pointer text-sm font-black text-zinc-900">{state.label}</summary>
                     <div className="mt-4">
-                      <SurfaceEditor
-                        label={`${state.label} parent surface`}
+                      <ParentBackgroundEditor
+                        label={`${state.label} parent background`}
                         value={current}
                         onChange={next => updateAreaPresentation({
                           quickTakeawayParent: {
-                            ...(areaPresentation.quickTakeawayParent ?? DEFAULT_GLASS_PARENT),
+                            ...(areaPresentation.quickTakeawayParent ?? DEFAULT_PARENT_BACKGROUND),
                             states: {
                               ...(areaPresentation.quickTakeawayParent?.states ?? {}),
                               [state.key]: next,
@@ -1727,13 +1334,7 @@ export default function AnimatedHeroManager() {
                 <div key={state.key} className="rounded-2xl border border-zinc-200 bg-zinc-50 p-4">
                   <p className="mb-3 text-sm font-black text-zinc-900">{state.label}</p>
                   <div className="grid gap-3">
-                    <ColorField label="Label" value={header.labelColor} onChange={color => updateAreaPresentation({header: {...areaPresentation.header, states: {...(areaPresentation.header?.states ?? {}), [state.key]: {...header, labelColor: color}}}})} />
                     <ColorField label="Text" value={header.textColor} onChange={color => updateAreaPresentation({header: {...areaPresentation.header, states: {...(areaPresentation.header?.states ?? {}), [state.key]: {...header, textColor: color}}}})} />
-                    <ColorField label="Meta" value={header.metaColor} onChange={color => updateAreaPresentation({header: {...areaPresentation.header, states: {...(areaPresentation.header?.states ?? {}), [state.key]: {...header, metaColor: color}}}})} />
-                    <ColorField label="Icon" value={header.iconColor} onChange={color => updateAreaPresentation({header: {...areaPresentation.header, states: {...(areaPresentation.header?.states ?? {}), [state.key]: {...header, iconColor: color}}}})} />
-                    <ColorField label="Cart background" value={header.cartBackgroundColor} onChange={color => updateAreaPresentation({header: {...areaPresentation.header, states: {...(areaPresentation.header?.states ?? {}), [state.key]: {...header, cartBackgroundColor: color}}}})} />
-                    <ColorField label="Cart border" value={header.cartBorderColor} onChange={color => updateAreaPresentation({header: {...areaPresentation.header, states: {...(areaPresentation.header?.states ?? {}), [state.key]: {...header, cartBorderColor: color}}}})} />
-                    <SurfaceEditor label="Cart surface" value={header.cartSurface} onChange={surface => updateAreaPresentation({header: {...areaPresentation.header, states: {...(areaPresentation.header?.states ?? {}), [state.key]: {...header, cartSurface: surface}}}})} />
                   </div>
                 </div>
               );
@@ -1742,45 +1343,8 @@ export default function AnimatedHeroManager() {
         </details>
 
         <details className="rounded-2xl border border-zinc-200 p-4">
-          <summary className="cursor-pointer text-sm font-black text-zinc-900">Quick Delivery + Takeaway — 4 explicit visual states each</summary>
-          <div className="mt-4 space-y-6">
-            {([
-              ['Quick Delivery', 'quickDelivery', 'bicycle-outline'],
-              ['Takeaway', 'takeaway', 'bag-handle-outline'],
-            ] as const).map(([label, key, fallbackIcon]) => (
-              <div key={key} className="rounded-2xl border border-zinc-200 bg-zinc-50 p-4">
-                <p className="text-sm font-black text-zinc-900">{label}</p>
-                <p className="mt-1 text-xs text-zinc-500">Independent Light/Dark × Hero/No Hero visual controls. Business logic is unchanged.</p>
-                <div className="mt-4 grid gap-4 md:grid-cols-2">
-                  {ANIMATION_VISUAL_STATES.map(state => {
-                    const base = (areaPresentation[key] as AnimatedHeroVisualConfig | undefined)
-                      ?? (DEFAULT_AREA_PRESENTATION[key] as AnimatedHeroVisualConfig);
-                    const current = base?.states?.[state.key] ?? base ?? {};
-                    return (
-                      <details key={state.key} className="rounded-2xl border border-zinc-200 bg-white p-4" open={previewStateKey === state.key}>
-                        <summary className="cursor-pointer text-sm font-black text-zinc-900">{state.label}</summary>
-                        <div className="mt-4">
-                          <VisualStateEditor
-                            label={`${label} — ${state.label}`}
-                            value={{...current, icon: current.icon ?? fallbackIcon}}
-                            onChange={next => updateAreaPresentation({
-                              [key]: {
-                                ...base,
-                                states: {
-                                  ...(base.states ?? {}),
-                                  [state.key]: next,
-                                },
-                              },
-                            } as Partial<AnimatedHeroPresentation>)}
-                          />
-                        </div>
-                      </details>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
-          </div>
+          <summary className="cursor-pointer text-sm font-black text-zinc-900">Quick Delivery + Takeaway — legacy UI locked</summary>
+          <div className="mt-3 rounded-xl bg-zinc-50 p-4 text-sm text-zinc-600">The child controls are intentionally not configurable. Their legacy dimensions, colors, icons, spacing and interaction remain unchanged. Only the parent background above is configurable.</div>
         </details>
 
         <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs font-semibold text-amber-900">
@@ -2003,101 +1567,63 @@ export default function AnimatedHeroManager() {
               <details className="rounded-2xl border border-zinc-200 p-4">
                 <summary className="cursor-pointer text-sm font-black text-zinc-900">Header + Categories</summary>
                 <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                  <ColorField label="Header text" value={presentation.header?.textColor} onChange={color => updatePresentation({header: {...presentation.header, textColor: color}})} />
-                  <ColorField label="Header label" value={presentation.header?.labelColor} onChange={color => updatePresentation({header: {...presentation.header, labelColor: color}})} />
-                  <ColorField label="Header meta" value={presentation.header?.metaColor} onChange={color => updatePresentation({header: {...presentation.header, metaColor: color}})} />
-                  <ColorField label="Header icon" value={presentation.header?.iconColor} onChange={color => updatePresentation({header: {...presentation.header, iconColor: color}})} />
-                  <ColorField label="Category icon" value={presentation.categories?.iconColor} onChange={color => updatePresentation({categories: {...presentation.categories, iconColor: color}})} />
-                  <ColorField label="Category label" value={presentation.categories?.labelColor} onChange={color => updatePresentation({categories: {...presentation.categories, labelColor: color}})} />
-                  <ColorField label="Category chip" value={presentation.categories?.chipBackgroundColor} onChange={color => updatePresentation({categories: {...presentation.categories, chipBackgroundColor: color}})} />
-                  <ColorField label="Category border" value={presentation.categories?.chipBorderColor} onChange={color => updatePresentation({categories: {...presentation.categories, chipBorderColor: color}})} />
-                  <div className="sm:col-span-2 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="text-sm font-bold text-zinc-700">Category icon overrides</span>
-                      <button
-                        type="button"
-                        onClick={() => updatePresentation({categories: {...presentation.categories, iconOverrides: [...(presentation.categories?.iconOverrides ?? []), {key: '', icon: 'pizza-outline'}]}})}
-                        className="rounded-lg border border-zinc-200 px-2 py-1 text-xs font-black"
-                      >
-                        + Add
-                      </button>
-                    </div>
-                    {(presentation.categories?.iconOverrides ?? []).map((override, index) => (
-                      <div key={`${index}-${override.key}`} className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
-                        <input value={override.key} onChange={event => { const next = [...(presentation.categories?.iconOverrides ?? [])]; next[index] = {...next[index], key: event.target.value}; updatePresentation({categories: {...presentation.categories, iconOverrides: next}}); }} placeholder="Category or label" className="rounded-xl border border-zinc-200 px-3 py-2 text-sm" />
-                        <select
-                          value={override.icon}
-                          onChange={event => {
-                            const next = [...(presentation.categories?.iconOverrides ?? [])];
-                            next[index] = {...next[index], icon: event.target.value};
-                            updatePresentation({categories: {...presentation.categories, iconOverrides: next}});
-                          }}
-                          className="rounded-xl border border-zinc-200 px-3 py-2 text-sm"
-                        >
-                          {Object.keys(PREVIEW_ICON_GLYPHS).map(iconName => (
-                            <option key={iconName} value={iconName}>
-                              {iconName}
-                            </option>
-                          ))}
-                        </select>
-                        <button type="button" onClick={() => { const next = [...(presentation.categories?.iconOverrides ?? [])]; next.splice(index, 1); updatePresentation({categories: {...presentation.categories, iconOverrides: next}}); }} className="rounded-xl border border-red-200 px-3 py-2 text-xs font-black text-red-600">Remove</button>
-                      </div>
-                    ))}
-                    <p className="text-xs text-zinc-500">Select an existing Ionicons name. The selected icon is visual-only and does not change category/navigation behavior.</p>
-                  </div>
+                  <ColorField
+                    label="Header text"
+                    value={presentation.header?.states?.[previewStateKey]?.textColor ?? presentation.header?.textColor}
+                    onChange={color => updatePresentation({
+                      header: {
+                        ...presentation.header,
+                        textColor: color,
+                        states: {
+                          ...(presentation.header?.states ?? {}),
+                          [previewStateKey]: {
+                            ...(presentation.header?.states?.[previewStateKey] ?? {}),
+                            textColor: color,
+                          },
+                        },
+                      },
+                    })}
+                  />
+                  <ColorField
+                    label="Category name / text"
+                    value={presentation.categories?.states?.[previewStateKey]?.labelColor ?? presentation.categories?.labelColor}
+                    onChange={color => updatePresentation({
+                      categories: {
+                        ...presentation.categories,
+                        labelColor: color,
+                        states: {
+                          ...(presentation.categories?.states ?? {}),
+                          [previewStateKey]: {
+                            ...(presentation.categories?.states?.[previewStateKey] ?? {}),
+                            labelColor: color,
+                          },
+                        },
+                      },
+                    })}
+                  />
+                  <ColorField
+                    label="Category outline"
+                    value={presentation.categories?.states?.[previewStateKey]?.iconOutlineColor}
+                    onChange={color => updatePresentation({
+                      categories: {
+                        ...presentation.categories,
+                        iconOutlineColor: color,
+                        states: {
+                          ...(presentation.categories?.states ?? {}),
+                          [previewStateKey]: {
+                            ...(presentation.categories?.states?.[previewStateKey] ?? {}),
+                            iconOutlineColor: color,
+                          },
+                        },
+                      },
+                    })}
+                  />
                 </div>
               </details>
 
               <details className="rounded-2xl border border-zinc-200 p-4">
-                <summary className="cursor-pointer text-sm font-black text-zinc-900">Quick Delivery + Takeaway visuals</summary>
-                <div className="mt-4 grid gap-6 md:grid-cols-2">
-                  {([
-                    ['Quick Delivery', 'quickDelivery'],
-                    ['Takeaway', 'takeaway'],
-                  ] as const).map(([label, key]) => {
-                    const value = presentation[key] ?? {};
-                    return (
-                      <div key={key} className="space-y-3 rounded-2xl bg-zinc-50 p-4">
-                        <p className="text-sm font-black text-zinc-900">{label}</p>
-                        <ColorField label="Background" value={value.backgroundColor} onChange={color => updatePresentation({[key]: {...value, backgroundColor: color}})} />
-                        <ColorField label="Active background" value={value.activeBackgroundColor} onChange={color => updatePresentation({[key]: {...value, activeBackgroundColor: color}})} />
-                        <ColorField label="Text" value={value.textColor} onChange={color => updatePresentation({[key]: {...value, textColor: color}})} />
-                        <ColorField label="Active text" value={value.activeTextColor} onChange={color => updatePresentation({[key]: {...value, activeTextColor: color}})} />
-                        <div className="grid gap-3 sm:grid-cols-2">
-                          <label className="space-y-2"><span className="text-sm font-bold text-zinc-700">Icon</span><select value={value.icon ?? (key === 'quickDelivery' ? 'bicycle-outline' : 'bag-handle-outline')} onChange={event => updatePresentation({[key]: {...value, icon: event.target.value}})} className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm">{Object.keys(PREVIEW_ICON_GLYPHS).map(iconName => <option key={iconName} value={iconName}>{iconName}</option>)}</select></label>
-                        </div>
-                        <div className="grid gap-3 sm:grid-cols-2">
-                          <ColorField label="Icon background" value={value.iconBackgroundColor} onChange={color => updatePresentation({[key]: {...value, iconBackgroundColor: color}})} />
-                          <ColorField label="Active icon background" value={value.activeIconBackgroundColor} onChange={color => updatePresentation({[key]: {...value, activeIconBackgroundColor: color}})} />
-                        </div>
-                        <ColorField label="Active icon" value={value.activeIconColor} onChange={color => updatePresentation({[key]: {...value, activeIconColor: color}})} />
-                        <ColorField label="Border" value={value.borderColor} onChange={color => updatePresentation({[key]: {...value, borderColor: color}})} />
-                        <NumberField label="Radius" value={value.radius ?? 13} onChange={radius => updatePresentation({[key]: {...value, radius}})} min={0} max={40} />
-                        <select value={value.backgroundType ?? 'solid'} onChange={event => updatePresentation({[key]: {...value, backgroundType: event.target.value === 'gradient' ? 'gradient' : 'solid'}})} className="rounded-xl border border-zinc-200 px-3 py-2 text-sm"><option value="solid">Solid background</option><option value="gradient">Gradient background</option></select>
-                        <div className="grid gap-3 sm:grid-cols-2">
-                          <ColorField label="Gradient start" value={value.gradientStartColor} onChange={color => updatePresentation({[key]: {...value, gradientStartColor: color}})} />
-                          <ColorField label="Gradient end" value={value.gradientEndColor} onChange={color => updatePresentation({[key]: {...value, gradientEndColor: color}})} />
-                        </div>
-                        <NumberField label="Gradient angle" value={value.gradientAngle ?? 90} onChange={gradientAngle => updatePresentation({[key]: {...value, gradientAngle}})} min={0} max={360} />
-                        <div className="grid gap-3 sm:grid-cols-2">
-                          <ColorField label="Active gradient start" value={value.activeGradientStartColor} onChange={color => updatePresentation({[key]: {...value, activeGradientStartColor: color}})} />
-                          <ColorField label="Active gradient end" value={value.activeGradientEndColor} onChange={color => updatePresentation({[key]: {...value, activeGradientEndColor: color}})} />
-                        </div>
-                        <NumberField label="Active gradient angle" value={value.activeGradientAngle ?? value.gradientAngle ?? 90} onChange={activeGradientAngle => updatePresentation({[key]: {...value, activeGradientAngle}})} min={0} max={360} />
-                        <label className="space-y-2"><span className="text-sm font-bold text-zinc-700">Button text</span><input value={value.buttonText ?? ''} onChange={event => updatePresentation({[key]: {...value, buttonText: event.target.value}})} className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm" /></label>
-                        <div className="grid gap-3 sm:grid-cols-2">
-                          <ColorField label="Button background" value={value.buttonBackgroundColor} onChange={color => updatePresentation({[key]: {...value, buttonBackgroundColor: color}})} />
-                          <ColorField label="Button text" value={value.buttonTextColor} onChange={color => updatePresentation({[key]: {...value, buttonTextColor: color}})} />
-                        </div>
-                        <div className="grid gap-3 sm:grid-cols-2">
-                          <ColorField label="Button border" value={value.buttonBorderColor} onChange={color => updatePresentation({[key]: {...value, buttonBorderColor: color}})} />
-                          <NumberField label="Button border width" value={value.buttonBorderWidth ?? 1} onChange={buttonBorderWidth => updatePresentation({[key]: {...value, buttonBorderWidth}})} min={0} max={8} />
-                        </div>
-                        <NumberField label="Button radius" value={value.buttonRadius ?? value.radius ?? 13} onChange={buttonRadius => updatePresentation({[key]: {...value, buttonRadius}})} min={0} max={40} />
-                      </div>
-                    );
-                  })}
-                </div>
+                <summary className="cursor-pointer text-sm font-black text-zinc-900">Quick Delivery + Takeaway — legacy UI locked</summary>
+                <div className="mt-3 rounded-xl bg-zinc-50 p-4 text-sm text-zinc-600">No child presentation controls are exposed. The existing Quick Delivery and Takeaway UI/UX, colors, icons, spacing and interaction remain legacy-owned.</div>
               </details>
             </div>
 
@@ -2124,8 +1650,8 @@ export default function AnimatedHeroManager() {
                 </div>
                 <div className="mb-4 rounded-2xl bg-white/70 px-3 py-2 text-xs font-semibold text-zinc-600">Preview state: {ANIMATION_VISUAL_STATES.find(state => state.key === previewStateKey)?.label}</div>
                 <div className="grid gap-5 xl:grid-cols-[320px_1fr]">
-                  <PreviewFrame width={320} viewportHeight={760} presentation={{...areaPresentation, ...presentation, background: areaPresentation.background, header: areaPresentation.header, categories: areaPresentation.categories, quickTakeawayParent: areaPresentation.quickTakeawayParent, quickDelivery: areaPresentation.quickDelivery, takeaway: areaPresentation.takeaway, cta: {enabled: false}, heroAction: presentation.heroAction}} mediaUrl={previewUrl} mediaType={mediaTypeForPreview} stateKey={previewStateKey} heroPresent={Boolean(previewUrl && mediaTypeForPreview)} />
-                  <PreviewFrame width={440} viewportHeight={960} presentation={{...areaPresentation, ...presentation, background: areaPresentation.background, header: areaPresentation.header, categories: areaPresentation.categories, quickTakeawayParent: areaPresentation.quickTakeawayParent, quickDelivery: areaPresentation.quickDelivery, takeaway: areaPresentation.takeaway, cta: {enabled: false}, heroAction: presentation.heroAction}} mediaUrl={previewUrl} mediaType={mediaTypeForPreview} stateKey={previewStateKey} heroPresent={Boolean(previewUrl && mediaTypeForPreview)} />
+                  <PreviewFrame width={320} viewportHeight={760} presentation={{...areaPresentation, ...presentation, background: areaPresentation.background, header: areaPresentation.header, categories: areaPresentation.categories, quickTakeawayParent: areaPresentation.quickTakeawayParent, cta: {enabled: false}, heroAction: presentation.heroAction}} mediaUrl={previewUrl} mediaType={mediaTypeForPreview} stateKey={previewStateKey} heroPresent={Boolean(previewUrl && mediaTypeForPreview)} />
+                  <PreviewFrame width={440} viewportHeight={960} presentation={{...areaPresentation, ...presentation, background: areaPresentation.background, header: areaPresentation.header, categories: areaPresentation.categories, quickTakeawayParent: areaPresentation.quickTakeawayParent, cta: {enabled: false}, heroAction: presentation.heroAction}} mediaUrl={previewUrl} mediaType={mediaTypeForPreview} stateKey={previewStateKey} heroPresent={Boolean(previewUrl && mediaTypeForPreview)} />
                 </div>
               </div>
               <div className="rounded-2xl border border-zinc-200 bg-white p-4 text-xs text-zinc-500">

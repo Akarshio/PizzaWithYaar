@@ -16,7 +16,7 @@ export interface AnimatedHeroJsonDocument {
 
 const HEX_RE = /^#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?$/;
 const VISUAL_STATE_KEYS = ['lightHero', 'darkHero', 'lightNoHero', 'darkNoHero'] as const;
-const SURFACE_MODES = ['transparent', 'glass', 'solid', 'gradient'] as const;
+const SURFACE_MODES = ['transparent', 'solid', 'gradient'] as const;
 const FONT_WEIGHTS = ['normal', 'bold', '100', '200', '300', '400', '500', '600', '700', '800', '900'] as const;
 const ICONS = new Set([
   'pizza-outline',
@@ -68,8 +68,6 @@ const TOP_LEVEL_KEYS = new Set([
   'header',
   'categories',
   'quickTakeawayParent',
-  'quickDelivery',
-  'takeaway',
 ]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -128,21 +126,11 @@ function validateAction(value: unknown, path: string): void {
 function validateSurface(value: unknown, path: string): void {
   if (value === undefined || value === null) return;
   const source = assertObject(value, path);
-  assertKeys(source, new Set([
-    'mode', 'tintColor', 'opacity', 'borderColor', 'borderOpacity', 'borderWidth', 'radius',
-    'shadowColor', 'shadowOpacity', 'shadowRadius', 'gradientStartColor', 'gradientEndColor',
-    'gradientAngle', 'blurAmount', 'states',
-  ]), path);
+  assertKeys(source, new Set(['mode', 'tintColor', 'opacity', 'gradientStartColor', 'gradientEndColor', 'gradientAngle', 'states']), path);
   assertEnum(source.mode, `${path}.mode`, SURFACE_MODES);
-  for (const field of ['tintColor', 'borderColor', 'shadowColor', 'gradientStartColor', 'gradientEndColor']) assertHex(source[field], `${path}.${field}`);
+  for (const field of ['tintColor', 'gradientStartColor', 'gradientEndColor']) assertHex(source[field], `${path}.${field}`);
   assertNumber(source.opacity, `${path}.opacity`, 0, 1);
-  assertNumber(source.borderOpacity, `${path}.borderOpacity`, 0, 1);
-  assertNumber(source.borderWidth, `${path}.borderWidth`, 0, 8);
-  assertNumber(source.radius, `${path}.radius`, 0, 48);
-  assertNumber(source.shadowOpacity, `${path}.shadowOpacity`, 0, 1);
-  assertNumber(source.shadowRadius, `${path}.shadowRadius`, 0, 40);
   assertNumber(source.gradientAngle, `${path}.gradientAngle`, 0, 360);
-  assertNumber(source.blurAmount, `${path}.blurAmount`, 0, 100);
   if (source.states !== undefined) {
     const states = assertObject(source.states, `${path}.states`);
     for (const key of Object.keys(states)) {
@@ -178,42 +166,18 @@ function validateText(value: unknown): void {
   }
 }
 
-function validateCategoryItemStyle(value: unknown, path: string): void {
-  if (value === undefined || value === null) return;
-  const source = assertObject(value, path);
-  assertKeys(source, new Set(['iconColor', 'iconOutlineColor', 'labelColor', 'surface']), path);
-  for (const field of ['iconColor', 'iconOutlineColor', 'labelColor']) assertHex(source[field], `${path}.${field}`);
-  validateSurface(source.surface, `${path}.surface`);
-}
-
 function validateCategoryState(value: unknown, path: string): void {
   if (value === undefined || value === null) return;
   const source = assertObject(value, path);
-  assertKeys(source, new Set(['iconColor', 'iconOutlineColor', 'labelColor', 'surface', 'iconOverrides', 'selected', 'unselected', 'chipBackgroundColor', 'chipBorderColor']), path);
-  for (const field of ['iconColor', 'iconOutlineColor', 'labelColor', 'chipBackgroundColor', 'chipBorderColor']) assertHex(source[field], `${path}.${field}`);
-  validateSurface(source.surface, `${path}.surface`);
-  if (source.iconOverrides !== undefined) validateIconOverrides(source.iconOverrides, `${path}.iconOverrides`);
-  validateCategoryItemStyle(source.selected, `${path}.selected`);
-  validateCategoryItemStyle(source.unselected, `${path}.unselected`);
-}
-
-function validateIconOverrides(value: unknown, path: string): void {
-  if (value === undefined || value === null) return;
-  if (!Array.isArray(value)) fail(path, 'must be an array');
-  value.forEach((entry, index) => {
-    const source = assertObject(entry, `${path}[${index}]`);
-    assertKeys(source, new Set(['key', 'icon']), `${path}[${index}]`);
-    if (typeof source.key !== 'string' || !source.key.trim()) fail(`${path}[${index}].key`, 'is required');
-    if (typeof source.icon !== 'string' || !ICONS.has(source.icon)) fail(`${path}[${index}].icon`, 'is not an allowed icon');
-  });
+  assertKeys(source, new Set(['iconOutlineColor', 'labelColor']), path);
+  for (const field of ['iconOutlineColor', 'labelColor']) assertHex(source[field], `${path}.${field}`);
 }
 
 function validateCategories(value: unknown): void {
   if (value === undefined || value === null) return;
   const source = assertObject(value, 'categories');
-  assertKeys(source, new Set(['labelColor', 'iconColor', 'chipBackgroundColor', 'chipBorderColor', 'iconOverrides', 'states']), 'categories');
-  for (const field of ['labelColor', 'iconColor', 'chipBackgroundColor', 'chipBorderColor']) assertHex(source[field], `categories.${field}`);
-  validateIconOverrides(source.iconOverrides, 'categories.iconOverrides');
+  assertKeys(source, new Set(['labelColor', 'iconOutlineColor', 'states']), 'categories');
+  for (const field of ['labelColor', 'iconOutlineColor']) assertHex(source[field], `categories.${field}`);
   if (source.states !== undefined) {
     const states = assertObject(source.states, 'categories.states');
     for (const key of Object.keys(states)) {
@@ -226,47 +190,15 @@ function validateCategories(value: unknown): void {
 function validateHeader(value: unknown): void {
   if (value === undefined || value === null) return;
   const source = assertObject(value, 'header');
-  assertKeys(source, new Set(['labelColor', 'textColor', 'metaColor', 'iconColor', 'cartBackgroundColor', 'cartBorderColor', 'cartSurface', 'states']), 'header');
-  for (const field of ['labelColor', 'textColor', 'metaColor', 'iconColor', 'cartBackgroundColor', 'cartBorderColor']) assertHex(source[field], `header.${field}`);
-  validateSurface(source.cartSurface, 'header.cartSurface');
+  assertKeys(source, new Set(['textColor', 'states']), 'header');
+  assertHex(source.textColor, 'header.textColor');
   if (source.states !== undefined) {
     const states = assertObject(source.states, 'header.states');
     for (const key of Object.keys(states)) {
       if (!VISUAL_STATE_KEYS.includes(key as (typeof VISUAL_STATE_KEYS)[number])) fail(`header.states.${key}`, 'unsupported state');
       const state = assertObject(states[key], `header.states.${key}`);
-      assertKeys(state, new Set(['labelColor', 'textColor', 'metaColor', 'iconColor', 'cartBackgroundColor', 'cartBorderColor', 'cartSurface']), `header.states.${key}`);
-      for (const field of ['labelColor', 'textColor', 'metaColor', 'iconColor', 'cartBackgroundColor', 'cartBorderColor']) assertHex(state[field], `header.states.${key}.${field}`);
-      validateSurface(state.cartSurface, `header.states.${key}.cartSurface`);
-    }
-  }
-}
-
-function validateVisualConfig(value: unknown, path: string): void {
-  if (value === undefined || value === null) return;
-  const source = assertObject(value, path);
-  assertKeys(source, new Set([
-    'surface', 'backgroundColor', 'activeBackgroundColor', 'textColor', 'activeTextColor',
-    'iconColor', 'activeIconColor', 'iconBackgroundColor', 'activeIconBackgroundColor', 'icon',
-    'borderColor', 'activeBorderColor', 'radius', 'backgroundType', 'gradientStartColor',
-    'gradientEndColor', 'gradientAngle', 'activeGradientStartColor', 'activeGradientEndColor',
-    'activeGradientAngle', 'buttonText', 'buttonBackgroundColor', 'buttonTextColor',
-    'buttonBorderColor', 'buttonBorderWidth', 'buttonRadius', 'states',
-  ]), path);
-  validateSurface(source.surface, `${path}.surface`);
-  for (const field of ['backgroundColor', 'activeBackgroundColor', 'textColor', 'activeTextColor', 'iconColor', 'activeIconColor', 'iconBackgroundColor', 'activeIconBackgroundColor', 'borderColor', 'activeBorderColor', 'gradientStartColor', 'gradientEndColor', 'activeGradientStartColor', 'activeGradientEndColor', 'buttonBackgroundColor', 'buttonTextColor', 'buttonBorderColor']) assertHex(source[field], `${path}.${field}`);
-  if (source.icon !== undefined && (typeof source.icon !== 'string' || !ICONS.has(source.icon))) fail(`${path}.icon`, 'is not an allowed icon');
-  assertNumber(source.radius, `${path}.radius`, 0, 40);
-  assertEnum(source.backgroundType, `${path}.backgroundType`, ['solid', 'gradient']);
-  assertNumber(source.gradientAngle, `${path}.gradientAngle`, 0, 360);
-  assertNumber(source.activeGradientAngle, `${path}.activeGradientAngle`, 0, 360);
-  assertNumber(source.buttonBorderWidth, `${path}.buttonBorderWidth`, 0, 8);
-  assertNumber(source.buttonRadius, `${path}.buttonRadius`, 0, 40);
-  for (const field of ['buttonText']) if (source[field] !== undefined && source[field] !== null && typeof source[field] !== 'string') fail(`${path}.${field}`, 'must be a string');
-  if (source.states !== undefined) {
-    const states = assertObject(source.states, `${path}.states`);
-    for (const key of Object.keys(states)) {
-      if (!VISUAL_STATE_KEYS.includes(key as (typeof VISUAL_STATE_KEYS)[number])) fail(`${path}.states.${key}`, 'unsupported state');
-      validateVisualConfig(states[key], `${path}.states.${key}`);
+      assertKeys(state, new Set(['textColor']), `header.states.${key}`);
+      assertHex(state.textColor, `header.states.${key}.textColor`);
     }
   }
 }
@@ -274,8 +206,10 @@ function validateVisualConfig(value: unknown, path: string): void {
 function validateCta(value: unknown): void {
   if (value === undefined || value === null) return;
   const source = assertObject(value, 'cta');
-  assertKeys(source, new Set(['enabled']), 'cta');
+  assertKeys(source, new Set(['enabled', 'text']), 'cta');
   if (source.enabled !== undefined && source.enabled !== false) fail('cta.enabled', 'native CTA must remain disabled');
+  if (source.text !== undefined && source.text !== null && typeof source.text !== 'string') fail('cta.text', 'must be a string');
+  if (typeof source.text === 'string' && source.text.trim().length > 80) fail('cta.text', 'is too long');
 }
 
 export function validateAnimatedHeroPresentationJson(value: unknown): AnimatedHeroPresentation {
@@ -288,8 +222,6 @@ export function validateAnimatedHeroPresentationJson(value: unknown): AnimatedHe
   validateHeader(source.header);
   validateCategories(source.categories);
   validateSurface(source.quickTakeawayParent, 'quickTakeawayParent');
-  validateVisualConfig(source.quickDelivery, 'quickDelivery');
-  validateVisualConfig(source.takeaway, 'takeaway');
   return source as AnimatedHeroPresentation;
 }
 

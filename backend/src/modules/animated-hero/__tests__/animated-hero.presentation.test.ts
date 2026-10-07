@@ -1,28 +1,33 @@
 import assert from 'node:assert/strict';
 import {describe, it} from 'node:test';
 
+import {assertPresentationShape} from '../animated-hero.service.js';
 import type {AnimatedHeroPresentation} from '../animated-hero.types.js';
 
-// This test suite is intentionally source-contract oriented: the backend
-// normalizer strips legacy locked fields on read and rejects them on writes.
-describe('animated hero presentation dimension contract', () => {
-  it('keeps the public presentation type free of layout dimensions', () => {
+// This test suite is intentionally source-contract oriented: Animation Area
+// appearance controls are visual-only and legacy geometry remains locked.
+describe('animated hero presentation visual contract', () => {
+  it('keeps category/header presentation free of surfaces and layout dimensions', () => {
     const presentation: AnimatedHeroPresentation = {
       categories: {
         states: {
           lightHero: {
-            iconColor: '#FFFFFF',
+            iconOutlineColor: '#FFFFFF',
             labelColor: '#FFFFFF',
           },
         },
       },
-      quickDelivery: {
+      header: {
         states: {
           lightHero: {
-            icon: 'bicycle-outline',
-            textColor: '#222222',
+            textColor: '#FFFFFF',
           },
         },
+      },
+      quickTakeawayParent: {
+        mode: 'solid',
+        tintColor: '#FFFFFF',
+        opacity: 0.8,
       },
       text: {
         title: 'Campaign',
@@ -30,13 +35,59 @@ describe('animated hero presentation dimension contract', () => {
       },
     };
 
-    assert.equal('iconSize' in (presentation.categories?.states?.lightHero ?? {}), false);
-    assert.equal('iconSize' in (presentation.quickDelivery?.states?.lightHero ?? {}), false);
+    assert.equal('surface' in (presentation.categories?.states?.lightHero ?? {}), false);
+    assert.equal('cartSurface' in (presentation.header?.states?.lightHero ?? {}), false);
+    assert.equal('width' in (presentation.quickTakeawayParent ?? {}), false);
+    assert.equal('height' in (presentation.quickTakeawayParent ?? {}), false);
     assert.equal('titleFontSize' in (presentation.text ?? {}), false);
   });
 
-  it('does not define native CTA dimensions in the public type', () => {
-    const presentation: AnimatedHeroPresentation = {cta: {enabled: false}};
-    assert.deepEqual(presentation.cta, {enabled: false});
+
+  it('rejects category and header fields outside the approved color contract', () => {
+    assert.throws(
+      () =>
+        assertPresentationShape({
+          categories: {labelColor: '#FFFFFF', iconOutlineColor: '#FFFFFF', iconColor: '#FFFFFF'},
+        }),
+      /presentation\.categories.*iconColor.*not allowed/,
+    );
+    assert.throws(
+      () =>
+        assertPresentationShape({
+          categories: {labelColor: '#FFFFFF', iconOutlineColor: '#FFFFFF', iconOverrides: []},
+        }),
+      /presentation\.categories.*iconOverrides.*not allowed/,
+    );
+    assert.throws(
+      () =>
+        assertPresentationShape({
+          header: {textColor: '#FFFFFF', metaColor: '#EEEEEE'},
+        }),
+      /presentation\.header.*metaColor.*not allowed/,
+    );
+    assert.throws(
+      () =>
+        assertPresentationShape({
+          header: {textColor: '#FFFFFF', iconColor: '#FFFFFF'},
+        }),
+      /presentation\.header.*iconColor.*not allowed/,
+    );
+  });
+
+  it('explicitly rejects mode=glass in Animation Area JSON', () => {
+    assert.throws(
+      () =>
+        assertPresentationShape({
+          quickTakeawayParent: {mode: 'glass'},
+        }),
+      /quickTakeawayParent\.mode=glass is not supported/,
+    );
+  });
+
+  it('keeps canonical CTA text in the public JSON-first type while native CTA stays disabled', () => {
+    const presentation: AnimatedHeroPresentation = {
+      cta: {enabled: false, text: 'ORDER NOW'},
+    };
+    assert.deepEqual(presentation.cta, {enabled: false, text: 'ORDER NOW'});
   });
 });
