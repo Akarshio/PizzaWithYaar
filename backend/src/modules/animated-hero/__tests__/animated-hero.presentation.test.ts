@@ -74,6 +74,34 @@ describe('animated hero presentation visual contract', () => {
     );
   });
 
+  it('accepts the approved distance pill and cart card visual controls', () => {
+    assert.doesNotThrow(() =>
+      assertPresentationShape({
+        distancePill: {
+          backgroundColor: '#F4F2EE',
+          textColor: '#6B2E0F',
+        },
+        cartCard: {
+          backgroundColor: '#FFFFFF',
+          textColor: '#FFFFFF',
+          iconColor: '#222222',
+          iconOutlineColor: '#222222',
+        },
+      }),
+    );
+  });
+
+  it('rejects visual controls outside the approved distance pill and cart card contract', () => {
+    assert.throws(
+      () => assertPresentationShape({distancePill: {iconColor: '#FFFFFF'}}),
+      /presentation\.distancePill\.iconColor is not allowed/,
+    );
+    assert.throws(
+      () => assertPresentationShape({cartCard: {radius: 12}}),
+      /presentation\.cartCard\.radius is not allowed/,
+    );
+  });
+
   it('explicitly rejects mode=glass in Animation Area JSON', () => {
     assert.throws(
       () =>

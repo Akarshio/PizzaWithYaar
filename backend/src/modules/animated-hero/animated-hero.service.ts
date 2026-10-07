@@ -9,6 +9,8 @@ import type {
   AnimatedHeroBackground,
   AnimatedHeroCategoryConfig,
   AnimatedHeroHeaderConfig,
+  AnimatedHeroDistancePillConfig,
+  AnimatedHeroCartCardConfig,
   AnimatedHeroPresentation,
   AnimatedHeroSurfaceConfig,
   AnimatedHeroSurfaceStateConfig,
@@ -350,7 +352,7 @@ function sanitizeLockedLayoutFields(value: unknown, reject: boolean, path = 'pre
 
 const PRESENTATION_ALLOWED_KEYS = new Set([
   'background', 'text', 'cta', 'heroAction', 'header', 'categories',
-  'quickTakeawayParent',
+  'quickTakeawayParent', 'distancePill', 'cartCard',
 ]);
 const BACKGROUND_ALLOWED_KEYS = new Set([
   'type', 'color', 'startColor', 'endColor', 'angle', 'borderColor', 'borderWidth', 'radius',
@@ -365,6 +367,8 @@ const HEADER_ALLOWED_KEYS = new Set(['textColor', 'states']);
 const CATEGORY_ALLOWED_KEYS = new Set(['labelColor', 'iconOutlineColor', 'states']);
 const CATEGORY_STATE_ALLOWED_KEYS = new Set(['iconOutlineColor', 'labelColor']);
 const VISUAL_STATE_KEYS = ['lightHero', 'darkHero', 'lightNoHero', 'darkNoHero'] as const;
+const DISTANCE_PILL_ALLOWED_KEYS = new Set(['backgroundColor', 'textColor']);
+const CART_CARD_ALLOWED_KEYS = new Set(['backgroundColor', 'textColor', 'iconColor', 'iconOutlineColor']);
 
 const SURFACE_ALLOWED_KEYS = new Set([
   'mode', 'tintColor', 'opacity', 'gradientStartColor', 'gradientEndColor', 'gradientAngle', 'states',
@@ -483,6 +487,21 @@ export function assertPresentationShape(value: unknown): void {
     }
   }
 
+  if (source.distancePill !== undefined) {
+    assertKnownKeys(source.distancePill, DISTANCE_PILL_ALLOWED_KEYS, 'presentation.distancePill');
+    const distancePill = source.distancePill as Record<string, unknown>;
+    assertHex(distancePill.backgroundColor, 'presentation.distancePill.backgroundColor');
+    assertHex(distancePill.textColor, 'presentation.distancePill.textColor');
+  }
+
+  if (source.cartCard !== undefined) {
+    assertKnownKeys(source.cartCard, CART_CARD_ALLOWED_KEYS, 'presentation.cartCard');
+    const cartCard = source.cartCard as Record<string, unknown>;
+    for (const field of ['backgroundColor', 'textColor', 'iconColor', 'iconOutlineColor']) {
+      assertHex(cartCard[field], `presentation.cartCard.${field}`);
+    }
+  }
+
   validateSurfaceShape(source.quickTakeawayParent, 'presentation.quickTakeawayParent');
 }
 
@@ -559,6 +578,24 @@ function normalizePresentation(value: unknown, rejectLockedLayoutFields = false)
       }
     : undefined;
 
+  const distancePillSource = (source.distancePill ?? {}) as Record<string, unknown>;
+  const distancePill: AnimatedHeroDistancePillConfig | undefined = source.distancePill
+    ? {
+        backgroundColor: optionalHex(distancePillSource.backgroundColor, 'distancePill.backgroundColor'),
+        textColor: optionalHex(distancePillSource.textColor, 'distancePill.textColor'),
+      }
+    : undefined;
+
+  const cartCardSource = (source.cartCard ?? {}) as Record<string, unknown>;
+  const cartCard: AnimatedHeroCartCardConfig | undefined = source.cartCard
+    ? {
+        backgroundColor: optionalHex(cartCardSource.backgroundColor, 'cartCard.backgroundColor'),
+        textColor: optionalHex(cartCardSource.textColor, 'cartCard.textColor'),
+        iconColor: optionalHex(cartCardSource.iconColor, 'cartCard.iconColor'),
+        iconOutlineColor: optionalHex(cartCardSource.iconOutlineColor, 'cartCard.iconOutlineColor'),
+      }
+    : undefined;
+
   return {
     background,
     text,
@@ -567,6 +604,8 @@ function normalizePresentation(value: unknown, rejectLockedLayoutFields = false)
     header,
     categories,
     quickTakeawayParent,
+    distancePill,
+    cartCard,
   };
 }
 

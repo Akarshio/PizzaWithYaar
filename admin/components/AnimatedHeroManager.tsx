@@ -106,6 +106,18 @@ const DEFAULT_DARK_PARENT_BACKGROUND: AnimatedHeroSurfaceConfig = {
   gradientAngle: 90,
 };
 
+const DEFAULT_DISTANCE_PILL = {
+  backgroundColor: '#FFF1F3',
+  textColor: '#6B2E0F',
+};
+
+const DEFAULT_CART_CARD = {
+  backgroundColor: '#FFFFFF',
+  textColor: '#FFFFFF',
+  iconColor: '#1B1B1F',
+  iconOutlineColor: '#1B1B1F',
+};
+
 const ANIMATION_VISUAL_STATES: Array<{
   key: AnimatedHeroVisualStateKey;
   label: string;
@@ -703,6 +715,8 @@ export default function AnimatedHeroManager() {
     header: source.header,
     categories: source.categories,
     quickTakeawayParent: source.quickTakeawayParent,
+    distancePill: source.distancePill,
+    cartCard: source.cartCard,
     cta: {...(source.cta ?? {}), enabled: false},
   });
 
@@ -1036,6 +1050,9 @@ export default function AnimatedHeroManager() {
         await validateStaticPng(mediaFile);
       }
 
+      const heroPresentation: AnimatedHeroPresentation = {...(form.presentation ?? {})};
+      delete heroPresentation.distancePill;
+      delete heroPresentation.cartCard;
       const payload: AnimatedHeroInput = {
         id: form.id.trim(),
         name: form.name.trim(),
@@ -1044,7 +1061,7 @@ export default function AnimatedHeroManager() {
         endsAt: form.endsAt ? new Date(form.endsAt).toISOString() : undefined,
         priority: Number(form.priority ?? 0),
         presentation: {
-          ...(form.presentation ?? {}),
+          ...heroPresentation,
           cta: {...(form.presentation?.cta ?? {}), enabled: false},
         },
       };
@@ -1341,6 +1358,28 @@ export default function AnimatedHeroManager() {
             })}
           </div>
         </details>
+
+        <div className="grid gap-4 lg:grid-cols-2">
+          <div className="rounded-2xl border border-zinc-200 p-4">
+            <p className="text-sm font-black text-zinc-900">Distance / Serviceability pill</p>
+            <p className="mt-1 text-xs text-zinc-500">Only the existing pill background and text colors are configurable. Geometry and serviceability behavior remain legacy-owned.</p>
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              <ColorField label="Pill background" value={areaPresentation.distancePill?.backgroundColor ?? DEFAULT_DISTANCE_PILL.backgroundColor} onChange={backgroundColor => updateAreaPresentation({distancePill: {...(areaPresentation.distancePill ?? {}), backgroundColor}})} />
+              <ColorField label="Text" value={areaPresentation.distancePill?.textColor ?? DEFAULT_DISTANCE_PILL.textColor} onChange={textColor => updateAreaPresentation({distancePill: {...(areaPresentation.distancePill ?? {}), textColor}})} />
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-zinc-200 p-4">
+            <p className="text-sm font-black text-zinc-900">Cart card</p>
+            <p className="mt-1 text-xs text-zinc-500">Only the existing card background, text and icon colors are configurable. Geometry and cart behavior remain legacy-owned.</p>
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              <ColorField label="Card background" value={areaPresentation.cartCard?.backgroundColor ?? DEFAULT_CART_CARD.backgroundColor} onChange={backgroundColor => updateAreaPresentation({cartCard: {...(areaPresentation.cartCard ?? {}), backgroundColor}})} />
+              <ColorField label="Text" value={areaPresentation.cartCard?.textColor ?? DEFAULT_CART_CARD.textColor} onChange={textColor => updateAreaPresentation({cartCard: {...(areaPresentation.cartCard ?? {}), textColor}})} />
+              <ColorField label="Icon" value={areaPresentation.cartCard?.iconColor ?? DEFAULT_CART_CARD.iconColor} onChange={iconColor => updateAreaPresentation({cartCard: {...(areaPresentation.cartCard ?? {}), iconColor}})} />
+              <ColorField label="Icon outline" value={areaPresentation.cartCard?.iconOutlineColor ?? DEFAULT_CART_CARD.iconOutlineColor} onChange={iconOutlineColor => updateAreaPresentation({cartCard: {...(areaPresentation.cartCard ?? {}), iconOutlineColor}})} />
+            </div>
+          </div>
+        </div>
 
         <details className="rounded-2xl border border-zinc-200 p-4">
           <summary className="cursor-pointer text-sm font-black text-zinc-900">Quick Delivery + Takeaway — legacy UI locked</summary>

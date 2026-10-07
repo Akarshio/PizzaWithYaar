@@ -68,6 +68,8 @@ const TOP_LEVEL_KEYS = new Set([
   'header',
   'categories',
   'quickTakeawayParent',
+  'distancePill',
+  'cartCard',
 ]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -203,6 +205,23 @@ function validateHeader(value: unknown): void {
   }
 }
 
+function validateDistancePill(value: unknown): void {
+  if (value === undefined || value === null) return;
+  const source = assertObject(value, 'distancePill');
+  assertKeys(source, new Set(['backgroundColor', 'textColor']), 'distancePill');
+  assertHex(source.backgroundColor, 'distancePill.backgroundColor');
+  assertHex(source.textColor, 'distancePill.textColor');
+}
+
+function validateCartCard(value: unknown): void {
+  if (value === undefined || value === null) return;
+  const source = assertObject(value, 'cartCard');
+  assertKeys(source, new Set(['backgroundColor', 'textColor', 'iconColor', 'iconOutlineColor']), 'cartCard');
+  for (const field of ['backgroundColor', 'textColor', 'iconColor', 'iconOutlineColor']) {
+    assertHex(source[field], `cartCard.${field}`);
+  }
+}
+
 function validateCta(value: unknown): void {
   if (value === undefined || value === null) return;
   const source = assertObject(value, 'cta');
@@ -221,6 +240,8 @@ export function validateAnimatedHeroPresentationJson(value: unknown): AnimatedHe
   if (source.heroAction !== undefined) validateAction(source.heroAction, 'heroAction');
   validateHeader(source.header);
   validateCategories(source.categories);
+  validateDistancePill(source.distancePill);
+  validateCartCard(source.cartCard);
   validateSurface(source.quickTakeawayParent, 'quickTakeawayParent');
   return source as AnimatedHeroPresentation;
 }
@@ -302,6 +323,8 @@ export function createAnimatedHeroJsonTemplate(): string {
         text: {alignment: 'left'},
         heroAction: {type: 'menu'},
         cta: {enabled: false},
+        distancePill: {backgroundColor: '#FFF1F3', textColor: '#6B2E0F'},
+        cartCard: {backgroundColor: '#FFFFFF', textColor: '#FFFFFF', iconColor: '#1B1B1F', iconOutlineColor: '#1B1B1F'},
       },
     } satisfies AnimatedHeroJsonDocument,
     null,

@@ -92,6 +92,18 @@ export interface AnimatedHeroCategoryConfig {
   iconOutlineColor?: string;
 }
 
+export interface AnimatedHeroDistancePillConfig {
+  backgroundColor?: string;
+  textColor?: string;
+}
+
+export interface AnimatedHeroCartCardConfig {
+  backgroundColor?: string;
+  textColor?: string;
+  iconColor?: string;
+  iconOutlineColor?: string;
+}
+
 export interface AnimatedHeroHeaderConfig {
   textColor?: string;
   states?: Partial<Record<AnimatedHeroVisualStateKey, AnimatedHeroHeaderConfig>>;
@@ -139,4 +151,6 @@ export interface AnimatedHeroPresentation {
   header?: AnimatedHeroHeaderConfig;
   categories?: AnimatedHeroCategoryConfig;
   quickTakeawayParent?: AnimatedHeroSurfaceConfig;
+  distancePill?: AnimatedHeroDistancePillConfig;
+  cartCard?: AnimatedHeroCartCardConfig;
 }
