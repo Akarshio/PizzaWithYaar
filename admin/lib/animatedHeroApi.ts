@@ -341,7 +341,7 @@ export const commitAnimatedHeroUpload = async (
 };
 
 export const getAnimatedHeroAreaConfig = async (): Promise<AnimatedHeroPresentation | null> => {
-  const response = await fetch(`${API_BASE_URL}/api/backend/api/admin/animated-hero/area-config`, {
+  const response = await fetch(`${API_BASE_URL}/api/admin/animated-hero/area-config`, {
     method: 'GET',
     headers: getAdminSessionHeaders(),
     cache: 'no-store',
@@ -356,7 +356,7 @@ export const getAnimatedHeroAreaConfig = async (): Promise<AnimatedHeroPresentat
 export const updateAnimatedHeroAreaConfig = async (
   presentation: AnimatedHeroPresentation,
 ): Promise<AnimatedHeroPresentation> => {
-  const response = await fetch(`${API_BASE_URL}/api/backend/api/admin/animated-hero/area-config`, {
+  const response = await fetch(`${API_BASE_URL}/api/admin/animated-hero/area-config`, {
     method: 'PATCH',
     headers: {
       ...getAdminSessionHeaders(),
