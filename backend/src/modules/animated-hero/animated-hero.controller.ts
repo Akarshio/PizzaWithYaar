@@ -6,10 +6,71 @@ import {
   createAnimationUpload,
   deleteAnimatedHero,
   getActiveAnimatedHero,
+  getAnimatedHeroAreaConfig,
   getAnimatedHeroes,
+  updateAnimatedHeroAreaConfig,
   isAnimatedHeroMediaType,
   updateAnimatedHero,
 } from "./animated-hero.service.js";
+
+
+export const getPublicAnimatedHeroAreaConfig = async (
+  _req: Request,
+  res: Response,
+): Promise<void> => {
+  try {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({success: true, data: await getAnimatedHeroAreaConfig()});
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message:
+        error instanceof Error
+          ? error.message
+          : 'Failed to load animated hero area config',
+    });
+  }
+};
+
+export const getAdminAnimatedHeroAreaConfig = async (
+  _req: AuthenticatedAdminRequest,
+  res: Response,
+): Promise<void> => {
+  try {
+    res.json({success: true, data: await getAnimatedHeroAreaConfig()});
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message:
+        error instanceof Error
+          ? error.message
+          : 'Failed to load animated hero area config',
+    });
+  }
+};
+
+export const updateAdminAnimatedHeroAreaConfig = async (
+  req: AuthenticatedAdminRequest,
+  res: Response,
+): Promise<void> => {
+  try {
+    const presentation = req.body?.presentation;
+    if (presentation === undefined) {
+      res.status(400).json({success: false, message: 'Animation area presentation is required'});
+      return;
+    }
+    const config = await updateAnimatedHeroAreaConfig(presentation);
+    res.json({success: true, data: config});
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      message:
+        error instanceof Error
+          ? error.message
+          : 'Failed to update animated hero area config',
+    });
+  }
+};
 
 export const getPublicAnimatedHero = async (
   _req: Request,

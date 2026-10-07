@@ -58,6 +58,34 @@ export type AnimatedHeroAction =
   | {type: 'orders'}
   | {type: 'external-url'; value: string};
 
+export type AnimatedHeroVisualStateKey =
+  | 'lightHero'
+  | 'darkHero'
+  | 'lightNoHero'
+  | 'darkNoHero';
+
+export interface AnimatedHeroSurfaceStateConfig {
+  mode?: 'transparent' | 'glass' | 'solid' | 'gradient';
+  tintColor?: string;
+  opacity?: number;
+  borderColor?: string;
+  borderOpacity?: number;
+  borderWidth?: number;
+  radius?: number;
+  shadowColor?: string;
+  shadowOpacity?: number;
+  shadowRadius?: number;
+  gradientStartColor?: string;
+  gradientEndColor?: string;
+  gradientAngle?: number;
+  /** Backdrop blur intensity for glass surfaces. */
+  blurAmount?: number;
+}
+
+export interface AnimatedHeroSurfaceConfig extends AnimatedHeroSurfaceStateConfig {
+  states?: Partial<Record<AnimatedHeroVisualStateKey, AnimatedHeroSurfaceStateConfig>>;
+}
+
 export interface AnimatedHeroBackground {
   type?: 'solid' | 'gradient';
   color?: string;
@@ -103,7 +131,46 @@ export interface AnimatedHeroCtaConfig {
   action?: AnimatedHeroAction;
 }
 
-export interface AnimatedHeroVisualConfig {
+export interface AnimatedHeroCategoryItemState {
+  iconColor?: string;
+  iconOutlineColor?: string;
+  labelColor?: string;
+  surface?: AnimatedHeroSurfaceConfig;
+}
+
+export interface AnimatedHeroCategoryStateConfig extends AnimatedHeroCategoryItemState {
+  iconSize?: number;
+  iconOverrides?: Array<{key: string; icon: string}>;
+  chipBackgroundColor?: string;
+  chipBorderColor?: string;
+  selected?: AnimatedHeroCategoryItemState;
+  unselected?: AnimatedHeroCategoryItemState;
+}
+
+export interface AnimatedHeroCategoryConfig {
+  states?: Partial<Record<AnimatedHeroVisualStateKey, AnimatedHeroCategoryStateConfig>>;
+  // Legacy fallback fields remain accepted for backward compatibility.
+  labelColor?: string;
+  iconColor?: string;
+  iconSize?: number;
+  chipBackgroundColor?: string;
+  chipBorderColor?: string;
+  iconOverrides?: Array<{key: string; icon: string}>;
+}
+
+export interface AnimatedHeroHeaderConfig {
+  labelColor?: string;
+  textColor?: string;
+  metaColor?: string;
+  iconColor?: string;
+  cartBackgroundColor?: string;
+  cartBorderColor?: string;
+  cartSurface?: AnimatedHeroSurfaceConfig;
+  states?: Partial<Record<AnimatedHeroVisualStateKey, AnimatedHeroHeaderConfig>>;
+}
+
+export interface AnimatedHeroVisualStateConfig {
+  surface?: AnimatedHeroSurfaceConfig;
   backgroundColor?: string;
   activeBackgroundColor?: string;
   textColor?: string;
@@ -132,30 +199,20 @@ export interface AnimatedHeroVisualConfig {
   buttonRadius?: number;
 }
 
-export interface AnimatedHeroHeaderConfig {
-  labelColor?: string;
-  textColor?: string;
-  metaColor?: string;
-  iconColor?: string;
-  cartBackgroundColor?: string;
-  cartBorderColor?: string;
-}
-
-export interface AnimatedHeroCategoryConfig {
-  labelColor?: string;
-  iconColor?: string;
-  iconSize?: number;
-  chipBackgroundColor?: string;
-  chipBorderColor?: string;
-  iconOverrides?: Array<{key: string; icon: string}>;
+export interface AnimatedHeroVisualConfig extends AnimatedHeroVisualStateConfig {
+  states?: Partial<Record<AnimatedHeroVisualStateKey, AnimatedHeroVisualStateConfig>>;
 }
 
 export interface AnimatedHeroPresentation {
   background?: AnimatedHeroBackground;
   text?: AnimatedHeroTextConfig;
+  // CTA remains disabled for this animation-area implementation.
   cta?: AnimatedHeroCtaConfig;
+  // Whole-hero interaction is independent from the visual CTA.
+  heroAction?: AnimatedHeroAction;
   header?: AnimatedHeroHeaderConfig;
   categories?: AnimatedHeroCategoryConfig;
+  quickTakeawayParent?: AnimatedHeroSurfaceConfig;
   quickDelivery?: AnimatedHeroVisualConfig;
   takeaway?: AnimatedHeroVisualConfig;
 }
@@ -327,4 +384,36 @@ export const commitAnimatedHeroUpload = async (
     'Failed to save animated hero media',
   );
   return result.data as AnimatedHero;
+};
+
+export const getAnimatedHeroAreaConfig = async (): Promise<AnimatedHeroPresentation | null> => {
+  const response = await fetch(`${API_BASE_URL}/api/backend/api/admin/animated-hero/area-config`, {
+    method: 'GET',
+    headers: getAdminSessionHeaders(),
+    cache: 'no-store',
+  });
+  const result = requireSuccess(
+    await parseJson(response),
+    'Failed to fetch animated hero area config',
+  );
+  return ((result.data as {presentation?: AnimatedHeroPresentation} | null)?.presentation ?? null);
+};
+
+export const updateAnimatedHeroAreaConfig = async (
+  presentation: AnimatedHeroPresentation,
+): Promise<AnimatedHeroPresentation> => {
+  const response = await fetch(`${API_BASE_URL}/api/backend/api/admin/animated-hero/area-config`, {
+    method: 'PATCH',
+    headers: {
+      ...getAdminSessionHeaders(),
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({presentation}),
+    cache: 'no-store',
+  });
+  const result = requireSuccess(
+    await parseJson(response),
+    'Failed to update animated hero area config',
+  );
+  return ((result.data as {presentation?: AnimatedHeroPresentation} | null)?.presentation ?? {});
 };

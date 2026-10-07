@@ -1,3 +1,4 @@
+import AnimatedHeroAreaConfigModel from './animated-hero-area-config.model.js';
 import AnimatedHeroModel, {
   ANIMATED_HERO_MEDIA_TYPES,
   type AnimatedHeroMediaType,
@@ -9,7 +10,11 @@ import type {
   AnimatedHeroCategoryConfig,
   AnimatedHeroHeaderConfig,
   AnimatedHeroPresentation,
+  AnimatedHeroSurfaceConfig,
+  AnimatedHeroSurfaceStateConfig,
   AnimatedHeroVisualConfig,
+  AnimatedHeroVisualStateConfig,
+  AnimatedHeroVisualStateKey,
   AnimatedHeroTextConfig,
   AnimatedHeroFontWeight,
 } from './animated-hero.types.js';
@@ -122,6 +127,12 @@ export type AnimatedHeroPublic = {
 export type AnimatedHeroAdmin = AnimatedHeroPublic & {
   assetKey: string;
   contentType?: string;
+};
+
+export type AnimatedHeroAreaConfigPublic = {
+  key: 'default';
+  presentation?: AnimatedHeroPresentation;
+  updatedAt?: string;
 };
 
 export const isAnimatedHeroMediaType = (
@@ -257,11 +268,57 @@ function normalizeAction(value: unknown): AnimatedHeroAction | undefined {
   return {type: 'category', value: target};
 }
 
-function normalizeVisualConfig(value: unknown, fieldName: string): AnimatedHeroVisualConfig | undefined {
+function normalizeSurfaceStateConfig(value: unknown, fieldName: string): AnimatedHeroSurfaceStateConfig | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'object') throw new Error(`${fieldName} must be an object`);
+  const source = value as Record<string, unknown>;
+  const mode = source.mode === undefined || source.mode === null || source.mode === ''
+    ? 'glass'
+    : source.mode === 'transparent' || source.mode === 'glass' || source.mode === 'solid' || source.mode === 'gradient'
+      ? source.mode
+      : (() => { throw new Error(`${fieldName}.mode must be transparent, glass, solid or gradient`); })();
+
+  return {
+    mode,
+    tintColor: optionalHex(source.tintColor, `${fieldName}.tintColor`),
+    opacity: optionalNumber(source.opacity, `${fieldName}.opacity`, 0, 1),
+    borderColor: optionalHex(source.borderColor, `${fieldName}.borderColor`),
+    borderOpacity: optionalNumber(source.borderOpacity, `${fieldName}.borderOpacity`, 0, 1),
+    borderWidth: optionalNumber(source.borderWidth, `${fieldName}.borderWidth`, 0, 8),
+    radius: optionalNumber(source.radius, `${fieldName}.radius`, 0, 48),
+    shadowColor: optionalHex(source.shadowColor, `${fieldName}.shadowColor`),
+    shadowOpacity: optionalNumber(source.shadowOpacity, `${fieldName}.shadowOpacity`, 0, 1),
+    shadowRadius: optionalNumber(source.shadowRadius, `${fieldName}.shadowRadius`, 0, 40),
+    gradientStartColor: optionalHex(source.gradientStartColor, `${fieldName}.gradientStartColor`),
+    gradientEndColor: optionalHex(source.gradientEndColor, `${fieldName}.gradientEndColor`),
+    gradientAngle: optionalNumber(source.gradientAngle, `${fieldName}.gradientAngle`, 0, 360),
+    blurAmount: optionalNumber(source.blurAmount, `${fieldName}.blurAmount`, 0, 100),
+  };
+}
+
+function normalizeSurfaceConfig(value: unknown, fieldName: string): AnimatedHeroSurfaceConfig | undefined {
+  const base = normalizeSurfaceStateConfig(value, fieldName);
+  if (!base) return undefined;
+  const source = value as Record<string, unknown>;
+  const statesValue = source.states;
+  if (statesValue === undefined || statesValue === null) return base;
+  if (typeof statesValue !== 'object') throw new Error(`${fieldName}.states must be an object`);
+  const statesSource = statesValue as Record<string, unknown>;
+  const states: Partial<Record<AnimatedHeroVisualStateKey, AnimatedHeroSurfaceStateConfig>> = {};
+  const keys: AnimatedHeroVisualStateKey[] = ['lightHero', 'darkHero', 'lightNoHero', 'darkNoHero'];
+  for (const key of keys) {
+    const normalized = normalizeSurfaceStateConfig(statesSource[key], `${fieldName}.states.${key}`);
+    if (normalized) states[key] = normalized;
+  }
+  return {...base, states};
+}
+
+function normalizeVisualStateConfig(value: unknown, fieldName: string): AnimatedHeroVisualStateConfig | undefined {
   if (value === undefined || value === null) return undefined;
   if (typeof value !== 'object') throw new Error(`${fieldName} must be an object`);
   const source = value as Record<string, unknown>;
   return {
+    surface: normalizeSurfaceConfig(source.surface, `${fieldName}.surface`),
     backgroundColor: optionalHex(source.backgroundColor, `${fieldName}.backgroundColor`),
     activeBackgroundColor: optionalHex(source.activeBackgroundColor, `${fieldName}.activeBackgroundColor`),
     textColor: optionalHex(source.textColor, `${fieldName}.textColor`),
@@ -298,6 +355,98 @@ function normalizeVisualConfig(value: unknown, fieldName: string): AnimatedHeroV
   };
 }
 
+function normalizeVisualConfig(value: unknown, fieldName: string): AnimatedHeroVisualConfig | undefined {
+  const base = normalizeVisualStateConfig(value, fieldName);
+  if (!base) return undefined;
+  const source = value as Record<string, unknown>;
+  const statesValue = source.states;
+  if (statesValue === undefined || statesValue === null) return base;
+  if (typeof statesValue !== 'object') throw new Error(`${fieldName}.states must be an object`);
+  const statesSource = statesValue as Record<string, unknown>;
+  const states: Partial<Record<AnimatedHeroVisualStateKey, AnimatedHeroVisualStateConfig>> = {};
+  const keys: AnimatedHeroVisualStateKey[] = ['lightHero', 'darkHero', 'lightNoHero', 'darkNoHero'];
+  for (const key of keys) {
+    const normalized = normalizeVisualStateConfig(statesSource[key], `${fieldName}.states.${key}`);
+    if (normalized) states[key] = normalized;
+  }
+  return {...base, states};
+}
+
+function normalizeCategoryStateConfig(value: unknown, fieldName: string) {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'object') throw new Error(`${fieldName} must be an object`);
+  const source = value as Record<string, unknown>;
+  const itemStyle = (raw: unknown, styleField: string) => {
+    if (raw === undefined || raw === null) return undefined;
+    if (typeof raw !== 'object') throw new Error(`${styleField} must be an object`);
+    const item = raw as Record<string, unknown>;
+    return {
+      iconColor: optionalHex(item.iconColor, `${styleField}.iconColor`),
+      iconOutlineColor: optionalHex(item.iconOutlineColor, `${styleField}.iconOutlineColor`),
+      labelColor: optionalHex(item.labelColor, `${styleField}.labelColor`),
+      surface: normalizeSurfaceConfig(item.surface, `${styleField}.surface`),
+    };
+  };
+  const normalizeOverrides = (raw: unknown, overrideField: string) =>
+    Array.isArray(raw)
+      ? raw.map((entry, index) => {
+          if (!entry || typeof entry !== 'object') throw new Error(`${overrideField}[${index}] must be an object`);
+          const item = entry as Record<string, unknown>;
+          const key = optionalString(item.key, `${overrideField}[${index}].key`, 120);
+          const icon = optionalHeroIcon(item.icon, `${overrideField}[${index}].icon`);
+          if (!key || !icon) throw new Error(`${overrideField}[${index}] requires key and icon`);
+          return {key, icon};
+        })
+      : undefined;
+  return {
+    iconColor: optionalHex(source.iconColor, `${fieldName}.iconColor`),
+    iconOutlineColor: optionalHex(source.iconOutlineColor, `${fieldName}.iconOutlineColor`),
+    labelColor: optionalHex(source.labelColor, `${fieldName}.labelColor`),
+    iconSize: optionalNumber(source.iconSize, `${fieldName}.iconSize`, 12, 40),
+    surface: normalizeSurfaceConfig(source.surface, `${fieldName}.surface`),
+    iconOverrides: normalizeOverrides(source.iconOverrides, `${fieldName}.iconOverrides`),
+    selected: itemStyle(source.selected, `${fieldName}.selected`),
+    unselected: itemStyle(source.unselected, `${fieldName}.unselected`),
+  };
+}
+
+function normalizeStateMap(value: unknown, fieldName: string) {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'object') throw new Error(`${fieldName} must be an object`);
+  const source = value as Record<string, unknown>;
+  const keys: AnimatedHeroVisualStateKey[] = ['lightHero', 'darkHero', 'lightNoHero', 'darkNoHero'];
+  const result: Partial<Record<AnimatedHeroVisualStateKey, ReturnType<typeof normalizeCategoryStateConfig>>> = {};
+  for (const key of keys) {
+    const normalized = normalizeCategoryStateConfig(source[key], `${fieldName}.${key}`);
+    if (normalized) result[key] = normalized;
+  }
+  return result;
+}
+
+function normalizeHeaderStateMap(value: unknown, fieldName: string) {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'object') throw new Error(`${fieldName} must be an object`);
+  const source = value as Record<string, unknown>;
+  const keys: AnimatedHeroVisualStateKey[] = ['lightHero', 'darkHero', 'lightNoHero', 'darkNoHero'];
+  const result: Partial<Record<AnimatedHeroVisualStateKey, AnimatedHeroHeaderConfig>> = {};
+  for (const key of keys) {
+    const raw = source[key];
+    if (raw === undefined || raw === null) continue;
+    if (typeof raw !== 'object') throw new Error(`${fieldName}.${key} must be an object`);
+    const item = raw as Record<string, unknown>;
+    result[key] = {
+      labelColor: optionalHex(item.labelColor, `${fieldName}.${key}.labelColor`),
+      textColor: optionalHex(item.textColor, `${fieldName}.${key}.textColor`),
+      metaColor: optionalHex(item.metaColor, `${fieldName}.${key}.metaColor`),
+      iconColor: optionalHex(item.iconColor, `${fieldName}.${key}.iconColor`),
+      cartBackgroundColor: optionalHex(item.cartBackgroundColor, `${fieldName}.${key}.cartBackgroundColor`),
+      cartBorderColor: optionalHex(item.cartBorderColor, `${fieldName}.${key}.cartBorderColor`),
+      cartSurface: normalizeSurfaceConfig(item.cartSurface, `${fieldName}.${key}.cartSurface`),
+    };
+  }
+  return result;
+}
+
 function normalizePresentation(value: unknown): AnimatedHeroPresentation | undefined {
   if (value === undefined || value === null) return undefined;
   if (typeof value !== 'object') throw new Error('Presentation must be an object');
@@ -308,6 +457,8 @@ function normalizePresentation(value: unknown): AnimatedHeroPresentation | undef
   const ctaSource = (source.cta ?? {}) as Record<string, unknown>;
   const headerSource = (source.header ?? {}) as Record<string, unknown>;
   const categoriesSource = (source.categories ?? {}) as Record<string, unknown>;
+  const quickTakeawayParent = normalizeSurfaceConfig(source.quickTakeawayParent, 'quickTakeawayParent');
+  const heroAction = normalizeAction(source.heroAction ?? ctaSource.action);
 
   const background: AnimatedHeroBackground | undefined = source.background
     ? {
@@ -348,7 +499,8 @@ function normalizePresentation(value: unknown): AnimatedHeroPresentation | undef
 
   const cta: AnimatedHeroPresentation['cta'] = source.cta
     ? {
-        enabled: ctaSource.enabled !== false,
+        // Native CTA overlay is intentionally disabled. Hero actions remain separately configurable.
+        enabled: false,
         text: optionalString(ctaSource.text, 'cta.text', 80),
         backgroundColor: optionalHex(ctaSource.backgroundColor, 'cta.backgroundColor'),
         textColor: optionalHex(ctaSource.textColor, 'cta.textColor'),
@@ -372,6 +524,8 @@ function normalizePresentation(value: unknown): AnimatedHeroPresentation | undef
         iconColor: optionalHex(headerSource.iconColor, 'header.iconColor'),
         cartBackgroundColor: optionalHex(headerSource.cartBackgroundColor, 'header.cartBackgroundColor'),
         cartBorderColor: optionalHex(headerSource.cartBorderColor, 'header.cartBorderColor'),
+        cartSurface: normalizeSurfaceConfig(headerSource.cartSurface, 'header.cartSurface'),
+        states: normalizeHeaderStateMap(headerSource.states, 'header.states'),
       }
     : undefined;
 
@@ -382,6 +536,7 @@ function normalizePresentation(value: unknown): AnimatedHeroPresentation | undef
         iconSize: optionalNumber(categoriesSource.iconSize, 'categories.iconSize', 12, 40),
         chipBackgroundColor: optionalHex(categoriesSource.chipBackgroundColor, 'categories.chipBackgroundColor'),
         chipBorderColor: optionalHex(categoriesSource.chipBorderColor, 'categories.chipBorderColor'),
+        states: normalizeStateMap(categoriesSource.states, 'categories.states'),
         iconOverrides: Array.isArray(categoriesSource.iconOverrides)
           ? categoriesSource.iconOverrides.map((entry, index) => {
               if (!entry || typeof entry !== 'object') {
@@ -403,8 +558,10 @@ function normalizePresentation(value: unknown): AnimatedHeroPresentation | undef
     background,
     text,
     cta,
+    heroAction,
     header,
     categories,
+    quickTakeawayParent,
     quickDelivery: normalizeVisualConfig(source.quickDelivery, 'quickDelivery'),
     takeaway: normalizeVisualConfig(source.takeaway, 'takeaway'),
   };
@@ -486,6 +643,33 @@ export async function getActiveAnimatedHero(): Promise<AnimatedHeroPublic | null
   const active = items.find(item => isWithinWindow(item as AnimatedHeroRecord));
 
   return active ? toPublic(active as AnimatedHeroRecord, true) : null;
+}
+
+export async function getAnimatedHeroAreaConfig(): Promise<AnimatedHeroAreaConfigPublic> {
+  const item = await AnimatedHeroAreaConfigModel.findOne({key: 'default'}).lean();
+  if (!item) return {key: 'default'};
+  return {
+    key: 'default',
+    presentation: normalizePresentation(item.presentation),
+    updatedAt: item.updatedAt?.toISOString(),
+  };
+}
+
+export async function updateAnimatedHeroAreaConfig(
+  presentation: unknown,
+): Promise<AnimatedHeroAreaConfigPublic> {
+  const normalized = normalizePresentation(presentation);
+  const item = await AnimatedHeroAreaConfigModel.findOneAndUpdate(
+    {key: 'default'},
+    {key: 'default', presentation: normalized},
+    {new: true, upsert: true, setDefaultsOnInsert: true},
+  ).lean();
+
+  return {
+    key: 'default',
+    presentation: normalizePresentation(item?.presentation),
+    updatedAt: item?.updatedAt?.toISOString(),
+  };
 }
 
 export async function createAnimatedHero(data: AnimatedHeroInput) {

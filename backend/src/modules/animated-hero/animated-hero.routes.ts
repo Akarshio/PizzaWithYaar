@@ -6,16 +6,31 @@ import {
   deleteAdminAnimatedHero,
   getAdminAnimatedHeroes,
   getPublicAnimatedHero,
+  getPublicAnimatedHeroAreaConfig,
+  getAdminAnimatedHeroAreaConfig,
+  updateAdminAnimatedHeroAreaConfig,
   updateAdminAnimatedHero,
 } from "./animated-hero.controller.js";
 import { requireAdminAuth } from "../admin/adminAuth.middleware.js";
 import { requireAdminPermission } from "../admin/admin.permissions.js";
 
 export const animatedHeroRoutes = Router();
-animatedHeroRoutes.get("/", getPublicAnimatedHero);
+animatedHeroRoutes.get('/', getPublicAnimatedHero);
+animatedHeroRoutes.get('/area-config', getPublicAnimatedHeroAreaConfig);
 
 export const animatedHeroAdminRoutes = Router();
 animatedHeroAdminRoutes.use(requireAdminAuth);
+
+animatedHeroAdminRoutes.get(
+  '/area-config',
+  requireAdminPermission('animated_hero.read'),
+  getAdminAnimatedHeroAreaConfig,
+);
+animatedHeroAdminRoutes.patch(
+  '/area-config',
+  requireAdminPermission('animated_hero.write'),
+  updateAdminAnimatedHeroAreaConfig,
+);
 
 animatedHeroAdminRoutes.get(
   "/",
