@@ -9,6 +9,12 @@ import {
 } from 'react';
 import AnimatedHeroLottiePreview from './AnimatedHeroLottiePreview';
 import {
+  createAnimatedHeroJsonTemplate,
+  exportAnimatedHeroJson,
+  parseAnimatedHeroJson,
+  type AnimatedHeroJsonDocument,
+} from '../lib/animatedHeroJson';
+import {
   createAnimatedHero,
   createAnimatedHeroUpload,
   deleteAnimatedHero,
@@ -78,7 +84,6 @@ const DEFAULT_CATEGORY_STATE = {
   iconColor: '#FFFFFF',
   iconOutlineColor: '#FFFFFF',
   labelColor: '#FFFFFF',
-  iconSize: 24,
   surface: {
     mode: 'glass' as const,
     tintColor: '#FFFFFF',
@@ -162,27 +167,11 @@ const DEFAULT_PRESENTATION: AnimatedHeroPresentation = {
     eyebrowColor: '#FFC4CC',
     titleColor: '#FFFFFF',
     subtitleColor: '#F0DCE0',
-    titleFontSize: 28,
     titleFontWeight: '900',
-    subtitleFontSize: 12,
     subtitleFontWeight: '600',
   },
   heroAction: {type: 'menu'},
-  cta: {
-    enabled: false,
-    text: 'Order now',
-    backgroundColor: '#DE1D83',
-    textColor: '#FFFFFF',
-    borderColor: '#DE1D83',
-    borderWidth: 0,
-    radius: 13,
-    height: 42,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    fontSize: 11,
-    fontWeight: '900',
-    action: {type: 'menu'},
-  },
+  cta: {enabled: false},
   header: {
     cartSurface: structuredClone(DEFAULT_GLASS_PARENT),
     labelColor: '#FFFFFF',
@@ -201,8 +190,7 @@ const DEFAULT_PRESENTATION: AnimatedHeroPresentation = {
   categories: {
     labelColor: '#FFFFFF',
     iconColor: '#FFFFFF',
-    iconSize: 24,
-    chipBackgroundColor: '#FFFFFF16',
+      chipBackgroundColor: '#FFFFFF16',
     chipBorderColor: '#FFFFFF26',
     states: {
       lightHero: DEFAULT_CATEGORY_STATE,
@@ -230,7 +218,6 @@ const DEFAULT_PRESENTATION: AnimatedHeroPresentation = {
     iconBackgroundColor: '#FFFFFF',
     activeIconBackgroundColor: '#FFFFFF',
     icon: 'bicycle-outline',
-    iconSize: 17,
     borderColor: '#E2E2E2',
     activeBorderColor: '#DE1D83',
     radius: 13,
@@ -244,8 +231,7 @@ const DEFAULT_PRESENTATION: AnimatedHeroPresentation = {
       iconBackgroundColor: '#FFFFFF',
       activeIconBackgroundColor: '#FFFFFF',
       icon: 'bicycle-outline',
-      iconSize: 17,
-      borderColor: '#E2E2E2',
+        borderColor: '#E2E2E2',
       activeBorderColor: '#DE1D83',
       radius: 13,
     }])) as Partial<Record<AnimatedHeroVisualStateKey, AnimatedHeroVisualStateConfig>>,
@@ -260,7 +246,6 @@ const DEFAULT_PRESENTATION: AnimatedHeroPresentation = {
     iconBackgroundColor: '#FFFFFF',
     activeIconBackgroundColor: '#FFFFFF',
     icon: 'bag-handle-outline',
-    iconSize: 17,
     borderColor: '#E2E2E2',
     activeBorderColor: '#DE1D83',
     radius: 13,
@@ -274,8 +259,7 @@ const DEFAULT_PRESENTATION: AnimatedHeroPresentation = {
       iconBackgroundColor: '#FFFFFF',
       activeIconBackgroundColor: '#FFFFFF',
       icon: 'bag-handle-outline',
-      iconSize: 17,
-      borderColor: '#E2E2E2',
+        borderColor: '#E2E2E2',
       activeBorderColor: '#DE1D83',
       radius: 13,
     }])) as Partial<Record<AnimatedHeroVisualStateKey, AnimatedHeroVisualStateConfig>>,
@@ -563,7 +547,6 @@ function CategoryStateEditor({
         <ColorField label="Default icon" value={state.iconColor} onChange={iconColor => patch({iconColor})} />
         <ColorField label="Icon outline" value={state.iconOutlineColor} onChange={iconOutlineColor => patch({iconOutlineColor})} />
         <ColorField label="Label" value={state.labelColor} onChange={labelColor => patch({labelColor})} />
-        <NumberField label="Icon size" value={state.iconSize ?? 24} onChange={iconSize => patch({iconSize})} min={12} max={40} />
       </div>
       <SurfaceEditor label="Category surface" value={state.surface} onChange={surface => patch({surface})} />
       <div className="grid gap-4 md:grid-cols-2">
@@ -664,7 +647,6 @@ function VisualStateEditor({
         <ColorField label="Active icon background" value={value.activeIconBackgroundColor} onChange={activeIconBackgroundColor => patch({activeIconBackgroundColor})} />
         <ColorField label="Border" value={value.borderColor} onChange={borderColor => patch({borderColor})} />
         <ColorField label="Active border" value={value.activeBorderColor} onChange={activeBorderColor => patch({activeBorderColor})} />
-        <NumberField label="Icon size" value={value.iconSize ?? 17} onChange={iconSize => patch({iconSize})} min={10} max={32} />
         <NumberField label="Radius" value={value.radius ?? 13} onChange={radius => patch({radius})} min={0} max={40} />
       </div>
       <select
@@ -831,7 +813,6 @@ function resolveCategoryStateConfig(
   if (!config) return undefined;
   return {
     iconColor: config.iconColor,
-    iconSize: config.iconSize,
     iconOverrides: config.iconOverrides,
     chipBackgroundColor: config.chipBackgroundColor,
     chipBorderColor: config.chipBorderColor,
@@ -912,7 +893,7 @@ function PreviewFrame({
                   <PreviewIcon
                     name={(config as AnimatedHeroPresentation['quickDelivery'])?.icon ?? (active ? 'bicycle-outline' : 'bag-handle-outline')}
                     color={(config as AnimatedHeroPresentation['quickDelivery'])?.buttonTextColor ?? (config as AnimatedHeroPresentation['quickDelivery'])?.textColor ?? '#222222'}
-                    size={(config as AnimatedHeroPresentation['quickDelivery'])?.iconSize ?? 17}
+                    size={17}
                   />
                   {String(label)}
                 </div>
@@ -939,7 +920,7 @@ function PreviewFrame({
                       categoryConfig?.iconOverrides,
                     )}
                     color={categoryItemState?.iconColor ?? '#FFFFFF'}
-                    size={categoryConfig?.iconSize ?? 24}
+                    size={24}
                   />
                 </div>
                 <span className="max-w-full truncate text-[9px] font-black" style={{color: categoryItemState?.labelColor ?? '#FFFFFF'}}>{item.name}</span>
@@ -965,9 +946,9 @@ function PreviewFrame({
           )}
           {text ? (
             <div className={`pointer-events-none absolute inset-0 flex flex-col justify-center px-4 ${text.alignment === 'center' ? 'items-center text-center' : text.alignment === 'right' ? 'items-end text-right' : 'items-start text-left'}`}>
-              {text.eyebrow ? <div style={{color: normalizeHex(text.eyebrowColor ?? text.titleColor ?? text.color ?? '#FFFFFF'), fontSize: text.eyebrowFontSize ?? 10, fontWeight: text.eyebrowFontWeight ?? 900, fontFamily: text.fontFamily || undefined}}>{text.eyebrow}</div> : null}
-              {text.title ? <div style={{color: normalizeHex(text.titleColor ?? text.color ?? '#FFFFFF'), fontSize: text.titleFontSize ?? 28, fontWeight: text.titleFontWeight ?? 900, fontFamily: text.fontFamily || undefined}}>{text.title}</div> : null}
-              {text.subtitle ? <div className="mt-1 max-w-[90%] text-[10px] font-semibold" style={{color: normalizeHex(text.subtitleColor ?? text.color ?? '#FFFFFF'), fontSize: text.subtitleFontSize ?? 12, fontWeight: text.subtitleFontWeight ?? 600, fontFamily: text.fontFamily || undefined}}>{text.subtitle}</div> : null}
+              {text.eyebrow ? <div style={{color: normalizeHex(text.eyebrowColor ?? text.titleColor ?? text.color ?? '#FFFFFF'), fontSize: 10, fontWeight: text.eyebrowFontWeight ?? 900, fontFamily: text.fontFamily || undefined}}>{text.eyebrow}</div> : null}
+              {text.title ? <div style={{color: normalizeHex(text.titleColor ?? text.color ?? '#FFFFFF'), fontSize: 28, fontWeight: text.titleFontWeight ?? 900, fontFamily: text.fontFamily || undefined}}>{text.title}</div> : null}
+              {text.subtitle ? <div className="mt-1 max-w-[90%] text-[10px] font-semibold" style={{color: normalizeHex(text.subtitleColor ?? text.color ?? '#FFFFFF'), fontSize: 12, fontWeight: text.subtitleFontWeight ?? 600, fontFamily: text.fontFamily || undefined}}>{text.subtitle}</div> : null}
             </div>
           ) : null}
         </div>
@@ -1027,6 +1008,13 @@ export default function AnimatedHeroManager() {
   );
   const [areaSaving, setAreaSaving] = useState(false);
   const [previewStateKey, setPreviewStateKey] = useState<AnimatedHeroVisualStateKey>('lightHero');
+
+  const [jsonDraft, setJsonDraft] = useState('');
+  const [jsonError, setJsonError] = useState<string | null>(null);
+  const [jsonImporting, setJsonImporting] = useState(false);
+  const [jsonDirty, setJsonDirty] = useState(false);
+  const [jsonMediaType, setJsonMediaType] = useState<AnimatedHeroMediaType | null>(null);
+  const jsonFileRef = useRef<HTMLInputElement | null>(null);
 
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const loadRequestRef = useRef(0);
@@ -1099,17 +1087,161 @@ export default function AnimatedHeroManager() {
     }));
   };
 
+  const getAreaPresentationForJson = (source: AnimatedHeroPresentation): AnimatedHeroPresentation => ({
+    background: source.background,
+    header: source.header,
+    categories: source.categories,
+    quickTakeawayParent: source.quickTakeawayParent,
+    quickDelivery: source.quickDelivery,
+    takeaway: source.takeaway,
+    cta: {enabled: false},
+  });
+
+  const getCompletePresentationForJson = (): AnimatedHeroPresentation => ({
+    ...getAreaPresentationForJson(areaPresentation),
+    ...presentation,
+    background: areaPresentation.background ?? presentation.background,
+    header: areaPresentation.header ?? presentation.header,
+    categories: areaPresentation.categories ?? presentation.categories,
+    quickTakeawayParent: areaPresentation.quickTakeawayParent ?? presentation.quickTakeawayParent,
+    quickDelivery: areaPresentation.quickDelivery ?? presentation.quickDelivery,
+    takeaway: areaPresentation.takeaway ?? presentation.takeaway,
+    cta: {enabled: false},
+    heroAction: presentation.heroAction ?? areaPresentation.heroAction,
+    text: presentation.text ?? areaPresentation.text,
+  });
+
+  const getCurrentHeroJsonDocument = (): AnimatedHeroJsonDocument => {
+    const mediaType =
+      jsonMediaType ??
+      (mediaFile ? inferMediaType(mediaFile) : editing?.mediaType ?? null);
+
+    if (!form.id?.trim()) throw new Error('Hero ID is required for complete JSON export');
+    if (!form.name?.trim()) throw new Error('Hero name is required for complete JSON export');
+    if (!mediaType) {
+      throw new Error('Media type is required. Upload/select hero media or import a JSON document with mediaType.');
+    }
+
+    const start = form.startsAt ? new Date(form.startsAt) : null;
+    const end = form.endsAt ? new Date(form.endsAt) : null;
+    if (start && !Number.isFinite(start.getTime())) throw new Error('Starts must be a valid date');
+    if (end && !Number.isFinite(end.getTime())) throw new Error('Ends must be a valid date');
+
+    return {
+      heroId: form.id.trim(),
+      name: form.name.trim(),
+      enabled: form.enabled !== false,
+      start: start ? start.toISOString() : null,
+      end: end ? end.toISOString() : null,
+      priority: Number(form.priority ?? 0),
+      mediaType,
+      presentation: getCompletePresentationForJson(),
+    };
+  };
+
+  const applyImportedJson = (text: string) => {
+    const next = parseAnimatedHeroJson(text);
+
+    // An edit form owns its ID. Never silently apply an imported document to a
+    // different hero because the ID input is intentionally locked while editing.
+    if (editing && next.heroId !== editing.id) {
+      throw new Error(
+        `Imported heroId "${next.heroId}" does not match the hero currently being edited ("${editing.id}").`,
+      );
+    }
+
+    const nextArea = getAreaPresentationForJson({
+      ...structuredClone(DEFAULT_AREA_PRESENTATION),
+      ...next.presentation,
+    });
+
+    // All state changes happen only after the full document has validated, so
+    // invalid JSON cannot partially overwrite the current form/config.
+    setAreaPresentation(current => ensureAreaStateDefaults({
+      ...current,
+      ...nextArea,
+      cta: {enabled: false},
+    }));
+    setForm({
+      id: next.heroId,
+      name: next.name,
+      enabled: next.enabled,
+      startsAt: toLocalInput(next.start ?? undefined),
+      endsAt: toLocalInput(next.end ?? undefined),
+      priority: next.priority,
+      presentation: {
+        ...DEFAULT_PRESENTATION,
+        ...next.presentation,
+        cta: {enabled: false},
+      },
+    });
+    setJsonMediaType(next.mediaType);
+    setJsonDraft(exportAnimatedHeroJson(next));
+    setJsonError(null);
+    setJsonDirty(true);
+  };
+
+  const importJsonText = () => {
+    try {
+      setJsonImporting(true);
+      applyImportedJson(jsonDraft);
+      setNotice('Complete hero JSON validated and applied. Metadata, media type and presentation are now populated. Save after selecting the matching media file.');
+    } catch (error) {
+      setJsonError(error instanceof Error ? error.message : 'Invalid hero JSON');
+    } finally {
+      setJsonImporting(false);
+    }
+  };
+
+  const exportJson = () => {
+    try {
+      const json = exportAnimatedHeroJson(getCurrentHeroJsonDocument());
+      setJsonDraft(json);
+      setJsonError(null);
+      const blob = new Blob([json], {type: 'application/json'});
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = 'pwy-animation-hero-config.json';
+      anchor.click();
+      URL.revokeObjectURL(url);
+      setNotice('Complete hero JSON exported. Media binary remains separate.');
+    } catch (error) {
+      setJsonError(error instanceof Error ? error.message : 'Failed to export hero JSON');
+    }
+  };
+
+  const onJsonFileSelected = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      const text = await file.text();
+      applyImportedJson(text);
+      setNotice(`${file.name} validated and applied. Metadata, media type and presentation are populated.`);
+    } catch (error) {
+      setJsonError(error instanceof Error ? error.message : 'Invalid hero JSON');
+    } finally {
+      if (jsonFileRef.current) jsonFileRef.current.value = '';
+    }
+  };
+
   const openCreate = () => {
     setEditing(null);
     setForm(emptyForm());
     setMediaFile(null);
     setError(null);
     setNotice(null);
+    setJsonDraft(createAnimatedHeroJsonTemplate());
+    setJsonError(null);
+    setJsonDirty(false);
+    setJsonMediaType(null);
     setShowForm(true);
   };
 
   const openEdit = (item: AnimatedHero) => {
     setEditing(item);
+    const presentationValue = item.presentation
+      ? {...DEFAULT_PRESENTATION, ...item.presentation}
+      : DEFAULT_PRESENTATION;
     setForm({
       id: item.id,
       name: item.name,
@@ -1117,14 +1249,37 @@ export default function AnimatedHeroManager() {
       startsAt: toLocalInput(item.startsAt),
       endsAt: toLocalInput(item.endsAt),
       priority: Number(item.priority ?? 0),
-      presentation: {
-        ...DEFAULT_PRESENTATION,
-        ...(item.presentation ?? {}),
-      },
+      presentation: presentationValue,
     });
     setMediaFile(null);
     setError(null);
     setNotice(null);
+    setJsonMediaType(null);
+    setJsonDraft(
+      exportAnimatedHeroJson({
+        heroId: item.id,
+        name: item.name,
+        enabled: item.enabled,
+        start: item.startsAt ?? null,
+        end: item.endsAt ?? null,
+        priority: Number(item.priority ?? 0),
+        mediaType: item.mediaType,
+        presentation: {
+          ...getAreaPresentationForJson({
+            ...structuredClone(DEFAULT_PRESENTATION),
+            ...areaPresentation,
+            ...presentationValue,
+            ...item.presentation,
+            cta: {enabled: false},
+          }),
+          text: presentationValue.text,
+          heroAction: presentationValue.heroAction,
+          cta: {enabled: false},
+        },
+      }),
+    );
+    setJsonError(null);
+    setJsonDirty(false);
     setShowForm(true);
   };
 
@@ -1134,6 +1289,10 @@ export default function AnimatedHeroManager() {
     setEditing(null);
     setMediaFile(null);
     setForm(emptyForm());
+    setJsonDraft('');
+    setJsonError(null);
+    setJsonDirty(false);
+    setJsonMediaType(null);
   };
 
   const validateStaticPng = async (file: File) => {
@@ -1192,8 +1351,36 @@ export default function AnimatedHeroManager() {
     if (!width || !height) throw new Error('PNG dimensions could not be read');
   };
 
+  const saveCombinedJsonPresentation = async () => {
+    const previousArea = structuredClone(areaPresentation);
+    const areaPayload = getAreaPresentationForJson({
+      ...areaPresentation,
+      ...presentation,
+      cta: {enabled: false},
+    });
+
+    const savedArea = await updateAnimatedHeroAreaConfig(areaPayload);
+    setAreaPresentation(current => ensureAreaStateDefaults({
+      ...current,
+      ...savedArea,
+      cta: {enabled: false},
+    }));
+
+    return {
+      previousArea,
+      rollback: async () => {
+        await updateAnimatedHeroAreaConfig(
+          getAreaPresentationForJson(previousArea),
+        );
+        setAreaPresentation(previousArea);
+      },
+    };
+  };
+
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+
+    let combinedJsonSave: Awaited<ReturnType<typeof saveCombinedJsonPresentation>> | null = null;
 
     try {
       setSaving(true);
@@ -1203,7 +1390,33 @@ export default function AnimatedHeroManager() {
       if (!form.id?.trim()) throw new Error('Hero ID is required');
       if (!form.name?.trim()) throw new Error('Hero name is required');
 
-      const mediaType = mediaFile ? inferMediaType(mediaFile) : null;
+      const importedMediaType = jsonMediaType;
+      const mediaType = mediaFile
+        ? inferMediaType(mediaFile)
+        : editing?.mediaType ?? null;
+
+      // A complete imported JSON document owns the declared media type. The
+      // binary is still uploaded separately, but it must match the JSON.
+      if (jsonDirty) {
+        if (!importedMediaType) {
+          throw new Error('Imported JSON must declare mediaType');
+        }
+        if (!editing && !mediaFile) {
+          throw new Error(`Complete JSON declares mediaType "${importedMediaType}". Select the matching hero media before saving.`);
+        }
+        if (editing && !mediaFile && importedMediaType !== editing.mediaType) {
+          throw new Error(
+            `Imported mediaType "${importedMediaType}" differs from the existing hero mediaType "${editing.mediaType}". Select a new matching media file.`,
+          );
+        }
+        if (mediaFile && mediaType !== importedMediaType) {
+          throw new Error(
+            `Selected media is "${mediaType}" but imported JSON declares "${importedMediaType}". Select matching media.`,
+          );
+        }
+        combinedJsonSave = await saveCombinedJsonPresentation();
+      }
+
       const mediaOption = mediaType ? getSelectedMediaOption(mediaType) : null;
 
       if (mediaFile && mediaOption && mediaFile.size > mediaOption.maxBytes) {
@@ -1311,8 +1524,18 @@ export default function AnimatedHeroManager() {
       setEditing(null);
       setMediaFile(null);
       setForm(emptyForm());
+      setJsonDirty(false);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to save animated hero');
+      let message = e instanceof Error ? e.message : 'Failed to save animated hero';
+      if (combinedJsonSave) {
+        try {
+          await combinedJsonSave.rollback();
+        } catch (rollbackError) {
+          const rollbackMessage = rollbackError instanceof Error ? rollbackError.message : 'unknown rollback error';
+          message = `${message}. Animation Area rollback also failed: ${rollbackMessage}`;
+        }
+      }
+      setError(message);
     } finally {
       setSaving(false);
     }
@@ -1355,6 +1578,7 @@ export default function AnimatedHeroManager() {
         ...current,
         ...saved,
       }));
+      setJsonDirty(false);
       setNotice('Animation Area appearance saved.');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to save animation-area appearance');
@@ -1643,6 +1867,38 @@ export default function AnimatedHeroManager() {
                 </p>
               </label>
 
+              <section className="rounded-2xl border border-pink-200 bg-pink-50/50 p-4">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                  <div>
+                    <p className="text-sm font-black text-zinc-900">ONE JSON — complete hero configuration</p>
+                    <p className="mt-1 text-xs text-zinc-600">Import one JSON document to populate Hero ID, name, enabled state, start/end window, priority, mediaType and the complete presentation. Media binary stays separate; layout dimensions remain locked to the legacy implementation.</p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <input
+                      ref={jsonFileRef}
+                      type="file"
+                      accept="application/json,.json"
+                      className="hidden"
+                      onChange={event => void onJsonFileSelected(event.target.files?.[0])}
+                    />
+                    <button type="button" onClick={() => jsonFileRef.current?.click()} className="rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs font-black text-zinc-700">Import ONE JSON</button>
+                    <button type="button" onClick={importJsonText} disabled={jsonImporting} className="rounded-xl bg-[#cf1f68] px-3 py-2 text-xs font-black text-white disabled:opacity-50">{jsonImporting ? 'Validating…' : 'Apply ONE JSON'}</button>
+                    <button type="button" onClick={exportJson} className="rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs font-black text-zinc-700">Export ONE JSON</button>
+                  </div>
+                </div>
+                <textarea
+                  value={jsonDraft}
+                  onChange={event => setJsonDraft(event.target.value)}
+                  rows={14}
+                  spellCheck={false}
+                  className="mt-3 w-full rounded-xl border border-zinc-200 bg-white px-3 py-3 font-mono text-xs leading-5 outline-none focus:border-pink-400"
+                  placeholder='Paste complete hero JSON here…'
+                />
+                {jsonError ? <p className="mt-2 text-xs font-semibold text-red-700">{jsonError}</p> : null}
+                <p className="mt-2 text-[11px] font-semibold text-zinc-500">Expected root: heroId, name, enabled, start, end, priority, mediaType, presentation. Width, height, spacing, padding, margin, icon size and text size are intentionally unsupported. Media binary is never embedded in JSON.</p>
+                <p className="mt-1 text-[11px] font-semibold text-zinc-500">Declared media type: {jsonMediaType ?? (mediaFile ? inferMediaType(mediaFile) : editing?.mediaType ?? 'not set')} · Selected binary: {mediaFile?.name ?? 'none'}</p>
+              </section>
+
               <details open className="rounded-2xl border border-zinc-200 p-4">
                 <summary className="cursor-pointer text-sm font-black text-zinc-900">Background</summary>
                 <div className="mt-4 space-y-4">
@@ -1700,8 +1956,6 @@ export default function AnimatedHeroManager() {
                   </div>
                   <div className="grid gap-4 sm:grid-cols-3">
                     <select value={presentation.text?.alignment ?? 'left'} onChange={event => updatePresentation({text: {...presentation.text, alignment: event.target.value as 'left' | 'center' | 'right'}})} className="rounded-xl border border-zinc-200 px-3 py-2 text-sm"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select>
-                    <NumberField label="Title size" value={presentation.text?.titleFontSize ?? 28} onChange={value => updatePresentation({text: {...presentation.text, titleFontSize: value}})} min={14} max={48} />
-                    <NumberField label="Subtitle size" value={presentation.text?.subtitleFontSize ?? 12} onChange={value => updatePresentation({text: {...presentation.text, subtitleFontSize: value}})} min={8} max={24} />
                     <select value={presentation.text?.titleFontWeight ?? '900'} onChange={event => updatePresentation({text: {...presentation.text, titleFontWeight: event.target.value as AnimatedHeroFontWeight}})} className="rounded-xl border border-zinc-200 px-3 py-2 text-sm"><option value="600">Title 600</option><option value="700">Title 700</option><option value="800">Title 800</option><option value="900">Title 900</option></select>
                     <select value={presentation.text?.subtitleFontWeight ?? '600'} onChange={event => updatePresentation({text: {...presentation.text, subtitleFontWeight: event.target.value as AnimatedHeroFontWeight}})} className="rounded-xl border border-zinc-200 px-3 py-2 text-sm"><option value="400">Subtitle 400</option><option value="500">Subtitle 500</option><option value="600">Subtitle 600</option><option value="700">Subtitle 700</option></select>
                   </div>
@@ -1754,7 +2008,6 @@ export default function AnimatedHeroManager() {
                   <ColorField label="Header meta" value={presentation.header?.metaColor} onChange={color => updatePresentation({header: {...presentation.header, metaColor: color}})} />
                   <ColorField label="Header icon" value={presentation.header?.iconColor} onChange={color => updatePresentation({header: {...presentation.header, iconColor: color}})} />
                   <ColorField label="Category icon" value={presentation.categories?.iconColor} onChange={color => updatePresentation({categories: {...presentation.categories, iconColor: color}})} />
-                  <NumberField label="Category icon size" value={presentation.categories?.iconSize ?? 24} onChange={value => updatePresentation({categories: {...presentation.categories, iconSize: value}})} min={12} max={40} />
                   <ColorField label="Category label" value={presentation.categories?.labelColor} onChange={color => updatePresentation({categories: {...presentation.categories, labelColor: color}})} />
                   <ColorField label="Category chip" value={presentation.categories?.chipBackgroundColor} onChange={color => updatePresentation({categories: {...presentation.categories, chipBackgroundColor: color}})} />
                   <ColorField label="Category border" value={presentation.categories?.chipBorderColor} onChange={color => updatePresentation({categories: {...presentation.categories, chipBorderColor: color}})} />
@@ -1812,7 +2065,6 @@ export default function AnimatedHeroManager() {
                         <ColorField label="Active text" value={value.activeTextColor} onChange={color => updatePresentation({[key]: {...value, activeTextColor: color}})} />
                         <div className="grid gap-3 sm:grid-cols-2">
                           <label className="space-y-2"><span className="text-sm font-bold text-zinc-700">Icon</span><select value={value.icon ?? (key === 'quickDelivery' ? 'bicycle-outline' : 'bag-handle-outline')} onChange={event => updatePresentation({[key]: {...value, icon: event.target.value}})} className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm">{Object.keys(PREVIEW_ICON_GLYPHS).map(iconName => <option key={iconName} value={iconName}>{iconName}</option>)}</select></label>
-                          <NumberField label="Icon size" value={value.iconSize ?? 17} onChange={iconSize => updatePresentation({[key]: {...value, iconSize}})} min={10} max={32} />
                         </div>
                         <div className="grid gap-3 sm:grid-cols-2">
                           <ColorField label="Icon background" value={value.iconBackgroundColor} onChange={color => updatePresentation({[key]: {...value, iconBackgroundColor: color}})} />

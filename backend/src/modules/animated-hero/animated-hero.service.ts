@@ -328,7 +328,6 @@ function normalizeVisualStateConfig(value: unknown, fieldName: string): Animated
     iconBackgroundColor: optionalHex(source.iconBackgroundColor, `${fieldName}.iconBackgroundColor`),
     activeIconBackgroundColor: optionalHex(source.activeIconBackgroundColor, `${fieldName}.activeIconBackgroundColor`),
     icon: optionalHeroIcon(source.icon, `${fieldName}.icon`),
-    iconSize: optionalNumber(source.iconSize, `${fieldName}.iconSize`, 10, 32),
     borderColor: optionalHex(source.borderColor, `${fieldName}.borderColor`),
     activeBorderColor: optionalHex(source.activeBorderColor, `${fieldName}.activeBorderColor`),
     radius: optionalNumber(source.radius, `${fieldName}.radius`, 0, 40),
@@ -402,7 +401,6 @@ function normalizeCategoryStateConfig(value: unknown, fieldName: string) {
     iconColor: optionalHex(source.iconColor, `${fieldName}.iconColor`),
     iconOutlineColor: optionalHex(source.iconOutlineColor, `${fieldName}.iconOutlineColor`),
     labelColor: optionalHex(source.labelColor, `${fieldName}.labelColor`),
-    iconSize: optionalNumber(source.iconSize, `${fieldName}.iconSize`, 12, 40),
     surface: normalizeSurfaceConfig(source.surface, `${fieldName}.surface`),
     iconOverrides: normalizeOverrides(source.iconOverrides, `${fieldName}.iconOverrides`),
     selected: itemStyle(source.selected, `${fieldName}.selected`),
@@ -447,11 +445,196 @@ function normalizeHeaderStateMap(value: unknown, fieldName: string) {
   return result;
 }
 
-function normalizePresentation(value: unknown): AnimatedHeroPresentation | undefined {
-  if (value === undefined || value === null) return undefined;
-  if (typeof value !== 'object') throw new Error('Presentation must be an object');
+const LOCKED_LAYOUT_KEYS = new Set([
+  'width', 'height', 'minWidth', 'maxWidth', 'minHeight', 'maxHeight',
+  'iconSize', 'fontSize', 'eyebrowFontSize', 'titleFontSize', 'subtitleFontSize',
+  'padding', 'paddingHorizontal', 'paddingVertical', 'margin', 'marginHorizontal',
+  'marginVertical', 'gap', 'rowGap', 'columnGap', 'spacing',
+  'buttonHeight', 'buttonPaddingHorizontal', 'buttonPaddingVertical', 'buttonFontSize',
+]);
+
+function sanitizeLockedLayoutFields(value: unknown, reject: boolean, path = 'presentation'): unknown {
+  if (Array.isArray(value)) {
+    return value.map((entry, index) => sanitizeLockedLayoutFields(entry, reject, `${path}[${index}]`));
+  }
+  if (!value || typeof value !== 'object') return value;
 
   const source = value as Record<string, unknown>;
+  const result: Record<string, unknown> = {};
+  for (const [key, child] of Object.entries(source)) {
+    if (LOCKED_LAYOUT_KEYS.has(key)) {
+      if (reject) {
+        throw new Error(`${path}.${key} is locked; layout dimensions cannot be configured`);
+      }
+      continue;
+    }
+    result[key] = sanitizeLockedLayoutFields(child, reject, `${path}.${key}`);
+  }
+  return result;
+}
+
+const PRESENTATION_ALLOWED_KEYS = new Set([
+  'background', 'text', 'cta', 'heroAction', 'header', 'categories',
+  'quickTakeawayParent', 'quickDelivery', 'takeaway',
+]);
+const BACKGROUND_ALLOWED_KEYS = new Set([
+  'type', 'color', 'startColor', 'endColor', 'angle', 'borderColor', 'borderWidth', 'radius',
+]);
+const TEXT_ALLOWED_KEYS = new Set([
+  'eyebrow', 'title', 'subtitle', 'color', 'eyebrowColor', 'titleColor', 'subtitleColor',
+  'fontFamily', 'eyebrowFontWeight', 'titleFontWeight', 'subtitleFontWeight', 'alignment',
+]);
+const CTA_ALLOWED_KEYS = new Set(['enabled', 'action']);
+const ACTION_ALLOWED_KEYS = new Set(['type', 'value']);
+const HEADER_ALLOWED_KEYS = new Set([
+  'labelColor', 'textColor', 'metaColor', 'iconColor', 'cartBackgroundColor', 'cartBorderColor',
+  'cartSurface', 'states',
+]);
+const CATEGORY_ALLOWED_KEYS = new Set([
+  'labelColor', 'iconColor', 'chipBackgroundColor', 'chipBorderColor', 'iconOverrides', 'states',
+]);
+const CATEGORY_STATE_ALLOWED_KEYS = new Set([
+  'iconColor', 'iconOutlineColor', 'labelColor', 'surface', 'iconOverrides', 'selected', 'unselected',
+]);
+const CATEGORY_ITEM_ALLOWED_KEYS = new Set(['iconColor', 'iconOutlineColor', 'labelColor', 'surface']);
+const VISUAL_ALLOWED_KEYS = new Set([
+  'surface', 'backgroundColor', 'activeBackgroundColor', 'textColor', 'activeTextColor',
+  'iconColor', 'activeIconColor', 'iconBackgroundColor', 'activeIconBackgroundColor', 'icon',
+  'borderColor', 'activeBorderColor', 'radius', 'backgroundType', 'gradientStartColor',
+  'gradientEndColor', 'gradientAngle', 'activeGradientStartColor', 'activeGradientEndColor',
+  'activeGradientAngle', 'buttonText', 'buttonBackgroundColor', 'buttonTextColor',
+  'buttonBorderColor', 'buttonBorderWidth', 'buttonRadius', 'states',
+]);
+const SURFACE_ALLOWED_KEYS = new Set([
+  'mode', 'tintColor', 'opacity', 'borderColor', 'borderOpacity', 'borderWidth', 'radius',
+  'shadowColor', 'shadowOpacity', 'shadowRadius', 'gradientStartColor', 'gradientEndColor',
+  'gradientAngle', 'blurAmount', 'states',
+]);
+const VISUAL_STATE_KEYS: AnimatedHeroVisualStateKey[] = [
+  'lightHero', 'darkHero', 'lightNoHero', 'darkNoHero',
+];
+
+function assertKnownKeys(value: unknown, allowed: Set<string>, path: string): void {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error(`${path} must be an object`);
+  }
+  for (const key of Object.keys(value as Record<string, unknown>)) {
+    if (!allowed.has(key)) throw new Error(`${path}.${key} is unsupported`);
+  }
+}
+
+function assertPresentationShape(value: unknown): void {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('Presentation must be an object');
+  }
+  const source = value as Record<string, unknown>;
+  assertKnownKeys(source, PRESENTATION_ALLOWED_KEYS, 'presentation');
+
+  if (source.background !== undefined) assertKnownKeys(source.background, BACKGROUND_ALLOWED_KEYS, 'presentation.background');
+  if (source.text !== undefined) assertKnownKeys(source.text, TEXT_ALLOWED_KEYS, 'presentation.text');
+
+  if (source.cta !== undefined) {
+    assertKnownKeys(source.cta, CTA_ALLOWED_KEYS, 'presentation.cta');
+    const cta = source.cta as Record<string, unknown>;
+    if (cta.enabled !== undefined && cta.enabled !== false) {
+      throw new Error('presentation.cta.enabled must remain false');
+    }
+    if (cta.action !== undefined) assertKnownKeys(cta.action, ACTION_ALLOWED_KEYS, 'presentation.cta.action');
+  }
+
+  const validateActionShape = (action: unknown, path: string) => {
+    if (action === undefined) return;
+    assertKnownKeys(action, ACTION_ALLOWED_KEYS, path);
+  };
+  validateActionShape(source.heroAction, 'presentation.heroAction');
+
+  const validateSurfaceShape = (value: unknown, path: string) => {
+    if (value === undefined || value === null) return;
+    assertKnownKeys(value, SURFACE_ALLOWED_KEYS, path);
+    const surface = value as Record<string, unknown>;
+    if (surface.states !== undefined) {
+      assertKnownKeys(surface.states, new Set(VISUAL_STATE_KEYS), `${path}.states`);
+      const states = surface.states as Record<string, unknown>;
+      for (const key of VISUAL_STATE_KEYS) {
+        if (states[key] !== undefined) validateSurfaceShape(states[key], `${path}.states.${key}`);
+      }
+    }
+  };
+
+  const validateCategoryItemShape = (value: unknown, path: string) => {
+    if (value === undefined || value === null) return;
+    assertKnownKeys(value, CATEGORY_ITEM_ALLOWED_KEYS, path);
+    const item = value as Record<string, unknown>;
+    validateSurfaceShape(item.surface, `${path}.surface`);
+  };
+
+  if (source.header !== undefined) {
+    assertKnownKeys(source.header, HEADER_ALLOWED_KEYS, 'presentation.header');
+    const header = source.header as Record<string, unknown>;
+    validateSurfaceShape(header.cartSurface, 'presentation.header.cartSurface');
+    if (header.states !== undefined) {
+      assertKnownKeys(header.states, new Set(VISUAL_STATE_KEYS), 'presentation.header.states');
+      const states = header.states as Record<string, unknown>;
+      for (const key of VISUAL_STATE_KEYS) {
+        const item = states[key];
+        if (item === undefined) continue;
+        assertKnownKeys(item, HEADER_ALLOWED_KEYS, `presentation.header.states.${key}`);
+        validateSurfaceShape((item as Record<string, unknown>).cartSurface, `presentation.header.states.${key}.cartSurface`);
+      }
+    }
+  }
+
+  if (source.categories !== undefined) {
+    assertKnownKeys(source.categories, CATEGORY_ALLOWED_KEYS, 'presentation.categories');
+    const categories = source.categories as Record<string, unknown>;
+    if (categories.iconOverrides !== undefined && !Array.isArray(categories.iconOverrides)) {
+      throw new Error('presentation.categories.iconOverrides must be an array');
+    }
+    if (categories.states !== undefined) {
+      assertKnownKeys(categories.states, new Set(VISUAL_STATE_KEYS), 'presentation.categories.states');
+      const states = categories.states as Record<string, unknown>;
+      for (const key of VISUAL_STATE_KEYS) {
+        const item = states[key];
+        if (item === undefined) continue;
+        assertKnownKeys(item, CATEGORY_STATE_ALLOWED_KEYS, `presentation.categories.states.${key}`);
+        const state = item as Record<string, unknown>;
+        validateSurfaceShape(state.surface, `presentation.categories.states.${key}.surface`);
+        validateCategoryItemShape(state.selected, `presentation.categories.states.${key}.selected`);
+        validateCategoryItemShape(state.unselected, `presentation.categories.states.${key}.unselected`);
+        if (state.iconOverrides !== undefined && !Array.isArray(state.iconOverrides)) {
+          throw new Error(`presentation.categories.states.${key}.iconOverrides must be an array`);
+        }
+      }
+    }
+  }
+
+  validateSurfaceShape(source.quickTakeawayParent, 'presentation.quickTakeawayParent');
+
+  const validateVisualShape = (value: unknown, path: string) => {
+    if (value === undefined || value === null) return;
+    assertKnownKeys(value, VISUAL_ALLOWED_KEYS, path);
+    const visual = value as Record<string, unknown>;
+    validateSurfaceShape(visual.surface, `${path}.surface`);
+    if (visual.states !== undefined) {
+      assertKnownKeys(visual.states, new Set(VISUAL_STATE_KEYS), `${path}.states`);
+      const states = visual.states as Record<string, unknown>;
+      for (const key of VISUAL_STATE_KEYS) {
+        if (states[key] !== undefined) validateVisualShape(states[key], `${path}.states.${key}`);
+      }
+    }
+  };
+
+  validateVisualShape(source.quickDelivery, 'presentation.quickDelivery');
+  validateVisualShape(source.takeaway, 'presentation.takeaway');
+};
+
+function normalizePresentation(value: unknown, rejectLockedLayoutFields = false): AnimatedHeroPresentation | undefined {
+  if (value === undefined || value === null) return undefined;
+  const sanitized = sanitizeLockedLayoutFields(value, rejectLockedLayoutFields);
+  if (rejectLockedLayoutFields) assertPresentationShape(sanitized);
+  if (typeof sanitized !== 'object' || sanitized === null || Array.isArray(sanitized)) throw new Error('Presentation must be an object');
+
+  const source = sanitized as Record<string, unknown>;
   const backgroundSource = (source.background ?? {}) as Record<string, unknown>;
   const textSource = (source.text ?? {}) as Record<string, unknown>;
   const ctaSource = (source.cta ?? {}) as Record<string, unknown>;
@@ -484,12 +667,9 @@ function normalizePresentation(value: unknown): AnimatedHeroPresentation | undef
         titleColor: optionalHex(textSource.titleColor, 'text.titleColor'),
         subtitleColor: optionalHex(textSource.subtitleColor, 'text.subtitleColor'),
         fontFamily: optionalString(textSource.fontFamily, 'text.fontFamily', 100),
-        eyebrowFontSize: optionalNumber(textSource.eyebrowFontSize, 'text.eyebrowFontSize', 7, 32),
-        eyebrowFontWeight: optionalFontWeight(textSource.eyebrowFontWeight, 'text.eyebrowFontWeight'),
-        titleFontSize: optionalNumber(textSource.titleFontSize, 'text.titleFontSize', 14, 48),
-        titleFontWeight: optionalFontWeight(textSource.titleFontWeight, 'text.titleFontWeight'),
-        subtitleFontSize: optionalNumber(textSource.subtitleFontSize, 'text.subtitleFontSize', 8, 24),
-        subtitleFontWeight: optionalFontWeight(textSource.subtitleFontWeight, 'text.subtitleFontWeight'),
+            eyebrowFontWeight: optionalFontWeight(textSource.eyebrowFontWeight, 'text.eyebrowFontWeight'),
+            titleFontWeight: optionalFontWeight(textSource.titleFontWeight, 'text.titleFontWeight'),
+            subtitleFontWeight: optionalFontWeight(textSource.subtitleFontWeight, 'text.subtitleFontWeight'),
         alignment:
           textSource.alignment === 'center' || textSource.alignment === 'right'
             ? textSource.alignment
@@ -501,17 +681,6 @@ function normalizePresentation(value: unknown): AnimatedHeroPresentation | undef
     ? {
         // Native CTA overlay is intentionally disabled. Hero actions remain separately configurable.
         enabled: false,
-        text: optionalString(ctaSource.text, 'cta.text', 80),
-        backgroundColor: optionalHex(ctaSource.backgroundColor, 'cta.backgroundColor'),
-        textColor: optionalHex(ctaSource.textColor, 'cta.textColor'),
-        borderColor: optionalHex(ctaSource.borderColor, 'cta.borderColor'),
-        borderWidth: optionalNumber(ctaSource.borderWidth, 'cta.borderWidth', 0, 8),
-        radius: optionalNumber(ctaSource.radius, 'cta.radius', 0, 40),
-        height: optionalNumber(ctaSource.height, 'cta.height', 30, 72),
-        paddingHorizontal: optionalNumber(ctaSource.paddingHorizontal, 'cta.paddingHorizontal', 6, 40),
-        paddingVertical: optionalNumber(ctaSource.paddingVertical, 'cta.paddingVertical', 4, 24),
-        fontSize: optionalNumber(ctaSource.fontSize, 'cta.fontSize', 8, 24),
-        fontWeight: optionalFontWeight(ctaSource.fontWeight, 'cta.fontWeight'),
         action: normalizeAction(ctaSource.action),
       }
     : undefined;
@@ -533,7 +702,6 @@ function normalizePresentation(value: unknown): AnimatedHeroPresentation | undef
     ? {
         labelColor: optionalHex(categoriesSource.labelColor, 'categories.labelColor'),
         iconColor: optionalHex(categoriesSource.iconColor, 'categories.iconColor'),
-        iconSize: optionalNumber(categoriesSource.iconSize, 'categories.iconSize', 12, 40),
         chipBackgroundColor: optionalHex(categoriesSource.chipBackgroundColor, 'categories.chipBackgroundColor'),
         chipBorderColor: optionalHex(categoriesSource.chipBorderColor, 'categories.chipBorderColor'),
         states: normalizeStateMap(categoriesSource.states, 'categories.states'),
@@ -658,7 +826,7 @@ export async function getAnimatedHeroAreaConfig(): Promise<AnimatedHeroAreaConfi
 export async function updateAnimatedHeroAreaConfig(
   presentation: unknown,
 ): Promise<AnimatedHeroAreaConfigPublic> {
-  const normalized = normalizePresentation(presentation);
+  const normalized = normalizePresentation(presentation, true);
   const item = await AnimatedHeroAreaConfigModel.findOneAndUpdate(
     {key: 'default'},
     {key: 'default', presentation: normalized},
@@ -685,7 +853,7 @@ export async function createAnimatedHero(data: AnimatedHeroInput) {
   const startsAt = normalizeOptionalDate(data.startsAt, 'startsAt');
   const endsAt = normalizeOptionalDate(data.endsAt, 'endsAt');
   validateWindow(startsAt, endsAt);
-  const presentation = normalizePresentation(data.presentation);
+  const presentation = normalizePresentation(data.presentation, true);
 
   const item = await AnimatedHeroModel.create({
     id,
@@ -763,7 +931,7 @@ export async function updateAnimatedHero(id: string, data: AnimatedHeroUpdate) {
   const presentation =
     data.presentation === undefined
       ? current.presentation
-      : normalizePresentation(data.presentation);
+      : normalizePresentation(data.presentation, true);
 
   const hasAssetPatch =
     data.assetKey !== undefined ||

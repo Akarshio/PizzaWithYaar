@@ -106,28 +106,15 @@ export interface AnimatedHeroTextConfig {
   titleColor?: string;
   subtitleColor?: string;
   fontFamily?: string;
-  eyebrowFontSize?: number;
   eyebrowFontWeight?: AnimatedHeroFontWeight;
-  titleFontSize?: number;
   titleFontWeight?: AnimatedHeroFontWeight;
-  subtitleFontSize?: number;
   subtitleFontWeight?: AnimatedHeroFontWeight;
   alignment?: 'left' | 'center' | 'right';
 }
 
 export interface AnimatedHeroCtaConfig {
-  enabled?: boolean;
-  text?: string;
-  backgroundColor?: string;
-  textColor?: string;
-  borderColor?: string;
-  borderWidth?: number;
-  radius?: number;
-  height?: number;
-  paddingHorizontal?: number;
-  paddingVertical?: number;
-  fontSize?: number;
-  fontWeight?: AnimatedHeroFontWeight;
+  // Native CTA remains disabled. Action is retained only for legacy fallback.
+  enabled?: false;
   action?: AnimatedHeroAction;
 }
 
@@ -139,7 +126,6 @@ export interface AnimatedHeroCategoryItemState {
 }
 
 export interface AnimatedHeroCategoryStateConfig extends AnimatedHeroCategoryItemState {
-  iconSize?: number;
   iconOverrides?: Array<{key: string; icon: string}>;
   chipBackgroundColor?: string;
   chipBorderColor?: string;
@@ -152,7 +138,6 @@ export interface AnimatedHeroCategoryConfig {
   // Legacy fallback fields remain accepted for backward compatibility.
   labelColor?: string;
   iconColor?: string;
-  iconSize?: number;
   chipBackgroundColor?: string;
   chipBorderColor?: string;
   iconOverrides?: Array<{key: string; icon: string}>;
@@ -180,7 +165,6 @@ export interface AnimatedHeroVisualStateConfig {
   iconBackgroundColor?: string;
   activeIconBackgroundColor?: string;
   icon?: string;
-  iconSize?: number;
   borderColor?: string;
   activeBorderColor?: string;
   radius?: number;
