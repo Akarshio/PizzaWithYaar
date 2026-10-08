@@ -64,6 +64,31 @@ export type AnimatedHeroVisualStateKey =
   | 'lightNoHero'
   | 'darkNoHero';
 
+export type AnimatedHeroAnimationAreaBackgroundMediaType =
+  | 'png'
+  | 'webp'
+  | 'gif'
+  | 'lottie-json'
+  | 'dotlottie';
+
+export interface AnimatedHeroAnimationAreaBackground {
+  type:
+    | 'solid'
+    | 'gradient'
+    | AnimatedHeroAnimationAreaBackgroundMediaType;
+  color?: string;
+  startColor?: string;
+  endColor?: string;
+  angle?: number;
+  assetUrl?: string;
+}
+
+export interface AnimatedHeroAnimationAreaConfig {
+  fixedAspectRatio?: number;
+  foregroundMaxWidth?: number;
+  background?: AnimatedHeroAnimationAreaBackground;
+}
+
 export interface AnimatedHeroSurfaceStateConfig {
   /** Background appearance only. Liquid Glass/backdrop blur is intentionally unsupported. */
   mode?: 'transparent' | 'solid' | 'gradient';
@@ -76,23 +101,6 @@ export interface AnimatedHeroSurfaceStateConfig {
 
 export interface AnimatedHeroSurfaceConfig extends AnimatedHeroSurfaceStateConfig {
   states?: Partial<Record<AnimatedHeroVisualStateKey, AnimatedHeroSurfaceStateConfig>>;
-}
-
-export interface AnimatedHeroAnimationAreaConfig {
-  fixedAspectRatio?: number;
-  foregroundMaxWidth?: number;
-}
-
-export interface AnimatedHeroDistancePillConfig {
-  backgroundColor?: string;
-  textColor?: string;
-}
-
-export interface AnimatedHeroCartCardConfig {
-  backgroundColor?: string;
-  textColor?: string;
-  iconColor?: string;
-  iconOutlineColor?: string;
 }
 
 export interface AnimatedHeroBackground {
@@ -136,6 +144,18 @@ export interface AnimatedHeroCategoryStateConfig {
 export interface AnimatedHeroCategoryConfig {
   states?: Partial<Record<AnimatedHeroVisualStateKey, AnimatedHeroCategoryStateConfig>>;
   labelColor?: string;
+  iconOutlineColor?: string;
+}
+
+export interface AnimatedHeroDistancePillConfig {
+  backgroundColor?: string;
+  textColor?: string;
+}
+
+export interface AnimatedHeroCartCardConfig {
+  backgroundColor?: string;
+  textColor?: string;
+  iconColor?: string;
   iconOutlineColor?: string;
 }
 
@@ -186,9 +206,9 @@ export interface AnimatedHeroPresentation {
   header?: AnimatedHeroHeaderConfig;
   categories?: AnimatedHeroCategoryConfig;
   quickTakeawayParent?: AnimatedHeroSurfaceConfig;
-  animationArea?: AnimatedHeroAnimationAreaConfig;
   distancePill?: AnimatedHeroDistancePillConfig;
   cartCard?: AnimatedHeroCartCardConfig;
+  animationArea?: AnimatedHeroAnimationAreaConfig;
 }
 
 export interface AnimatedHero {

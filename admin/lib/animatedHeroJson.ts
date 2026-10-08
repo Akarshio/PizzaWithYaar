@@ -126,14 +126,6 @@ function validateAction(value: unknown, path: string): void {
   }
 }
 
-function validateAnimationArea(value: unknown): void {
-  if (value === undefined || value === null) return;
-  const source = assertObject(value, 'animationArea');
-  assertKeys(source, new Set(['fixedAspectRatio', 'foregroundMaxWidth']), 'animationArea');
-  assertNumber(source.fixedAspectRatio, 'animationArea.fixedAspectRatio', 1, 5);
-  assertNumber(source.foregroundMaxWidth, 'animationArea.foregroundMaxWidth', 200, 2000);
-}
-
 function validateSurface(value: unknown, path: string): void {
   if (value === undefined || value === null) return;
   const source = assertObject(value, path);
@@ -231,6 +223,44 @@ function validateCartCard(value: unknown): void {
   }
 }
 
+function validateAnimationAreaBackground(value: unknown): void {
+  if (value === undefined || value === null) return;
+  const source = assertObject(value, 'animationArea.background');
+  assertKeys(source, new Set(['type', 'color', 'startColor', 'endColor', 'angle', 'assetUrl']), 'animationArea.background');
+  assertEnum(source.type, 'animationArea.background.type', ['solid', 'gradient', 'png', 'webp', 'gif', 'lottie-json', 'dotlottie']);
+  const media = ['png', 'webp', 'gif', 'lottie-json', 'dotlottie'].includes(String(source.type));
+
+  if (media) {
+    for (const field of ['color', 'startColor', 'endColor', 'angle']) {
+      if (source[field] !== undefined && source[field] !== null && source[field] !== '') {
+        fail(`animationArea.background.${field}`, 'is only valid for solid or gradient backgrounds');
+      }
+    }
+    if (typeof source.assetUrl !== 'string' || !source.assetUrl.trim()) {
+      fail('animationArea.background.assetUrl', 'is required for media backgrounds');
+    }
+    if (source.assetUrl.trim().length > 1000 || !/^https:\/\//i.test(source.assetUrl.trim())) {
+      fail('animationArea.background.assetUrl', 'must be an HTTPS URL of 1000 characters or fewer');
+    }
+    return;
+  }
+
+  if (source.assetUrl !== undefined && source.assetUrl !== null && source.assetUrl !== '') {
+    fail('animationArea.background.assetUrl', 'is only valid for media backgrounds');
+  }
+  for (const field of ['color', 'startColor', 'endColor']) assertHex(source[field], `animationArea.background.${field}`);
+  assertNumber(source.angle, 'animationArea.background.angle', 0, 360);
+}
+
+function validateAnimationArea(value: unknown): void {
+  if (value === undefined || value === null) return;
+  const source = assertObject(value, 'animationArea');
+  assertKeys(source, new Set(['fixedAspectRatio', 'foregroundMaxWidth', 'background']), 'animationArea');
+  assertNumber(source.fixedAspectRatio, 'animationArea.fixedAspectRatio', 1, 5);
+  assertNumber(source.foregroundMaxWidth, 'animationArea.foregroundMaxWidth', 200, 2000);
+  validateAnimationAreaBackground(source.background);
+}
+
 function validateCta(value: unknown): void {
   if (value === undefined || value === null) return;
   const source = assertObject(value, 'cta');
@@ -249,9 +279,9 @@ export function validateAnimatedHeroPresentationJson(value: unknown): AnimatedHe
   if (source.heroAction !== undefined) validateAction(source.heroAction, 'heroAction');
   validateHeader(source.header);
   validateCategories(source.categories);
-  validateAnimationArea(source.animationArea);
   validateDistancePill(source.distancePill);
   validateCartCard(source.cartCard);
+  validateAnimationArea(source.animationArea);
   validateSurface(source.quickTakeawayParent, 'quickTakeawayParent');
   return source as AnimatedHeroPresentation;
 }
@@ -331,9 +361,9 @@ export function createAnimatedHeroJsonTemplate(): string {
       presentation: {
         background: {type: 'solid', color: '#241215'},
         text: {alignment: 'left'},
+        animationArea: {},
         heroAction: {type: 'menu'},
         cta: {enabled: false},
-        animationArea: {fixedAspectRatio: 2.4, foregroundMaxWidth: 720},
         distancePill: {backgroundColor: '#FFF1F3', textColor: '#6B2E0F'},
         cartCard: {backgroundColor: '#FFFFFF', textColor: '#FFFFFF', iconColor: '#1B1B1F', iconOutlineColor: '#1B1B1F'},
       },

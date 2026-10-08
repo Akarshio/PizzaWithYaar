@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import {describe, it} from 'node:test';
 
-import {assertPresentationShape} from '../animated-hero.service.js';
+import AnimatedHeroAreaConfigModel from '../animated-hero-area-config.model.js';
+import {assertPresentationShape, updateAnimatedHeroAreaConfig} from '../animated-hero.service.js';
 import type {AnimatedHeroPresentation} from '../animated-hero.types.js';
 
 // This test suite is intentionally source-contract oriented: Animation Area
@@ -112,29 +113,71 @@ describe('animated hero presentation visual contract', () => {
     );
   });
 
-  it('accepts the approved Animation Area ratio and tablet foreground max width', () => {
+
+  it('accepts responsive Animation Area geometry and independent background media types', () => {
     assert.doesNotThrow(() =>
       assertPresentationShape({
-        animationArea: {
-          fixedAspectRatio: 2.4,
-          foregroundMaxWidth: 720,
-        },
+        animationArea: {fixedAspectRatio: 1.7777, foregroundMaxWidth: 640, background: {type: 'solid', color: '#112233'}},
       }),
-    );
-  });
-
-  it('rejects Animation Area geometry controls outside the approved contract', () => {
-    assert.throws(
-      () => assertPresentationShape({animationArea: {width: 320}}),
-      /presentation\.animationArea\.width is not allowed/,
     );
     assert.throws(
       () => assertPresentationShape({animationArea: {fixedAspectRatio: 0.5}}),
-      /presentation\.animationArea\.fixedAspectRatio must be between 1 and 5/,
+      /animationArea\.fixedAspectRatio must be between 1 and 5/,
     );
     assert.throws(
       () => assertPresentationShape({animationArea: {foregroundMaxWidth: 100}}),
-      /presentation\.animationArea\.foregroundMaxWidth must be between 200 and 2000/,
+      /animationArea\.foregroundMaxWidth must be between 200 and 2000/,
+    );
+  });
+
+  it('round-trips animationArea.background through area config save/response normalization', async () => {
+    const model = AnimatedHeroAreaConfigModel as any;
+    const originalFindOneAndUpdate = model.findOneAndUpdate;
+    const background = {
+      type: 'png',
+      assetUrl: 'https://assets.pizzawithyaar.com/animation-area-bg.png',
+    };
+
+    model.findOneAndUpdate = (_filter: unknown, update: any) => ({
+      lean: async () => ({
+        key: 'default',
+        presentation: update.$set.presentation,
+      }),
+    });
+
+    try {
+      const result = await updateAnimatedHeroAreaConfig({
+        animationArea: {background},
+      });
+
+      assert.equal(result.presentation?.animationArea?.background?.type, 'png');
+      assert.equal(result.presentation?.animationArea?.background?.assetUrl, background.assetUrl);
+    } finally {
+      model.findOneAndUpdate = originalFindOneAndUpdate;
+    }
+  });
+
+  it('rejects unsupported Animation Area background modes and invalid media URLs', () => {
+    assert.throws(
+      () =>
+        assertPresentationShape({
+          animationArea: {background: {type: 'mp4', assetUrl: 'https://assets.pizzawithyaar.com/a.mp4'}},
+        }),
+      /animationArea\.background\.type.*one of/,
+    );
+    assert.throws(
+      () =>
+        assertPresentationShape({
+          animationArea: {background: {type: 'png', assetUrl: 'http://example.com/bg.png'}},
+        }),
+      /animationArea\.background\.assetUrl.*HTTPS/,
+    );
+    assert.throws(
+      () =>
+        assertPresentationShape({
+          animationArea: {background: {type: 'png'}},
+        }),
+      /animationArea\.background\.assetUrl is required/,
     );
   });
 

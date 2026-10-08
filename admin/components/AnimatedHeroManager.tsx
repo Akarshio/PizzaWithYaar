@@ -24,6 +24,7 @@ import {
   updateAnimatedHeroAreaConfig,
   type AnimatedHero,
   type AnimatedHeroAction,
+  type AnimatedHeroAnimationAreaConfig,
   type AnimatedHeroInput,
   type AnimatedHeroFontWeight,
   type AnimatedHeroMediaType,
@@ -31,7 +32,6 @@ import {
   type AnimatedHeroSurfaceConfig,
   type AnimatedHeroSurfaceStateConfig,
   type AnimatedHeroCategoryStateConfig,
-  type AnimatedHeroAnimationAreaConfig,
   type AnimatedHeroVisualStateKey,
 } from '../lib/animatedHeroApi';
 
@@ -118,11 +118,6 @@ const DEFAULT_CART_CARD = {
   iconColor: '#1B1B1F',
   iconOutlineColor: '#1B1B1F',
 };
-const DEFAULT_ANIMATION_AREA: AnimatedHeroAnimationAreaConfig = {
-  fixedAspectRatio: 2.4,
-  foregroundMaxWidth: 720,
-};
-
 
 const ANIMATION_VISUAL_STATES: Array<{
   key: AnimatedHeroVisualStateKey;
@@ -134,6 +129,8 @@ const ANIMATION_VISUAL_STATES: Array<{
   {key: 'lightNoHero', label: 'Light + No Hero', description: 'Light theme without an active hero'},
   {key: 'darkNoHero', label: 'Dark + No Hero', description: 'Dark theme without an active hero'},
 ];
+
+const DEFAULT_ANIMATION_AREA: AnimatedHeroAnimationAreaConfig = {};
 
 const DEFAULT_PRESENTATION: AnimatedHeroPresentation = {
   background: {
@@ -173,7 +170,6 @@ const DEFAULT_PRESENTATION: AnimatedHeroPresentation = {
       darkNoHero: {iconOutlineColor: '#FFFFFF', labelColor: '#FFFFFF'},
     },
   },
-  animationArea: structuredClone(DEFAULT_ANIMATION_AREA),
   quickTakeawayParent: {
     ...DEFAULT_PARENT_BACKGROUND,
     states: {
@@ -186,11 +182,10 @@ const DEFAULT_PRESENTATION: AnimatedHeroPresentation = {
 };
 
 const DEFAULT_AREA_PRESENTATION: AnimatedHeroPresentation = {
-  background: structuredClone(DEFAULT_PRESENTATION.background),
+  animationArea: structuredClone(DEFAULT_ANIMATION_AREA),
   header: structuredClone(DEFAULT_PRESENTATION.header),
   categories: structuredClone(DEFAULT_PRESENTATION.categories),
   quickTakeawayParent: structuredClone(DEFAULT_PRESENTATION.quickTakeawayParent),
-  animationArea: structuredClone(DEFAULT_ANIMATION_AREA),
   cta: {enabled: false},
 };
 
@@ -243,6 +238,15 @@ const inferMediaType = (file: File): AnimatedHeroMediaType => {
   if (name.endsWith('.png')) return 'png';
   if (name.endsWith('.mp4')) return 'mp4';
   throw new Error('Unsupported hero file. Use Lottie JSON, .lottie, GIF, static PNG or MP4.');
+};
+
+const readLottieAspectRatio = async (file: File): Promise<number | null> => {
+  const payload = JSON.parse(await file.text()) as {w?: unknown; h?: unknown};
+  const width = Number(payload.w);
+  const height = Number(payload.h);
+  return Number.isFinite(width) && width > 0 && Number.isFinite(height) && height > 0
+    ? width / height
+    : null;
 };
 
 const normalizeHex = (value: string | undefined, fallback = '#FFFFFF') => {
@@ -494,9 +498,9 @@ function PreviewIcon({name, color = '#222222', size = 18}: {name: string; color?
   );
 }
 
-function previewHeroHeight(width: number, fixedAspectRatio = 2.4): number {
-  const ratio = Number.isFinite(fixedAspectRatio) ? Math.min(5, Math.max(1, fixedAspectRatio)) : 2.4;
-  return Math.max(1, Math.round(width / ratio));
+function previewHeroHeight(width: number, aspectRatio?: number): number {
+  const ratio = Number(aspectRatio);
+  return Number.isFinite(ratio) && ratio > 0 ? Math.max(1, Math.round(width / ratio)) : 0;
 }
 
 function PreviewFrame({
@@ -514,11 +518,22 @@ function PreviewFrame({
   stateKey: AnimatedHeroVisualStateKey;
   heroPresent: boolean;
 }) {
-  const background = presentation.background;
-  const isGradient = background?.type === 'gradient';
-  const heroBackground = isGradient
-    ? `linear-gradient(${toCssGradientAngle(background?.angle ?? 90)}deg, ${normalizeHex(background?.startColor ?? background?.color ?? '#241215')}, ${normalizeHex(background?.endColor ?? background?.color ?? '#4B1E2B')})`
-    : normalizeHex(background?.color ?? '#241215');
+  const configuredAnimationBackground = presentation.animationArea?.background;
+  const isMediaBackground = Boolean(configuredAnimationBackground && ['png', 'webp', 'gif', 'lottie-json', 'dotlottie'].includes(configuredAnimationBackground.type));
+  const legacyBackground = presentation.background;
+  const isLegacyGradient = legacyBackground?.type === 'gradient';
+  const legacyHeroBackground = isLegacyGradient
+    ? `linear-gradient(${toCssGradientAngle(legacyBackground?.angle ?? 90)}deg, ${normalizeHex(legacyBackground?.startColor ?? legacyBackground?.color ?? '#FFFFFF')}, ${normalizeHex(legacyBackground?.endColor ?? legacyBackground?.color ?? '#FFFFFF')})`
+    : normalizeHex(legacyBackground?.color ?? '#FFFFFF');
+  const isAnimationAreaGradient = configuredAnimationBackground?.type === 'gradient';
+  const animationAreaBackground = isAnimationAreaGradient
+    ? `linear-gradient(${toCssGradientAngle(configuredAnimationBackground?.angle ?? 90)}deg, ${normalizeHex(configuredAnimationBackground?.startColor ?? configuredAnimationBackground?.color ?? '#FFFFFF')}, ${normalizeHex(configuredAnimationBackground?.endColor ?? configuredAnimationBackground?.color ?? '#FFFFFF')})`
+    : configuredAnimationBackground?.type === 'solid'
+      ? normalizeHex(configuredAnimationBackground.color ?? '#FFFFFF')
+      : undefined;
+  const mediaBackgroundStyle = isMediaBackground && configuredAnimationBackground?.assetUrl
+    ? {backgroundImage: `url(${configuredAnimationBackground.assetUrl})`, backgroundSize: 'cover' as const, backgroundPosition: 'center'}
+    : undefined;
   const text = heroPresent ? presentation.text : undefined;
   const categoryConfig = presentation.categories?.states?.[stateKey] ?? presentation.categories;
   const headerConfig = presentation.header?.states?.[stateKey] ?? presentation.header;
@@ -533,13 +548,12 @@ function PreviewFrame({
     : parentMode === 'gradient'
       ? `linear-gradient(${toCssGradientAngle(parent?.gradientAngle ?? 90)}deg, ${parentStart}${Math.round(parentOpacity * 255).toString(16).padStart(2, '0')}, ${parentEnd}${Math.round(parentOpacity * 255).toString(16).padStart(2, '0')})`
       : 'transparent';
-  const fixedAspectRatio = presentation.animationArea?.fixedAspectRatio ?? 2.4;
-  const foregroundMaxWidth = presentation.animationArea?.foregroundMaxWidth ?? 720;
-  const heroHeight = previewHeroHeight(width, fixedAspectRatio);
+  const heroHeight = previewHeroHeight(width, presentation.animationArea?.fixedAspectRatio);
+  const foregroundMaxWidth = Math.min(width, presentation.animationArea?.foregroundMaxWidth ?? width);
 
   return (
     <div className="overflow-hidden rounded-[28px] border border-zinc-200 shadow-sm" style={{width, maxWidth: '100%'}}>
-      <div style={{background: heroBackground, minHeight: heroPresent ? heroHeight + 190 : 220}}>
+      <div style={{background: legacyHeroBackground, minHeight: heroPresent ? heroHeight + 190 : 220}}>
         <div className="flex items-center justify-between px-4 py-3">
           <div>
             <div className="text-[9px] font-black" style={{color: headerConfig?.textColor ?? '#222'}}>DELIVERY</div>
@@ -584,23 +598,28 @@ function PreviewFrame({
           ))}
         </div>
 
-        <div className="relative overflow-hidden px-0" style={{height: heroPresent ? heroHeight : 96}}>
-          {heroPresent && mediaUrl ? (
-            <div className="relative mx-auto h-full w-full overflow-hidden" style={{maxWidth: Math.min(width, foregroundMaxWidth)}}>
-              <PreviewMedia url={mediaUrl} mediaType={mediaType} />
-            </div>
-          ) : (
-            <div className="flex h-full items-center justify-center px-4 text-xs font-black" style={{color: headerConfig?.textColor ?? '#777'}}>
-              No active hero — testing Light/Dark no-hero state
-            </div>
-          )}
-          {text ? (
-            <div className={`pointer-events-none absolute inset-0 flex flex-col justify-center px-4 ${text.alignment === 'center' ? 'items-center text-center' : text.alignment === 'right' ? 'items-end text-right' : 'items-start text-left'}`}>
-              {text.eyebrow ? <div style={{color: normalizeHex(text.eyebrowColor ?? text.titleColor ?? text.color ?? '#FFFFFF'), fontSize: 10, fontWeight: text.eyebrowFontWeight ?? 900, fontFamily: text.fontFamily || undefined}}>{text.eyebrow}</div> : null}
-              {text.title ? <div style={{color: normalizeHex(text.titleColor ?? text.color ?? '#FFFFFF'), fontSize: 28, fontWeight: text.titleFontWeight ?? 900, fontFamily: text.fontFamily || undefined}}>{text.title}</div> : null}
-              {text.subtitle ? <div className="mt-1 max-w-[90%] text-[10px] font-semibold" style={{color: normalizeHex(text.subtitleColor ?? text.color ?? '#FFFFFF'), fontSize: 12, fontWeight: text.subtitleFontWeight ?? 600, fontFamily: text.fontFamily || undefined}}>{text.subtitle}</div> : null}
-            </div>
-          ) : null}
+        <div
+          className="relative w-full overflow-hidden"
+          style={{
+            height: heroPresent ? heroHeight : 96,
+            background: animationAreaBackground ?? 'transparent',
+            ...mediaBackgroundStyle,
+          }}
+        >
+          <div className="relative mx-auto h-full overflow-hidden px-0" style={{width: foregroundMaxWidth, maxWidth: '100%'}}>
+            {heroPresent && mediaUrl ? <PreviewMedia url={mediaUrl} mediaType={mediaType} /> : (
+              <div className="flex h-full items-center justify-center px-4 text-xs font-black" style={{color: headerConfig?.textColor ?? '#777'}}>
+                No active hero — testing Light/Dark no-hero state
+              </div>
+            )}
+            {text ? (
+              <div className={`pointer-events-none absolute inset-0 flex flex-col justify-center px-4 ${text.alignment === 'center' ? 'items-center text-center' : text.alignment === 'right' ? 'items-end text-right' : 'items-start text-left'}`}>
+                {text.eyebrow ? <div style={{color: normalizeHex(text.eyebrowColor ?? text.titleColor ?? text.color ?? '#FFFFFF'), fontSize: 10, fontWeight: text.eyebrowFontWeight ?? 900, fontFamily: text.fontFamily || undefined}}>{text.eyebrow}</div> : null}
+                {text.title ? <div style={{color: normalizeHex(text.titleColor ?? text.color ?? '#FFFFFF'), fontSize: 28, fontWeight: text.titleFontWeight ?? 900, fontFamily: text.fontFamily || undefined}}>{text.title}</div> : null}
+                {text.subtitle ? <div className="mt-1 max-w-[90%] text-[10px] font-semibold" style={{color: normalizeHex(text.subtitleColor ?? text.color ?? '#FFFFFF'), fontSize: 12, fontWeight: text.subtitleFontWeight ?? 600, fontFamily: text.fontFamily || undefined}}>{text.subtitle}</div> : null}
+              </div>
+            ) : null}
+          </div>
         </div>
       </div>
     </div>
@@ -610,11 +629,23 @@ function PreviewFrame({
 function ensureAreaStateDefaults(value: AnimatedHeroPresentation): AnimatedHeroPresentation {
   const parentBase: AnimatedHeroSurfaceConfig = value.quickTakeawayParent ?? DEFAULT_PRESENTATION.quickTakeawayParent ?? {};
   const parentDefaults = DEFAULT_PRESENTATION.quickTakeawayParent?.states ?? {};
+  const currentArea = value.animationArea ?? {};
+  const legacyBackground = value.background;
+  const migratedBackground = currentArea.background ?? (legacyBackground
+    ? {
+        type: legacyBackground.type ?? 'solid',
+        color: legacyBackground.color,
+        startColor: legacyBackground.startColor,
+        endColor: legacyBackground.endColor,
+        angle: legacyBackground.angle,
+      }
+    : undefined);
+
   return {
     ...value,
     animationArea: {
-      ...DEFAULT_ANIMATION_AREA,
-      ...(value.animationArea ?? {}),
+      ...currentArea,
+      ...(migratedBackground ? {background: migratedBackground} : {}),
     },
     quickTakeawayParent: {
       ...parentBase,
@@ -723,27 +754,26 @@ export default function AnimatedHeroManager() {
   };
 
   const getAreaPresentationForJson = (source: AnimatedHeroPresentation): AnimatedHeroPresentation => ({
-    background: source.background,
     header: source.header,
     categories: source.categories,
     quickTakeawayParent: source.quickTakeawayParent,
-    animationArea: source.animationArea,
     distancePill: source.distancePill,
     cartCard: source.cartCard,
+    animationArea: source.animationArea,
     cta: {...(source.cta ?? {}), enabled: false},
   });
 
   const getCompletePresentationForJson = (): AnimatedHeroPresentation => ({
     ...getAreaPresentationForJson(areaPresentation),
     ...presentation,
-    background: areaPresentation.background ?? presentation.background,
+    background: presentation.background,
     header: areaPresentation.header ?? presentation.header,
     categories: areaPresentation.categories ?? presentation.categories,
     quickTakeawayParent: areaPresentation.quickTakeawayParent ?? presentation.quickTakeawayParent,
-    animationArea: areaPresentation.animationArea ?? presentation.animationArea,
     cta: {...(presentation.cta ?? areaPresentation.cta ?? {}), enabled: false},
     heroAction: presentation.heroAction ?? areaPresentation.heroAction,
     text: presentation.text ?? areaPresentation.text,
+    animationArea: areaPresentation.animationArea ?? presentation.animationArea,
   });
 
   const getCurrentHeroJsonDocument = (): AnimatedHeroJsonDocument => {
@@ -1067,6 +1097,7 @@ export default function AnimatedHeroManager() {
       const heroPresentation: AnimatedHeroPresentation = {...(form.presentation ?? {})};
       delete heroPresentation.distancePill;
       delete heroPresentation.cartCard;
+      delete heroPresentation.animationArea;
       const payload: AnimatedHeroInput = {
         id: form.id.trim(),
         name: form.name.trim(),
@@ -1279,43 +1310,110 @@ export default function AnimatedHeroManager() {
 
         <div className="grid gap-4 lg:grid-cols-2">
           <div className="rounded-2xl border border-zinc-200 p-4">
-            <p className="text-sm font-black text-zinc-900">Common background</p>
+            <p className="text-sm font-black text-zinc-900">Animation Area background</p>
+            <p className="mt-1 text-xs text-zinc-500">Independent full-area background. Media fills the complete Animation Area with cover behavior; the foreground remains a separate transparent asset.</p>
             <div className="mt-4 space-y-4">
-              <select value={areaPresentation.background?.type ?? 'solid'} onChange={event => updateAreaPresentation({background: {...areaPresentation.background, type: event.target.value === 'gradient' ? 'gradient' : 'solid'}})} className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm">
+              <select
+                value={areaPresentation.animationArea?.background?.type ?? 'solid'}
+                onChange={event => {
+                  const type = event.target.value as NonNullable<AnimatedHeroAnimationAreaConfig['background']>['type'];
+                  updateAreaPresentation({
+                    animationArea: {
+                      ...(areaPresentation.animationArea ?? {}),
+                      background: {
+                        ...(areaPresentation.animationArea?.background ?? {}),
+                        type,
+                      },
+                    },
+                  });
+                }}
+                className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm"
+              >
                 <option value="solid">Solid</option>
                 <option value="gradient">Gradient</option>
+                <option value="png">PNG</option>
+                <option value="webp">WebP</option>
+                <option value="gif">GIF</option>
+                <option value="lottie-json">Lottie JSON</option>
+                <option value="dotlottie">DotLottie</option>
               </select>
-              <ColorField label="Base color" value={areaPresentation.background?.color} onChange={color => updateAreaPresentation({background: {...areaPresentation.background, color}})} />
-              <div className="grid gap-4 sm:grid-cols-2">
-                <ColorField label="Gradient start" value={areaPresentation.background?.startColor} onChange={startColor => updateAreaPresentation({background: {...areaPresentation.background, startColor}})} />
-                <ColorField label="Gradient end" value={areaPresentation.background?.endColor} onChange={endColor => updateAreaPresentation({background: {...areaPresentation.background, endColor}})} />
-              </div>
-              <NumberField label="Gradient angle" value={areaPresentation.background?.angle ?? 90} onChange={angle => updateAreaPresentation({background: {...areaPresentation.background, angle}})} min={0} max={360} />
+
+              {areaPresentation.animationArea?.background?.type === 'solid' ? (
+                <ColorField
+                  label="Background color"
+                  value={areaPresentation.animationArea?.background?.color}
+                  onChange={color => updateAreaPresentation({
+                    animationArea: {
+                      ...(areaPresentation.animationArea ?? {}),
+                      background: {...(areaPresentation.animationArea?.background ?? {type: 'solid'}), type: 'solid', color},
+                    },
+                  })}
+                />
+              ) : null}
+
+              {areaPresentation.animationArea?.background?.type === 'gradient' ? (
+                <>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <ColorField label="Gradient start" value={areaPresentation.animationArea?.background?.startColor} onChange={startColor => updateAreaPresentation({animationArea: {...(areaPresentation.animationArea ?? {}), background: {...(areaPresentation.animationArea?.background ?? {type: 'gradient'}), type: 'gradient', startColor}}})} />
+                    <ColorField label="Gradient end" value={areaPresentation.animationArea?.background?.endColor} onChange={endColor => updateAreaPresentation({animationArea: {...(areaPresentation.animationArea ?? {}), background: {...(areaPresentation.animationArea?.background ?? {type: 'gradient'}), type: 'gradient', endColor}}})} />
+                  </div>
+                  <NumberField label="Gradient angle" value={areaPresentation.animationArea?.background?.angle ?? 90} onChange={angle => updateAreaPresentation({animationArea: {...(areaPresentation.animationArea ?? {}), background: {...(areaPresentation.animationArea?.background ?? {type: 'gradient'}), type: 'gradient', angle}}})} min={0} max={360} />
+                </>
+              ) : null}
+
+              {['png', 'webp', 'gif', 'lottie-json', 'dotlottie'].includes(areaPresentation.animationArea?.background?.type ?? '') ? (
+                <label className="space-y-2">
+                  <span className="text-sm font-bold text-zinc-700">Background asset URL</span>
+                  <input
+                    value={areaPresentation.animationArea?.background?.assetUrl ?? ''}
+                    onChange={event => updateAreaPresentation({animationArea: {...(areaPresentation.animationArea ?? {}), background: {...(areaPresentation.animationArea?.background ?? {type: 'png'}), assetUrl: event.target.value}}})}
+                    className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm outline-none focus:border-pink-400"
+                    placeholder="https://assets.pizzawithyaar.com/..."
+                    inputMode="url"
+                  />
+                  <span className="block text-xs text-zinc-500">Use an existing HTTPS asset from the project media storage. Media is rendered behind the foreground and may be cropped to cover the area.</span>
+                </label>
+              ) : null}
             </div>
           </div>
 
           <div className="rounded-2xl border border-zinc-200 p-4">
-            <p className="text-sm font-black text-zinc-900">Animation Area rendering</p>
-            <p className="mt-1 text-xs text-zinc-500">Portrait-only two-layer rendering: full-width background, fixed aspect-ratio container and centered contain media. Tablet foreground is capped by max width.</p>
+            <p className="text-sm font-black text-zinc-900">Responsive Animation Area geometry</p>
+            <p className="mt-1 text-xs text-zinc-500">One rule only: available width ÷ configured foreground aspect ratio. When the ratio is omitted, Lottie JSON/other supported image assets may provide their intrinsic ratio; there is no device-specific fallback ratio.</p>
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
-              <NumberField
-                label="Fixed aspect ratio (W:H)"
-                value={Number(areaPresentation.animationArea?.fixedAspectRatio ?? DEFAULT_ANIMATION_AREA.fixedAspectRatio)}
-                onChange={fixedAspectRatio => updateAreaPresentation({animationArea: {...DEFAULT_ANIMATION_AREA, ...(areaPresentation.animationArea ?? {}), fixedAspectRatio}})}
-                min={1}
-                max={5}
-                step={0.1}
-              />
-              <NumberField
-                label="Foreground max width"
-                value={Number(areaPresentation.animationArea?.foregroundMaxWidth ?? DEFAULT_ANIMATION_AREA.foregroundMaxWidth)}
-                onChange={foregroundMaxWidth => updateAreaPresentation({animationArea: {...DEFAULT_ANIMATION_AREA, ...(areaPresentation.animationArea ?? {}), foregroundMaxWidth}})}
-                min={200}
-                max={2000}
-                step={1}
-              />
+              <label className="space-y-2">
+                <span className="text-sm font-bold text-zinc-700">Foreground aspect ratio (W:H)</span>
+                <input
+                  type="number"
+                  value={areaPresentation.animationArea?.fixedAspectRatio ?? ''}
+                  onChange={event => {
+                    const raw = event.target.value;
+                    updateAreaPresentation({animationArea: {...(areaPresentation.animationArea ?? {}), fixedAspectRatio: raw === '' ? undefined : Number(raw)}});
+                  }}
+                  min={1}
+                  max={5}
+                  step={0.01}
+                  placeholder="Derived from selected asset when available"
+                  className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm outline-none focus:border-pink-400"
+                />
+              </label>
+              <label className="space-y-2">
+                <span className="text-sm font-bold text-zinc-700">Foreground max width (optional)</span>
+                <input
+                  type="number"
+                  value={areaPresentation.animationArea?.foregroundMaxWidth ?? ''}
+                  onChange={event => {
+                    const raw = event.target.value;
+                    updateAreaPresentation({animationArea: {...(areaPresentation.animationArea ?? {}), foregroundMaxWidth: raw === '' ? undefined : Number(raw)}});
+                  }}
+                  min={200}
+                  max={2000}
+                  step={1}
+                  placeholder="No cap — use full available width"
+                  className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm outline-none focus:border-pink-400"
+                />
+              </label>
             </div>
-            <p className="mt-3 text-[11px] font-semibold text-zinc-500">Background always spans the full container. Foreground media always uses contain; on portrait tablets it is centered and capped by the configured max width.</p>
           </div>
 
           <div className="rounded-2xl border border-zinc-200 p-4">
@@ -1500,7 +1598,32 @@ export default function AnimatedHeroManager() {
                   key={mediaFile?.name ?? 'empty'}
                   type="file"
                   accept={MEDIA_OPTIONS.map(item => item.accept).join(',')}
-                  onChange={event => setMediaFile(event.target.files?.[0] ?? null)}
+                  onChange={async event => {
+                    const file = event.target.files?.[0] ?? null;
+                    setMediaFile(file);
+                    if (!file) return;
+                    let selectedMediaType: AnimatedHeroMediaType;
+                    try {
+                      selectedMediaType = inferMediaType(file);
+                    } catch {
+                      return;
+                    }
+                    if (selectedMediaType !== 'lottie-json') return;
+                    try {
+                      const ratio = await readLottieAspectRatio(file);
+                      if (ratio && !areaPresentation.animationArea?.fixedAspectRatio) {
+                        updateAreaPresentation({
+                          animationArea: {
+                            ...(areaPresentation.animationArea ?? {}),
+                            fixedAspectRatio: ratio,
+                          },
+                        });
+                      }
+                    } catch {
+                      // Upload validation remains responsible for the asset itself;
+                      // a missing intrinsic ratio simply leaves the field configurable.
+                    }
+                  }}
                   className="block w-full rounded-2xl border border-dashed border-zinc-300 bg-zinc-50 px-4 py-5 text-sm"
                 />
                 <p className="text-xs text-zinc-500">
@@ -1512,7 +1635,7 @@ export default function AnimatedHeroManager() {
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                   <div>
                     <p className="text-sm font-black text-zinc-900">ONE JSON — complete hero configuration</p>
-                    <p className="mt-1 text-xs text-zinc-600">Import one JSON document to populate Hero ID, name, enabled state, start/end window, priority, mediaType and the complete presentation. Media binary stays separate; layout dimensions remain locked except for the approved fixed aspect ratio and portrait-tablet foreground max width.</p>
+                    <p className="mt-1 text-xs text-zinc-600">Import one JSON document to populate Hero ID, name, enabled state, start/end window, priority, mediaType and the complete presentation. Media binary stays separate; layout dimensions remain locked to the legacy implementation.</p>
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <input
@@ -1536,7 +1659,7 @@ export default function AnimatedHeroManager() {
                   placeholder='Paste complete hero JSON here…'
                 />
                 {jsonError ? <p className="mt-2 text-xs font-semibold text-red-700">{jsonError}</p> : null}
-                <p className="mt-2 text-[11px] font-semibold text-zinc-500">Expected root: heroId, name, enabled, start, end, priority, mediaType, presentation. Arbitrary width/height/spacing/padding/margin/icon-size/text-size controls remain unsupported. Only fixed aspect ratio and portrait-tablet foreground max width are configurable. Media binary is never embedded in JSON.</p>
+                <p className="mt-2 text-[11px] font-semibold text-zinc-500">Expected root: heroId, name, enabled, start, end, priority, mediaType, presentation. Width, height, spacing, padding, margin, icon size and text size are intentionally unsupported. Media binary is never embedded in JSON.</p>
                 <p className="mt-1 text-[11px] font-semibold text-zinc-500">Declared media type: {jsonMediaType ?? (mediaFile ? inferMediaType(mediaFile) : editing?.mediaType ?? 'not set')} · Selected binary: {mediaFile?.name ?? 'none'}</p>
               </section>
 
@@ -1727,8 +1850,8 @@ export default function AnimatedHeroManager() {
                 </div>
                 <div className="mb-4 rounded-2xl bg-white/70 px-3 py-2 text-xs font-semibold text-zinc-600">Preview state: {ANIMATION_VISUAL_STATES.find(state => state.key === previewStateKey)?.label}</div>
                 <div className="grid gap-5 xl:grid-cols-[320px_1fr]">
-                  <PreviewFrame width={320} presentation={{...areaPresentation, ...presentation, background: areaPresentation.background, header: areaPresentation.header, categories: areaPresentation.categories, quickTakeawayParent: areaPresentation.quickTakeawayParent, animationArea: areaPresentation.animationArea, cta: {enabled: false}, heroAction: presentation.heroAction}} mediaUrl={previewUrl} mediaType={mediaTypeForPreview} stateKey={previewStateKey} heroPresent={Boolean(previewUrl && mediaTypeForPreview)} />
-                  <PreviewFrame width={440} presentation={{...areaPresentation, ...presentation, background: areaPresentation.background, header: areaPresentation.header, categories: areaPresentation.categories, quickTakeawayParent: areaPresentation.quickTakeawayParent, animationArea: areaPresentation.animationArea, cta: {enabled: false}, heroAction: presentation.heroAction}} mediaUrl={previewUrl} mediaType={mediaTypeForPreview} stateKey={previewStateKey} heroPresent={Boolean(previewUrl && mediaTypeForPreview)} />
+                  <PreviewFrame width={320} presentation={{...areaPresentation, ...presentation, background: areaPresentation.background, header: areaPresentation.header, categories: areaPresentation.categories, quickTakeawayParent: areaPresentation.quickTakeawayParent, cta: {enabled: false}, heroAction: presentation.heroAction}} mediaUrl={previewUrl} mediaType={mediaTypeForPreview} stateKey={previewStateKey} heroPresent={Boolean(previewUrl && mediaTypeForPreview)} />
+                  <PreviewFrame width={440} presentation={{...areaPresentation, ...presentation, background: areaPresentation.background, header: areaPresentation.header, categories: areaPresentation.categories, quickTakeawayParent: areaPresentation.quickTakeawayParent, cta: {enabled: false}, heroAction: presentation.heroAction}} mediaUrl={previewUrl} mediaType={mediaTypeForPreview} stateKey={previewStateKey} heroPresent={Boolean(previewUrl && mediaTypeForPreview)} />
                 </div>
               </div>
               <div className="rounded-2xl border border-zinc-200 bg-white p-4 text-xs text-zinc-500">
