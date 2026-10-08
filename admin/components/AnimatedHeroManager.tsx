@@ -1303,7 +1303,7 @@ export default function AnimatedHeroManager() {
           <div>
             <p className="text-xs font-black uppercase tracking-[0.18em] text-pink-600">ANIMATION AREA APPEARANCE</p>
             <h3 className="mt-1 text-lg font-black text-zinc-900">Common Home presentation</h3>
-            <p className="mt-1 max-w-3xl text-sm text-zinc-500">One shared background sits behind the header, Quick Delivery/Takeaway, categories and hero. Category styling is explicitly configured for Light/Dark × Hero/No Hero.</p>
+            <p className="mt-1 max-w-3xl text-sm text-zinc-500">The Animation Area has its own background, isolated to the banner row below the header, Quick Delivery/Takeaway and categories. Category styling is explicitly configured for Light/Dark × Hero/No Hero.</p>
           </div>
           <button type="button" onClick={() => void saveAreaAppearance()} disabled={areaSaving} className="rounded-2xl bg-[#cf1f68] px-4 py-2.5 text-sm font-black text-white disabled:opacity-50">{areaSaving ? 'Saving…' : 'Save Area Appearance'}</button>
         </div>
