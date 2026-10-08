@@ -112,32 +112,6 @@ describe('animated hero presentation visual contract', () => {
     );
   });
 
-  it('accepts the approved Animation Area ratio and tablet foreground max width', () => {
-    assert.doesNotThrow(() =>
-      assertPresentationShape({
-        animationArea: {
-          fixedAspectRatio: 2.4,
-          foregroundMaxWidth: 720,
-        },
-      }),
-    );
-  });
-
-  it('rejects Animation Area geometry controls outside the approved contract', () => {
-    assert.throws(
-      () => assertPresentationShape({animationArea: {width: 320}}),
-      /presentation\.animationArea\.width is not allowed/,
-    );
-    assert.throws(
-      () => assertPresentationShape({animationArea: {fixedAspectRatio: 0.5}}),
-      /presentation\.animationArea\.fixedAspectRatio must be between 1 and 5/,
-    );
-    assert.throws(
-      () => assertPresentationShape({animationArea: {foregroundMaxWidth: 100}}),
-      /presentation\.animationArea\.foregroundMaxWidth must be between 200 and 2000/,
-    );
-  });
-
   it('keeps canonical CTA text in the public JSON-first type while native CTA stays disabled', () => {
     const presentation: AnimatedHeroPresentation = {
       cta: {enabled: false, text: 'ORDER NOW'},

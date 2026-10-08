@@ -31,7 +31,6 @@ import {
   type AnimatedHeroSurfaceConfig,
   type AnimatedHeroSurfaceStateConfig,
   type AnimatedHeroCategoryStateConfig,
-  type AnimatedHeroAnimationAreaConfig,
   type AnimatedHeroVisualStateKey,
 } from '../lib/animatedHeroApi';
 
@@ -118,11 +117,6 @@ const DEFAULT_CART_CARD = {
   iconColor: '#1B1B1F',
   iconOutlineColor: '#1B1B1F',
 };
-const DEFAULT_ANIMATION_AREA: AnimatedHeroAnimationAreaConfig = {
-  fixedAspectRatio: 2.4,
-  foregroundMaxWidth: 720,
-};
-
 
 const ANIMATION_VISUAL_STATES: Array<{
   key: AnimatedHeroVisualStateKey;
@@ -173,7 +167,6 @@ const DEFAULT_PRESENTATION: AnimatedHeroPresentation = {
       darkNoHero: {iconOutlineColor: '#FFFFFF', labelColor: '#FFFFFF'},
     },
   },
-  animationArea: structuredClone(DEFAULT_ANIMATION_AREA),
   quickTakeawayParent: {
     ...DEFAULT_PARENT_BACKGROUND,
     states: {
@@ -190,7 +183,6 @@ const DEFAULT_AREA_PRESENTATION: AnimatedHeroPresentation = {
   header: structuredClone(DEFAULT_PRESENTATION.header),
   categories: structuredClone(DEFAULT_PRESENTATION.categories),
   quickTakeawayParent: structuredClone(DEFAULT_PRESENTATION.quickTakeawayParent),
-  animationArea: structuredClone(DEFAULT_ANIMATION_AREA),
   cta: {enabled: false},
 };
 
@@ -494,13 +486,18 @@ function PreviewIcon({name, color = '#222222', size = 18}: {name: string; color?
   );
 }
 
-function previewHeroHeight(width: number, fixedAspectRatio = 2.4): number {
-  const ratio = Number.isFinite(fixedAspectRatio) ? Math.min(5, Math.max(1, fixedAspectRatio)) : 2.4;
-  return Math.max(1, Math.round(width / ratio));
+function previewHeroHeight(
+  viewportHeight: number,
+  topInset: number,
+  bottomInset: number,
+): number {
+  const safeAreaHeight = Math.max(1, viewportHeight - topInset - bottomInset);
+  return Math.max(1, Math.round(topInset + safeAreaHeight * 0.5));
 }
 
 function PreviewFrame({
   width,
+  viewportHeight,
   presentation,
   mediaUrl,
   mediaType,
@@ -508,6 +505,7 @@ function PreviewFrame({
   heroPresent,
 }: {
   width: number;
+  viewportHeight: number;
   presentation: AnimatedHeroPresentation;
   mediaUrl: string;
   mediaType: AnimatedHeroMediaType | null;
@@ -533,9 +531,7 @@ function PreviewFrame({
     : parentMode === 'gradient'
       ? `linear-gradient(${toCssGradientAngle(parent?.gradientAngle ?? 90)}deg, ${parentStart}${Math.round(parentOpacity * 255).toString(16).padStart(2, '0')}, ${parentEnd}${Math.round(parentOpacity * 255).toString(16).padStart(2, '0')})`
       : 'transparent';
-  const fixedAspectRatio = presentation.animationArea?.fixedAspectRatio ?? 2.4;
-  const foregroundMaxWidth = presentation.animationArea?.foregroundMaxWidth ?? 720;
-  const heroHeight = previewHeroHeight(width, fixedAspectRatio);
+  const heroHeight = previewHeroHeight(viewportHeight, 24, 0);
 
   return (
     <div className="overflow-hidden rounded-[28px] border border-zinc-200 shadow-sm" style={{width, maxWidth: '100%'}}>
@@ -585,11 +581,7 @@ function PreviewFrame({
         </div>
 
         <div className="relative overflow-hidden px-0" style={{height: heroPresent ? heroHeight : 96}}>
-          {heroPresent && mediaUrl ? (
-            <div className="relative mx-auto h-full w-full overflow-hidden" style={{maxWidth: Math.min(width, foregroundMaxWidth)}}>
-              <PreviewMedia url={mediaUrl} mediaType={mediaType} />
-            </div>
-          ) : (
+          {heroPresent && mediaUrl ? <PreviewMedia url={mediaUrl} mediaType={mediaType} /> : (
             <div className="flex h-full items-center justify-center px-4 text-xs font-black" style={{color: headerConfig?.textColor ?? '#777'}}>
               No active hero — testing Light/Dark no-hero state
             </div>
@@ -612,10 +604,6 @@ function ensureAreaStateDefaults(value: AnimatedHeroPresentation): AnimatedHeroP
   const parentDefaults = DEFAULT_PRESENTATION.quickTakeawayParent?.states ?? {};
   return {
     ...value,
-    animationArea: {
-      ...DEFAULT_ANIMATION_AREA,
-      ...(value.animationArea ?? {}),
-    },
     quickTakeawayParent: {
       ...parentBase,
       states: {
@@ -727,7 +715,6 @@ export default function AnimatedHeroManager() {
     header: source.header,
     categories: source.categories,
     quickTakeawayParent: source.quickTakeawayParent,
-    animationArea: source.animationArea,
     distancePill: source.distancePill,
     cartCard: source.cartCard,
     cta: {...(source.cta ?? {}), enabled: false},
@@ -740,7 +727,6 @@ export default function AnimatedHeroManager() {
     header: areaPresentation.header ?? presentation.header,
     categories: areaPresentation.categories ?? presentation.categories,
     quickTakeawayParent: areaPresentation.quickTakeawayParent ?? presentation.quickTakeawayParent,
-    animationArea: areaPresentation.animationArea ?? presentation.animationArea,
     cta: {...(presentation.cta ?? areaPresentation.cta ?? {}), enabled: false},
     heroAction: presentation.heroAction ?? areaPresentation.heroAction,
     text: presentation.text ?? areaPresentation.text,
@@ -1295,30 +1281,6 @@ export default function AnimatedHeroManager() {
           </div>
 
           <div className="rounded-2xl border border-zinc-200 p-4">
-            <p className="text-sm font-black text-zinc-900">Animation Area rendering</p>
-            <p className="mt-1 text-xs text-zinc-500">Portrait-only two-layer rendering: full-width background, fixed aspect-ratio container and centered contain media. Tablet foreground is capped by max width.</p>
-            <div className="mt-4 grid gap-4 sm:grid-cols-2">
-              <NumberField
-                label="Fixed aspect ratio (W:H)"
-                value={Number(areaPresentation.animationArea?.fixedAspectRatio ?? DEFAULT_ANIMATION_AREA.fixedAspectRatio)}
-                onChange={fixedAspectRatio => updateAreaPresentation({animationArea: {...DEFAULT_ANIMATION_AREA, ...(areaPresentation.animationArea ?? {}), fixedAspectRatio}})}
-                min={1}
-                max={5}
-                step={0.1}
-              />
-              <NumberField
-                label="Foreground max width"
-                value={Number(areaPresentation.animationArea?.foregroundMaxWidth ?? DEFAULT_ANIMATION_AREA.foregroundMaxWidth)}
-                onChange={foregroundMaxWidth => updateAreaPresentation({animationArea: {...DEFAULT_ANIMATION_AREA, ...(areaPresentation.animationArea ?? {}), foregroundMaxWidth}})}
-                min={200}
-                max={2000}
-                step={1}
-              />
-            </div>
-            <p className="mt-3 text-[11px] font-semibold text-zinc-500">Background always spans the full container. Foreground media always uses contain; on portrait tablets it is centered and capped by the configured max width.</p>
-          </div>
-
-          <div className="rounded-2xl border border-zinc-200 p-4">
             <p className="text-sm font-black text-zinc-900">Quick Delivery + Takeaway parent surface — 4 explicit states</p>
             <p className="mt-1 text-xs text-zinc-500">Configure the reusable parent independently for Light/Dark × Hero/No Hero with a normal solid/gradient background.</p>
             <div className="mt-4 grid gap-4 md:grid-cols-2">
@@ -1512,7 +1474,7 @@ export default function AnimatedHeroManager() {
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                   <div>
                     <p className="text-sm font-black text-zinc-900">ONE JSON — complete hero configuration</p>
-                    <p className="mt-1 text-xs text-zinc-600">Import one JSON document to populate Hero ID, name, enabled state, start/end window, priority, mediaType and the complete presentation. Media binary stays separate; layout dimensions remain locked except for the approved fixed aspect ratio and portrait-tablet foreground max width.</p>
+                    <p className="mt-1 text-xs text-zinc-600">Import one JSON document to populate Hero ID, name, enabled state, start/end window, priority, mediaType and the complete presentation. Media binary stays separate; layout dimensions remain locked to the legacy implementation.</p>
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <input
@@ -1536,7 +1498,7 @@ export default function AnimatedHeroManager() {
                   placeholder='Paste complete hero JSON here…'
                 />
                 {jsonError ? <p className="mt-2 text-xs font-semibold text-red-700">{jsonError}</p> : null}
-                <p className="mt-2 text-[11px] font-semibold text-zinc-500">Expected root: heroId, name, enabled, start, end, priority, mediaType, presentation. Arbitrary width/height/spacing/padding/margin/icon-size/text-size controls remain unsupported. Only fixed aspect ratio and portrait-tablet foreground max width are configurable. Media binary is never embedded in JSON.</p>
+                <p className="mt-2 text-[11px] font-semibold text-zinc-500">Expected root: heroId, name, enabled, start, end, priority, mediaType, presentation. Width, height, spacing, padding, margin, icon size and text size are intentionally unsupported. Media binary is never embedded in JSON.</p>
                 <p className="mt-1 text-[11px] font-semibold text-zinc-500">Declared media type: {jsonMediaType ?? (mediaFile ? inferMediaType(mediaFile) : editing?.mediaType ?? 'not set')} · Selected binary: {mediaFile?.name ?? 'none'}</p>
               </section>
 
@@ -1727,8 +1689,8 @@ export default function AnimatedHeroManager() {
                 </div>
                 <div className="mb-4 rounded-2xl bg-white/70 px-3 py-2 text-xs font-semibold text-zinc-600">Preview state: {ANIMATION_VISUAL_STATES.find(state => state.key === previewStateKey)?.label}</div>
                 <div className="grid gap-5 xl:grid-cols-[320px_1fr]">
-                  <PreviewFrame width={320} presentation={{...areaPresentation, ...presentation, background: areaPresentation.background, header: areaPresentation.header, categories: areaPresentation.categories, quickTakeawayParent: areaPresentation.quickTakeawayParent, animationArea: areaPresentation.animationArea, cta: {enabled: false}, heroAction: presentation.heroAction}} mediaUrl={previewUrl} mediaType={mediaTypeForPreview} stateKey={previewStateKey} heroPresent={Boolean(previewUrl && mediaTypeForPreview)} />
-                  <PreviewFrame width={440} presentation={{...areaPresentation, ...presentation, background: areaPresentation.background, header: areaPresentation.header, categories: areaPresentation.categories, quickTakeawayParent: areaPresentation.quickTakeawayParent, animationArea: areaPresentation.animationArea, cta: {enabled: false}, heroAction: presentation.heroAction}} mediaUrl={previewUrl} mediaType={mediaTypeForPreview} stateKey={previewStateKey} heroPresent={Boolean(previewUrl && mediaTypeForPreview)} />
+                  <PreviewFrame width={320} viewportHeight={760} presentation={{...areaPresentation, ...presentation, background: areaPresentation.background, header: areaPresentation.header, categories: areaPresentation.categories, quickTakeawayParent: areaPresentation.quickTakeawayParent, cta: {enabled: false}, heroAction: presentation.heroAction}} mediaUrl={previewUrl} mediaType={mediaTypeForPreview} stateKey={previewStateKey} heroPresent={Boolean(previewUrl && mediaTypeForPreview)} />
+                  <PreviewFrame width={440} viewportHeight={960} presentation={{...areaPresentation, ...presentation, background: areaPresentation.background, header: areaPresentation.header, categories: areaPresentation.categories, quickTakeawayParent: areaPresentation.quickTakeawayParent, cta: {enabled: false}, heroAction: presentation.heroAction}} mediaUrl={previewUrl} mediaType={mediaTypeForPreview} stateKey={previewStateKey} heroPresent={Boolean(previewUrl && mediaTypeForPreview)} />
                 </div>
               </div>
               <div className="rounded-2xl border border-zinc-200 bg-white p-4 text-xs text-zinc-500">

@@ -352,7 +352,7 @@ function sanitizeLockedLayoutFields(value: unknown, reject: boolean, path = 'pre
 
 const PRESENTATION_ALLOWED_KEYS = new Set([
   'background', 'text', 'cta', 'heroAction', 'header', 'categories',
-  'quickTakeawayParent', 'animationArea', 'distancePill', 'cartCard',
+  'quickTakeawayParent', 'distancePill', 'cartCard',
 ]);
 const BACKGROUND_ALLOWED_KEYS = new Set([
   'type', 'color', 'startColor', 'endColor', 'angle', 'borderColor', 'borderWidth', 'radius',
@@ -367,7 +367,6 @@ const HEADER_ALLOWED_KEYS = new Set(['textColor', 'states']);
 const CATEGORY_ALLOWED_KEYS = new Set(['labelColor', 'iconOutlineColor', 'states']);
 const CATEGORY_STATE_ALLOWED_KEYS = new Set(['iconOutlineColor', 'labelColor']);
 const VISUAL_STATE_KEYS = ['lightHero', 'darkHero', 'lightNoHero', 'darkNoHero'] as const;
-const ANIMATION_AREA_ALLOWED_KEYS = new Set(['fixedAspectRatio', 'foregroundMaxWidth']);
 const DISTANCE_PILL_ALLOWED_KEYS = new Set(['backgroundColor', 'textColor']);
 const CART_CARD_ALLOWED_KEYS = new Set(['backgroundColor', 'textColor', 'iconColor', 'iconOutlineColor']);
 
@@ -405,14 +404,6 @@ function assertNumber(value: unknown, path: string, min: number, max: number): v
   }
 }
 
-function validateAnimationAreaShape(value: unknown, path: string): void {
-  if (value === undefined || value === null) return;
-  assertKnownKeys(value, ANIMATION_AREA_ALLOWED_KEYS, path);
-  const area = value as Record<string, unknown>;
-  assertNumber(area.fixedAspectRatio, `${path}.fixedAspectRatio`, 1, 5);
-  assertNumber(area.foregroundMaxWidth, `${path}.foregroundMaxWidth`, 200, 2000);
-}
-
 function validateSurfaceShape(value: unknown, path: string): void {
   if (value === undefined || value === null) return;
   assertKnownKeys(value, SURFACE_ALLOWED_KEYS, path);
@@ -438,7 +429,6 @@ export function assertPresentationShape(value: unknown): void {
 
   if (source.background !== undefined) assertKnownKeys(source.background, BACKGROUND_ALLOWED_KEYS, 'presentation.background');
   if (source.text !== undefined) assertKnownKeys(source.text, TEXT_ALLOWED_KEYS, 'presentation.text');
-  validateAnimationAreaShape(source.animationArea, 'presentation.animationArea');
 
   if (source.cta !== undefined) {
     assertKnownKeys(source.cta, CTA_ALLOWED_KEYS, 'presentation.cta');
@@ -588,14 +578,6 @@ function normalizePresentation(value: unknown, rejectLockedLayoutFields = false)
       }
     : undefined;
 
-  const animationAreaSource = (source.animationArea ?? {}) as Record<string, unknown>;
-  const animationArea: AnimatedHeroPresentation['animationArea'] | undefined = source.animationArea
-    ? {
-        fixedAspectRatio: optionalNumber(animationAreaSource.fixedAspectRatio, 'animationArea.fixedAspectRatio', 1, 5),
-        foregroundMaxWidth: optionalNumber(animationAreaSource.foregroundMaxWidth, 'animationArea.foregroundMaxWidth', 200, 2000),
-      }
-    : undefined;
-
   const distancePillSource = (source.distancePill ?? {}) as Record<string, unknown>;
   const distancePill: AnimatedHeroDistancePillConfig | undefined = source.distancePill
     ? {
@@ -622,7 +604,6 @@ function normalizePresentation(value: unknown, rejectLockedLayoutFields = false)
     header,
     categories,
     quickTakeawayParent,
-    animationArea,
     distancePill,
     cartCard,
   };
