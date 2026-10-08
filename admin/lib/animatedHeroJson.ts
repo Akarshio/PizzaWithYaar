@@ -68,6 +68,7 @@ const TOP_LEVEL_KEYS = new Set([
   'header',
   'categories',
   'quickTakeawayParent',
+  'animationArea',
   'distancePill',
   'cartCard',
 ]);
@@ -123,6 +124,14 @@ function validateAction(value: unknown, path: string): void {
       fail(`${path}.value`, 'external URL must use HTTPS');
     }
   }
+}
+
+function validateAnimationArea(value: unknown): void {
+  if (value === undefined || value === null) return;
+  const source = assertObject(value, 'animationArea');
+  assertKeys(source, new Set(['fixedAspectRatio', 'foregroundMaxWidth']), 'animationArea');
+  assertNumber(source.fixedAspectRatio, 'animationArea.fixedAspectRatio', 1, 5);
+  assertNumber(source.foregroundMaxWidth, 'animationArea.foregroundMaxWidth', 200, 2000);
 }
 
 function validateSurface(value: unknown, path: string): void {
@@ -240,6 +249,7 @@ export function validateAnimatedHeroPresentationJson(value: unknown): AnimatedHe
   if (source.heroAction !== undefined) validateAction(source.heroAction, 'heroAction');
   validateHeader(source.header);
   validateCategories(source.categories);
+  validateAnimationArea(source.animationArea);
   validateDistancePill(source.distancePill);
   validateCartCard(source.cartCard);
   validateSurface(source.quickTakeawayParent, 'quickTakeawayParent');
@@ -323,6 +333,7 @@ export function createAnimatedHeroJsonTemplate(): string {
         text: {alignment: 'left'},
         heroAction: {type: 'menu'},
         cta: {enabled: false},
+        animationArea: {fixedAspectRatio: 2.4, foregroundMaxWidth: 720},
         distancePill: {backgroundColor: '#FFF1F3', textColor: '#6B2E0F'},
         cartCard: {backgroundColor: '#FFFFFF', textColor: '#FFFFFF', iconColor: '#1B1B1F', iconOutlineColor: '#1B1B1F'},
       },

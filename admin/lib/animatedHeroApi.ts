@@ -78,6 +78,23 @@ export interface AnimatedHeroSurfaceConfig extends AnimatedHeroSurfaceStateConfi
   states?: Partial<Record<AnimatedHeroVisualStateKey, AnimatedHeroSurfaceStateConfig>>;
 }
 
+export interface AnimatedHeroAnimationAreaConfig {
+  fixedAspectRatio?: number;
+  foregroundMaxWidth?: number;
+}
+
+export interface AnimatedHeroDistancePillConfig {
+  backgroundColor?: string;
+  textColor?: string;
+}
+
+export interface AnimatedHeroCartCardConfig {
+  backgroundColor?: string;
+  textColor?: string;
+  iconColor?: string;
+  iconOutlineColor?: string;
+}
+
 export interface AnimatedHeroBackground {
   type?: 'solid' | 'gradient';
   color?: string;
@@ -119,18 +136,6 @@ export interface AnimatedHeroCategoryStateConfig {
 export interface AnimatedHeroCategoryConfig {
   states?: Partial<Record<AnimatedHeroVisualStateKey, AnimatedHeroCategoryStateConfig>>;
   labelColor?: string;
-  iconOutlineColor?: string;
-}
-
-export interface AnimatedHeroDistancePillConfig {
-  backgroundColor?: string;
-  textColor?: string;
-}
-
-export interface AnimatedHeroCartCardConfig {
-  backgroundColor?: string;
-  textColor?: string;
-  iconColor?: string;
   iconOutlineColor?: string;
 }
 
@@ -181,6 +186,7 @@ export interface AnimatedHeroPresentation {
   header?: AnimatedHeroHeaderConfig;
   categories?: AnimatedHeroCategoryConfig;
   quickTakeawayParent?: AnimatedHeroSurfaceConfig;
+  animationArea?: AnimatedHeroAnimationAreaConfig;
   distancePill?: AnimatedHeroDistancePillConfig;
   cartCard?: AnimatedHeroCartCardConfig;
 }

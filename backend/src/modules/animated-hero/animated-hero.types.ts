@@ -92,6 +92,11 @@ export interface AnimatedHeroCategoryConfig {
   iconOutlineColor?: string;
 }
 
+export interface AnimatedHeroAnimationAreaConfig {
+  fixedAspectRatio?: number;
+  foregroundMaxWidth?: number;
+}
+
 export interface AnimatedHeroDistancePillConfig {
   backgroundColor?: string;
   textColor?: string;
@@ -151,6 +156,7 @@ export interface AnimatedHeroPresentation {
   header?: AnimatedHeroHeaderConfig;
   categories?: AnimatedHeroCategoryConfig;
   quickTakeawayParent?: AnimatedHeroSurfaceConfig;
+  animationArea?: AnimatedHeroAnimationAreaConfig;
   distancePill?: AnimatedHeroDistancePillConfig;
   cartCard?: AnimatedHeroCartCardConfig;
 }
