@@ -1,6 +1,5 @@
 import {publicUrlForAnimatedHeroKey} from './animated-hero.storage.js';
 
-
 export type StaticPngValidationResult = {
   size: number;
   contentType?: string;
@@ -91,7 +90,6 @@ export async function assertStaticPngAnimatedHeroAsset(
       height = readUint32(bytes, offset + 12);
     }
 
-
     offset += 12 + length;
     if (type === 'IEND') break;
   }
@@ -101,4 +99,66 @@ export async function assertStaticPngAnimatedHeroAsset(
   }
 
   return {size: bytes.length, contentType, width, height};
+}
+
+export function isStaticWebpBytes(bytes: Uint8Array): boolean {
+  if (bytes.length < 16) return false;
+  const riff = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]);
+  const webp = String.fromCharCode(bytes[8], bytes[9], bytes[10], bytes[11]);
+  if (riff !== 'RIFF' || webp !== 'WEBP') return false;
+
+  let offset = 12;
+  let hasImageChunk = false;
+  while (offset + 8 <= bytes.length) {
+    const type = String.fromCharCode(
+      bytes[offset],
+      bytes[offset + 1],
+      bytes[offset + 2],
+      bytes[offset + 3],
+    );
+    const size =
+      bytes[offset + 4] +
+      bytes[offset + 5] * 0x100 +
+      bytes[offset + 6] * 0x10000 +
+      bytes[offset + 7] * 0x1000000;
+    if (offset + 8 + size > bytes.length) return false;
+
+    if (type === 'ANIM' || type === 'ANMF') return false;
+    if (type === 'VP8 ' || type === 'VP8L' || type === 'VP8X') hasImageChunk = true;
+    if (type === 'VP8X' && size > 0) {
+      const features = bytes[offset + 8];
+      if ((features & 0x02) !== 0) return false;
+    }
+
+    offset += 8 + size + (size % 2);
+  }
+  return hasImageChunk;
+}
+
+export type StaticWebpValidationResult = {
+  size: number;
+  contentType?: string;
+};
+
+export async function assertStaticWebpAnimatedHeroAsset(
+  assetKey: string,
+  maxBytes: number,
+): Promise<StaticWebpValidationResult> {
+  const response = await fetch(publicUrlForAnimatedHeroKey(assetKey), {method: 'GET'});
+  if (!response.ok) {
+    throw new Error(`Uploaded WebP background could not be read (HTTP ${response.status})`);
+  }
+
+  const contentType = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
+  if (contentType && contentType !== 'image/webp') {
+    throw new Error('Uploaded WebP background has an unsupported content type');
+  }
+
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (bytes.length > maxBytes) throw new Error('Uploaded WebP background is too large');
+  if (!isStaticWebpBytes(bytes)) {
+    throw new Error('Uploaded background is not a valid static WebP image');
+  }
+
+  return {size: bytes.length, contentType};
 }

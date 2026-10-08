@@ -67,8 +67,8 @@ const TOP_LEVEL_KEYS = new Set([
   'heroAction',
   'header',
   'categories',
-  'quickTakeawayParent',
   'animationArea',
+  'quickTakeawayParent',
   'distancePill',
   'cartCard',
 ]);
@@ -146,8 +146,15 @@ function validateSurface(value: unknown, path: string): void {
 function validateBackground(value: unknown): void {
   if (value === undefined || value === null) return;
   const source = assertObject(value, 'background');
-  assertKeys(source, new Set(['type', 'color', 'startColor', 'endColor', 'angle', 'borderColor', 'borderWidth', 'radius']), 'background');
-  assertEnum(source.type, 'background.type', ['solid', 'gradient']);
+  assertKeys(source, new Set(['type', 'assetUrl', 'color', 'startColor', 'endColor', 'angle', 'borderColor', 'borderWidth', 'radius']), 'background');
+  assertEnum(source.type, 'background.type', ['solid', 'gradient', 'webp']);
+  if (source.assetUrl !== undefined) {
+    if (typeof source.assetUrl !== 'string' || !/^https:\/\//i.test(source.assetUrl.trim())) fail('background.assetUrl', 'must use HTTPS');
+    if (source.type !== 'webp') fail('background.assetUrl', 'is only allowed for WebP backgrounds');
+  }
+  if (source.type === 'webp' && (typeof source.assetUrl !== 'string' || !source.assetUrl.trim())) {
+    fail('background.assetUrl', 'is required for WebP backgrounds');
+  }
   for (const field of ['color', 'startColor', 'endColor', 'borderColor']) assertHex(source[field], `background.${field}`);
   assertNumber(source.angle, 'background.angle', 0, 360);
   assertNumber(source.borderWidth, 'background.borderWidth', 0, 8);
@@ -223,44 +230,6 @@ function validateCartCard(value: unknown): void {
   }
 }
 
-function validateAnimationAreaBackground(value: unknown): void {
-  if (value === undefined || value === null) return;
-  const source = assertObject(value, 'animationArea.background');
-  assertKeys(source, new Set(['type', 'color', 'startColor', 'endColor', 'angle', 'assetUrl']), 'animationArea.background');
-  assertEnum(source.type, 'animationArea.background.type', ['solid', 'gradient', 'png', 'webp', 'gif', 'lottie-json', 'dotlottie']);
-  const media = ['png', 'webp', 'gif', 'lottie-json', 'dotlottie'].includes(String(source.type));
-
-  if (media) {
-    for (const field of ['color', 'startColor', 'endColor', 'angle']) {
-      if (source[field] !== undefined && source[field] !== null && source[field] !== '') {
-        fail(`animationArea.background.${field}`, 'is only valid for solid or gradient backgrounds');
-      }
-    }
-    if (typeof source.assetUrl !== 'string' || !source.assetUrl.trim()) {
-      fail('animationArea.background.assetUrl', 'is required for media backgrounds');
-    }
-    if (source.assetUrl.trim().length > 1000 || !/^https:\/\//i.test(source.assetUrl.trim())) {
-      fail('animationArea.background.assetUrl', 'must be an HTTPS URL of 1000 characters or fewer');
-    }
-    return;
-  }
-
-  if (source.assetUrl !== undefined && source.assetUrl !== null && source.assetUrl !== '') {
-    fail('animationArea.background.assetUrl', 'is only valid for media backgrounds');
-  }
-  for (const field of ['color', 'startColor', 'endColor']) assertHex(source[field], `animationArea.background.${field}`);
-  assertNumber(source.angle, 'animationArea.background.angle', 0, 360);
-}
-
-function validateAnimationArea(value: unknown): void {
-  if (value === undefined || value === null) return;
-  const source = assertObject(value, 'animationArea');
-  assertKeys(source, new Set(['fixedAspectRatio', 'foregroundMaxWidth', 'background']), 'animationArea');
-  assertNumber(source.fixedAspectRatio, 'animationArea.fixedAspectRatio', 1, 5);
-  assertNumber(source.foregroundMaxWidth, 'animationArea.foregroundMaxWidth', 200, 2000);
-  validateAnimationAreaBackground(source.background);
-}
-
 function validateCta(value: unknown): void {
   if (value === undefined || value === null) return;
   const source = assertObject(value, 'cta');
@@ -274,6 +243,12 @@ export function validateAnimatedHeroPresentationJson(value: unknown): AnimatedHe
   const source = assertObject(value, 'root');
   assertKeys(source, TOP_LEVEL_KEYS, 'root');
   validateBackground(source.background);
+  if (source.animationArea !== undefined) {
+    const animationArea = assertObject(source.animationArea, 'animationArea');
+    assertKeys(animationArea, new Set(['fixedAspectRatio', 'foregroundMaxWidth']), 'animationArea');
+    assertNumber(animationArea.fixedAspectRatio, 'animationArea.fixedAspectRatio', 0.1, 10);
+    assertNumber(animationArea.foregroundMaxWidth, 'animationArea.foregroundMaxWidth', 1, 10000);
+  }
   validateText(source.text);
   validateCta(source.cta);
   if (source.heroAction !== undefined) validateAction(source.heroAction, 'heroAction');
@@ -281,7 +256,6 @@ export function validateAnimatedHeroPresentationJson(value: unknown): AnimatedHe
   validateCategories(source.categories);
   validateDistancePill(source.distancePill);
   validateCartCard(source.cartCard);
-  validateAnimationArea(source.animationArea);
   validateSurface(source.quickTakeawayParent, 'quickTakeawayParent');
   return source as AnimatedHeroPresentation;
 }
@@ -361,7 +335,6 @@ export function createAnimatedHeroJsonTemplate(): string {
       presentation: {
         background: {type: 'solid', color: '#241215'},
         text: {alignment: 'left'},
-        animationArea: {},
         heroAction: {type: 'menu'},
         cta: {enabled: false},
         distancePill: {backgroundColor: '#FFF1F3', textColor: '#6B2E0F'},

@@ -1,16 +1,16 @@
 import { Router } from "express";
 import {
   commitAdminAnimatedHeroUpload,
+  commitAdminAnimationAreaBackgroundUpload,
   createAdminAnimatedHero,
   createAdminAnimatedHeroUpload,
+  createAdminAnimationAreaBackgroundUpload,
   deleteAdminAnimatedHero,
   getAdminAnimatedHeroes,
   getPublicAnimatedHero,
   getPublicAnimatedHeroAreaConfig,
   getAdminAnimatedHeroAreaConfig,
   updateAdminAnimatedHeroAreaConfig,
-  createAdminAnimationAreaBackgroundUpload,
-  commitAdminAnimationAreaBackgroundUpload,
   updateAdminAnimatedHero,
 } from "./animated-hero.controller.js";
 import { requireAdminAuth } from "../admin/adminAuth.middleware.js";
@@ -44,7 +44,6 @@ animatedHeroAdminRoutes.post(
   requireAdminPermission('animated_hero.write'),
   commitAdminAnimationAreaBackgroundUpload,
 );
-
 
 animatedHeroAdminRoutes.get(
   "/",

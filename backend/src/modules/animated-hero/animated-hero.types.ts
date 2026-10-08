@@ -34,31 +34,6 @@ export type AnimatedHeroVisualStateKey =
   | 'lightNoHero'
   | 'darkNoHero';
 
-export type AnimatedHeroAnimationAreaBackgroundMediaType =
-  | 'png'
-  | 'webp'
-  | 'gif'
-  | 'lottie-json'
-  | 'dotlottie';
-
-export interface AnimatedHeroAnimationAreaBackground {
-  type:
-    | 'solid'
-    | 'gradient'
-    | AnimatedHeroAnimationAreaBackgroundMediaType;
-  color?: string;
-  startColor?: string;
-  endColor?: string;
-  angle?: number;
-  assetUrl?: string;
-}
-
-export interface AnimatedHeroAnimationAreaConfig {
-  fixedAspectRatio?: number;
-  foregroundMaxWidth?: number;
-  background?: AnimatedHeroAnimationAreaBackground;
-}
-
 export interface AnimatedHeroSurfaceStateConfig {
   /** Background appearance only. Liquid Glass/backdrop blur is intentionally unsupported. */
   mode?: 'transparent' | 'solid' | 'gradient';
@@ -74,7 +49,8 @@ export interface AnimatedHeroSurfaceConfig extends AnimatedHeroSurfaceStateConfi
 }
 
 export interface AnimatedHeroBackground {
-  type?: 'solid' | 'gradient';
+  type?: 'solid' | 'gradient' | 'webp';
+  assetUrl?: string;
   color?: string;
   startColor?: string;
   endColor?: string;
@@ -166,8 +142,14 @@ export interface AnimatedHeroVisualConfig extends AnimatedHeroVisualStateConfig 
   states?: Partial<Record<AnimatedHeroVisualStateKey, AnimatedHeroVisualStateConfig>>;
 }
 
+export interface AnimatedHeroAnimationAreaConfig {
+  fixedAspectRatio?: number;
+  foregroundMaxWidth?: number;
+}
+
 export interface AnimatedHeroPresentation {
   background?: AnimatedHeroBackground;
+  animationArea?: AnimatedHeroAnimationAreaConfig;
   text?: AnimatedHeroTextConfig;
   // CTA remains disabled for this animation-area implementation.
   cta?: AnimatedHeroCtaConfig;
@@ -178,5 +160,4 @@ export interface AnimatedHeroPresentation {
   quickTakeawayParent?: AnimatedHeroSurfaceConfig;
   distancePill?: AnimatedHeroDistancePillConfig;
   cartCard?: AnimatedHeroCartCardConfig;
-  animationArea?: AnimatedHeroAnimationAreaConfig;
 }

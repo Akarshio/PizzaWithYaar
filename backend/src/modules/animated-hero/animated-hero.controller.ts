@@ -2,8 +2,10 @@ import type { Request, Response } from "express";
 import type { AuthenticatedAdminRequest } from "../admin/adminAuth.middleware.js";
 import {
   commitAnimationUpload,
+  commitAnimationAreaBackgroundUpload,
   createAnimatedHero,
   createAnimationUpload,
+  createAnimationAreaBackgroundUpload,
   deleteAnimatedHero,
   getActiveAnimatedHero,
   getAnimatedHeroAreaConfig,
@@ -11,10 +13,7 @@ import {
   updateAnimatedHeroAreaConfig,
   isAnimatedHeroMediaType,
   updateAnimatedHero,
-  createAnimationAreaBackgroundUpload,
-commitAnimationAreaBackgroundUpload
 } from "./animated-hero.service.js";
-
 
 export const getPublicAnimatedHeroAreaConfig = async (
   _req: Request,
@@ -75,20 +74,17 @@ export const updateAdminAnimatedHeroAreaConfig = async (
 };
 
 export const createAdminAnimationAreaBackgroundUpload = async (
-  _req: AuthenticatedAdminRequest,
+  req: AuthenticatedAdminRequest,
   res: Response,
 ): Promise<void> => {
   try {
-    const contentType = String(_req.body?.contentType ?? '').trim().toLowerCase();
+    const contentType = String(req.body?.contentType ?? '').trim().toLowerCase();
     const upload = await createAnimationAreaBackgroundUpload(contentType);
     res.json({success: true, data: upload});
   } catch (error) {
     res.status(400).json({
       success: false,
-      message:
-        error instanceof Error
-          ? error.message
-          : 'Failed to create Animation Area background upload URL',
+      message: error instanceof Error ? error.message : 'Failed to create Animation Area background upload URL',
     });
   }
 };
@@ -103,16 +99,12 @@ export const commitAdminAnimationAreaBackgroundUpload = async (
       res.status(400).json({success: false, message: 'Animation Area background asset key is required'});
       return;
     }
-
-    const config = await commitAnimationAreaBackgroundUpload(assetKey);
-    res.json({success: true, data: config});
+    const saved = await commitAnimationAreaBackgroundUpload(assetKey);
+    res.json({success: true, data: saved.background});
   } catch (error) {
     res.status(400).json({
       success: false,
-      message:
-        error instanceof Error
-          ? error.message
-          : 'Failed to save Animation Area background asset',
+      message: error instanceof Error ? error.message : 'Failed to save Animation Area background',
     });
   }
 };

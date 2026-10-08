@@ -6,9 +6,6 @@ import AnimatedHeroModel, {
 } from './animated-hero.model.js';
 import type {
   AnimatedHeroAction,
-  AnimatedHeroAnimationAreaConfig,
-  AnimatedHeroAnimationAreaBackground,
-  AnimatedHeroAnimationAreaBackgroundMediaType,
   AnimatedHeroBackground,
   AnimatedHeroCategoryConfig,
   AnimatedHeroHeaderConfig,
@@ -27,7 +24,10 @@ import {
   createAnimatedHeroUploadUrl,
   publicUrlForAnimatedHeroKey,
 } from './animated-hero.storage.js';
-import {assertStaticPngAnimatedHeroAsset} from './animated-hero.asset.js';
+import {
+  assertStaticPngAnimatedHeroAsset,
+  assertStaticWebpAnimatedHeroAsset,
+} from './animated-hero.asset.js';
 
 const MEDIA_RULES: Record<
   AnimatedHeroMediaType,
@@ -354,15 +354,13 @@ function sanitizeLockedLayoutFields(value: unknown, reject: boolean, path = 'pre
 }
 
 const PRESENTATION_ALLOWED_KEYS = new Set([
-  'background', 'text', 'cta', 'heroAction', 'header', 'categories',
-  'quickTakeawayParent', 'distancePill', 'cartCard', 'animationArea',
+  'background', 'animationArea', 'text', 'cta', 'heroAction', 'header', 'categories',
+  'quickTakeawayParent', 'distancePill', 'cartCard',
 ]);
-const ANIMATION_AREA_ALLOWED_KEYS = new Set(['fixedAspectRatio', 'foregroundMaxWidth', 'background']);
-const ANIMATION_AREA_BACKGROUND_ALLOWED_KEYS = new Set(['type', 'color', 'startColor', 'endColor', 'angle', 'assetUrl']);
-const ANIMATION_AREA_BACKGROUND_MEDIA_TYPES = ['png', 'webp', 'gif', 'lottie-json', 'dotlottie'] as const;
 const BACKGROUND_ALLOWED_KEYS = new Set([
-  'type', 'color', 'startColor', 'endColor', 'angle', 'borderColor', 'borderWidth', 'radius',
+  'type', 'assetUrl', 'color', 'startColor', 'endColor', 'angle', 'borderColor', 'borderWidth', 'radius',
 ]);
+const ANIMATION_AREA_ALLOWED_KEYS = new Set(['fixedAspectRatio', 'foregroundMaxWidth']);
 const TEXT_ALLOWED_KEYS = new Set([
   'eyebrow', 'title', 'subtitle', 'color', 'eyebrowColor', 'titleColor', 'subtitleColor',
   'fontFamily', 'eyebrowFontWeight', 'titleFontWeight', 'subtitleFontWeight', 'alignment',
@@ -402,62 +400,12 @@ function assertEnum(value: unknown, path: string, allowed: readonly string[]): v
   }
 }
 
-function assertHttpsUrl(value: unknown, path: string, maxLength = 1000): void {
-  if (value === undefined || value === null || value === '') return;
-  if (typeof value !== 'string' || value.trim().length > maxLength) {
-    throw new Error(`${path} must be an HTTPS URL of ${maxLength} characters or fewer`);
-  }
-  try {
-    const url = new URL(value.trim());
-    if (url.protocol !== 'https:') throw new Error('protocol');
-  } catch {
-    throw new Error(`${path} must use HTTPS`);
-  }
-}
-
 function assertNumber(value: unknown, path: string, min: number, max: number): void {
   if (value === undefined || value === null || value === '') return;
   const number = Number(value);
   if (!Number.isFinite(number) || number < min || number > max) {
     throw new Error(`${path} must be between ${min} and ${max}`);
   }
-}
-
-function validateAnimationAreaBackgroundShape(value: unknown): void {
-  if (value === undefined || value === null) return;
-  assertKnownKeys(value, ANIMATION_AREA_BACKGROUND_ALLOWED_KEYS, 'presentation.animationArea.background');
-  const background = value as Record<string, unknown>;
-  assertEnum(
-    background.type,
-    'presentation.animationArea.background.type',
-    ['solid', 'gradient', ...ANIMATION_AREA_BACKGROUND_MEDIA_TYPES],
-  );
-
-  const type = background.type as string | undefined;
-  const mediaType = ANIMATION_AREA_BACKGROUND_MEDIA_TYPES.includes(
-    type as (typeof ANIMATION_AREA_BACKGROUND_MEDIA_TYPES)[number],
-  );
-
-  if (mediaType) {
-    for (const field of ['color', 'startColor', 'endColor', 'angle']) {
-      if (background[field] !== undefined && background[field] !== null && background[field] !== '') {
-        throw new Error(`presentation.animationArea.background.${field} is only valid for solid or gradient backgrounds`);
-      }
-    }
-    if (typeof background.assetUrl !== 'string' || !background.assetUrl.trim()) {
-      throw new Error('presentation.animationArea.background.assetUrl is required for media backgrounds');
-    }
-    assertHttpsUrl(background.assetUrl, 'presentation.animationArea.background.assetUrl');
-    return;
-  }
-
-  if (background.assetUrl !== undefined && background.assetUrl !== null && background.assetUrl !== '') {
-    throw new Error('presentation.animationArea.background.assetUrl is only allowed for media backgrounds');
-  }
-  for (const field of ['color', 'startColor', 'endColor']) {
-    assertHex(background[field], `presentation.animationArea.background.${field}`);
-  }
-  assertNumber(background.angle, 'presentation.animationArea.background.angle', 0, 360);
 }
 
 function validateSurfaceShape(value: unknown, path: string): void {
@@ -483,7 +431,28 @@ export function assertPresentationShape(value: unknown): void {
   const source = value as Record<string, unknown>;
   assertKnownKeys(source, PRESENTATION_ALLOWED_KEYS, 'presentation');
 
-  if (source.background !== undefined) assertKnownKeys(source.background, BACKGROUND_ALLOWED_KEYS, 'presentation.background');
+  if (source.background !== undefined) {
+    assertKnownKeys(source.background, BACKGROUND_ALLOWED_KEYS, 'presentation.background');
+    const background = source.background as Record<string, unknown>;
+    assertEnum(background.type, 'presentation.background.type', ['solid', 'gradient', 'webp']);
+    if (background.assetUrl !== undefined) {
+      if (typeof background.assetUrl !== 'string' || !/^https:\/\//i.test(background.assetUrl.trim())) {
+        throw new Error('presentation.background.assetUrl must use HTTPS');
+      }
+      if (background.type !== 'webp') {
+        throw new Error('presentation.background.assetUrl is only allowed for WebP backgrounds');
+      }
+    }
+    if (background.type === 'webp' && (typeof background.assetUrl !== 'string' || !background.assetUrl.trim())) {
+      throw new Error('presentation.background.assetUrl is required for WebP backgrounds');
+    }
+  }
+  if (source.animationArea !== undefined) {
+    assertKnownKeys(source.animationArea, ANIMATION_AREA_ALLOWED_KEYS, 'presentation.animationArea');
+    const animationArea = source.animationArea as Record<string, unknown>;
+    assertNumber(animationArea.fixedAspectRatio, 'presentation.animationArea.fixedAspectRatio', 0.1, 10);
+    assertNumber(animationArea.foregroundMaxWidth, 'presentation.animationArea.foregroundMaxWidth', 1, 10000);
+  }
   if (source.text !== undefined) assertKnownKeys(source.text, TEXT_ALLOWED_KEYS, 'presentation.text');
 
   if (source.cta !== undefined) {
@@ -558,37 +527,10 @@ export function assertPresentationShape(value: unknown): void {
     }
   }
 
-  if (source.animationArea !== undefined) {
-    assertKnownKeys(source.animationArea, ANIMATION_AREA_ALLOWED_KEYS, 'presentation.animationArea');
-    const animationArea = source.animationArea as Record<string, unknown>;
-    assertNumber(animationArea.fixedAspectRatio, 'presentation.animationArea.fixedAspectRatio', 1, 5);
-    assertNumber(animationArea.foregroundMaxWidth, 'presentation.animationArea.foregroundMaxWidth', 200, 2000);
-    validateAnimationAreaBackgroundShape(animationArea.background);
-  }
-
   validateSurfaceShape(source.quickTakeawayParent, 'presentation.quickTakeawayParent');
 }
 
-function normalizeAnimationAreaBackground(value: unknown): AnimatedHeroAnimationAreaBackground | undefined {
-  if (value === undefined || value === null) return undefined;
-  const source = value as Record<string, unknown>;
-  const type = source.type === 'gradient'
-    ? 'gradient'
-    : ['png', 'webp', 'gif', 'lottie-json', 'dotlottie'].includes(String(source.type))
-      ? String(source.type) as AnimatedHeroAnimationAreaBackgroundMediaType
-      : 'solid';
-  const isMedia = ['png', 'webp', 'gif', 'lottie-json', 'dotlottie'].includes(type);
-  return {
-    type,
-    color: isMedia ? undefined : optionalHex(source.color, 'animationArea.background.color'),
-    startColor: isMedia ? undefined : optionalHex(source.startColor, 'animationArea.background.startColor'),
-    endColor: isMedia ? undefined : optionalHex(source.endColor, 'animationArea.background.endColor'),
-    angle: isMedia ? undefined : optionalNumber(source.angle, 'animationArea.background.angle', 0, 360),
-    assetUrl: isMedia ? optionalString(source.assetUrl, 'animationArea.background.assetUrl', 1000) : undefined,
-  };
-}
-
-function normalizePresentation(value: unknown, rejectLockedLayoutFields = false): AnimatedHeroPresentation | undefined {
+export function normalizePresentation(value: unknown, rejectLockedLayoutFields = false): AnimatedHeroPresentation | undefined {
   if (value === undefined || value === null) return undefined;
   const sanitized = sanitizeLockedLayoutFields(value, rejectLockedLayoutFields);
   if (rejectLockedLayoutFields) assertPresentationShape(sanitized);
@@ -603,10 +545,33 @@ function normalizePresentation(value: unknown, rejectLockedLayoutFields = false)
   const quickTakeawayParent = normalizeSurfaceConfig(source.quickTakeawayParent, 'quickTakeawayParent');
   const heroAction = normalizeAction(source.heroAction ?? ctaSource.action);
 
+  const animationAreaSource = (source.animationArea ?? {}) as Record<string, unknown>;
+  const animationArea = source.animationArea
+    ? {
+        fixedAspectRatio: optionalNumber(
+          animationAreaSource.fixedAspectRatio,
+          'animationArea.fixedAspectRatio',
+          0.1,
+          10,
+        ),
+        foregroundMaxWidth: optionalNumber(
+          animationAreaSource.foregroundMaxWidth,
+          'animationArea.foregroundMaxWidth',
+          1,
+          10000,
+        ),
+      }
+    : undefined;
+
   const background: AnimatedHeroBackground | undefined = source.background
     ? {
         type:
-          backgroundSource.type === 'gradient' ? 'gradient' : 'solid',
+          backgroundSource.type === 'gradient'
+            ? 'gradient'
+            : backgroundSource.type === 'webp'
+              ? 'webp'
+              : 'solid',
+        assetUrl: optionalString(backgroundSource.assetUrl, 'background.assetUrl', 2000),
         color: optionalHex(backgroundSource.color, 'background.color'),
         startColor: optionalHex(backgroundSource.startColor, 'background.startColor'),
         endColor: optionalHex(backgroundSource.endColor, 'background.endColor'),
@@ -679,17 +644,9 @@ function normalizePresentation(value: unknown, rejectLockedLayoutFields = false)
       }
     : undefined;
 
-  const animationAreaSource = (source.animationArea ?? {}) as Record<string, unknown>;
-  const animationArea: AnimatedHeroAnimationAreaConfig | undefined = source.animationArea
-    ? {
-        fixedAspectRatio: optionalNumber(animationAreaSource.fixedAspectRatio, 'animationArea.fixedAspectRatio', 1, 5),
-        foregroundMaxWidth: optionalNumber(animationAreaSource.foregroundMaxWidth, 'animationArea.foregroundMaxWidth', 200, 2000),
-        background: normalizeAnimationAreaBackground(animationAreaSource.background),
-      }
-    : undefined;
-
   return {
     background,
+    animationArea,
     text,
     cta,
     heroAction,
@@ -698,7 +655,6 @@ function normalizePresentation(value: unknown, rejectLockedLayoutFields = false)
     quickTakeawayParent,
     distancePill,
     cartCard,
-    animationArea,
   };
 }
 
@@ -778,54 +734,6 @@ export async function getActiveAnimatedHero(): Promise<AnimatedHeroPublic | null
   const active = items.find(item => isWithinWindow(item as AnimatedHeroRecord));
 
   return active ? toPublic(active as AnimatedHeroRecord, true) : null;
-}
-
-const ANIMATION_AREA_BACKGROUND_PNG_MAX_BYTES = 8 * 1024 * 1024;
-const ANIMATION_AREA_BACKGROUND_PNG_PREFIX = 'png/animated-hero/area-config/';
-
-export async function createAnimationAreaBackgroundUpload(contentType: string) {
-  const normalizedContentType = contentType.trim().toLowerCase();
-  if (normalizedContentType !== 'image/png') {
-    throw new Error('Animation Area background upload must be a static PNG');
-  }
-
-  const assetKey = buildAnimatedHeroAssetKey('area-config', 'png', 'png');
-  const uploadUrl = await createAnimatedHeroUploadUrl(assetKey, normalizedContentType);
-
-  return {
-    assetKey,
-    uploadUrl,
-    publicUrl: publicUrlForAnimatedHeroKey(assetKey),
-    contentType: normalizedContentType,
-    maxBytes: ANIMATION_AREA_BACKGROUND_PNG_MAX_BYTES,
-  };
-}
-
-export async function commitAnimationAreaBackgroundUpload(assetKey: string) {
-  const normalizedAssetKey = assetKey.trim();
-  if (!normalizedAssetKey.startsWith(ANIMATION_AREA_BACKGROUND_PNG_PREFIX) || !normalizedAssetKey.toLowerCase().endsWith('.png')) {
-    throw new Error('Invalid Animation Area background asset key');
-  }
-
-  await assertStaticPngAnimatedHeroAsset(
-    normalizedAssetKey,
-    ANIMATION_AREA_BACKGROUND_PNG_MAX_BYTES,
-  );
-
-  const current = await AnimatedHeroAreaConfigModel.findOne({key: 'default'}).lean();
-  const currentPresentation = (current?.presentation ?? {}) as AnimatedHeroPresentation;
-  const presentation: AnimatedHeroPresentation = {
-    ...currentPresentation,
-    animationArea: {
-      ...(currentPresentation.animationArea ?? {}),
-      background: {
-        type: 'png',
-        assetUrl: publicUrlForAnimatedHeroKey(normalizedAssetKey),
-      },
-    },
-  };
-
-  return updateAnimatedHeroAreaConfig(presentation);
 }
 
 export async function getAnimatedHeroAreaConfig(): Promise<AnimatedHeroAreaConfigPublic> {
@@ -1020,6 +928,69 @@ function normalizeContentType(mediaType: AnimatedHeroMediaType, contentType: str
   }
 
   return normalized;
+}
+
+const ANIMATION_AREA_BACKGROUND_MAX_BYTES = 8 * 1024 * 1024;
+
+export async function createAnimationAreaBackgroundUpload(contentType: string) {
+  const normalizedContentType = contentType.trim().toLowerCase();
+  if (normalizedContentType !== 'image/webp') {
+    throw new Error('Animation Area background upload must use image/webp');
+  }
+
+  const assetKey = buildAnimatedHeroAssetKey('default', 'background', 'webp');
+  const uploadUrl = await createAnimatedHeroUploadUrl(assetKey, normalizedContentType);
+
+  return {
+    assetKey,
+    uploadUrl,
+    publicUrl: publicUrlForAnimatedHeroKey(assetKey),
+    contentType: 'image/webp' as const,
+    maxBytes: ANIMATION_AREA_BACKGROUND_MAX_BYTES,
+  };
+}
+
+export async function commitAnimationAreaBackgroundUpload(assetKey: string) {
+  const normalizedAssetKey = assetKey.trim();
+  const prefix = 'background/animated-hero/default/';
+  if (!normalizedAssetKey.startsWith(prefix) || !normalizedAssetKey.toLowerCase().endsWith('.webp')) {
+    throw new Error('Invalid Animation Area WebP background asset key');
+  }
+
+  const webp = await assertStaticWebpAnimatedHeroAsset(
+    normalizedAssetKey,
+    ANIMATION_AREA_BACKGROUND_MAX_BYTES,
+  );
+  if (webp.size < 16) {
+    throw new Error('Uploaded WebP background is too small or corrupt');
+  }
+
+  const current = await AnimatedHeroAreaConfigModel.findOne({key: 'default'}).lean();
+  const currentPresentation = normalizePresentation(current?.presentation) ?? {};
+  const background: AnimatedHeroBackground = {
+    type: 'webp',
+    assetUrl: publicUrlForAnimatedHeroKey(normalizedAssetKey),
+  };
+  const item = await AnimatedHeroAreaConfigModel.findOneAndUpdate(
+    {key: 'default'},
+    {
+      key: 'default',
+      presentation: {
+        ...currentPresentation,
+        background,
+      },
+    },
+    {new: true, upsert: true, setDefaultsOnInsert: true},
+  ).lean();
+
+  return {
+    background,
+    config: {
+      key: 'default' as const,
+      presentation: normalizePresentation(item?.presentation),
+      updatedAt: item?.updatedAt?.toISOString(),
+    },
+  };
 }
 
 export async function createAnimationUpload(

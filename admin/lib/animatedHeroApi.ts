@@ -64,31 +64,6 @@ export type AnimatedHeroVisualStateKey =
   | 'lightNoHero'
   | 'darkNoHero';
 
-export type AnimatedHeroAnimationAreaBackgroundMediaType =
-  | 'png'
-  | 'webp'
-  | 'gif'
-  | 'lottie-json'
-  | 'dotlottie';
-
-export interface AnimatedHeroAnimationAreaBackground {
-  type:
-    | 'solid'
-    | 'gradient'
-    | AnimatedHeroAnimationAreaBackgroundMediaType;
-  color?: string;
-  startColor?: string;
-  endColor?: string;
-  angle?: number;
-  assetUrl?: string;
-}
-
-export interface AnimatedHeroAnimationAreaConfig {
-  fixedAspectRatio?: number;
-  foregroundMaxWidth?: number;
-  background?: AnimatedHeroAnimationAreaBackground;
-}
-
 export interface AnimatedHeroSurfaceStateConfig {
   /** Background appearance only. Liquid Glass/backdrop blur is intentionally unsupported. */
   mode?: 'transparent' | 'solid' | 'gradient';
@@ -104,7 +79,8 @@ export interface AnimatedHeroSurfaceConfig extends AnimatedHeroSurfaceStateConfi
 }
 
 export interface AnimatedHeroBackground {
-  type?: 'solid' | 'gradient';
+  type?: 'solid' | 'gradient' | 'webp';
+  assetUrl?: string;
   color?: string;
   startColor?: string;
   endColor?: string;
@@ -196,8 +172,14 @@ export interface AnimatedHeroVisualConfig extends AnimatedHeroVisualStateConfig 
   states?: Partial<Record<AnimatedHeroVisualStateKey, AnimatedHeroVisualStateConfig>>;
 }
 
+export interface AnimatedHeroAnimationAreaConfig {
+  fixedAspectRatio?: number;
+  foregroundMaxWidth?: number;
+}
+
 export interface AnimatedHeroPresentation {
   background?: AnimatedHeroBackground;
+  animationArea?: AnimatedHeroAnimationAreaConfig;
   text?: AnimatedHeroTextConfig;
   // CTA remains disabled for this animation-area implementation.
   cta?: AnimatedHeroCtaConfig;
@@ -208,7 +190,6 @@ export interface AnimatedHeroPresentation {
   quickTakeawayParent?: AnimatedHeroSurfaceConfig;
   distancePill?: AnimatedHeroDistancePillConfig;
   cartCard?: AnimatedHeroCartCardConfig;
-  animationArea?: AnimatedHeroAnimationAreaConfig;
 }
 
 export interface AnimatedHero {
@@ -380,56 +361,47 @@ export const commitAnimatedHeroUpload = async (
   return result.data as AnimatedHero;
 };
 
-export interface AnimatedHeroAreaBackgroundUpload {
+
+export interface AnimationAreaBackgroundUpload {
   assetKey: string;
   uploadUrl: string;
   publicUrl: string;
-  contentType: 'image/png';
+  contentType: 'image/webp';
   maxBytes: number;
 }
 
-export const createAnimatedHeroAreaBackgroundUpload = async (
-  contentType: 'image/png',
-): Promise<AnimatedHeroAreaBackgroundUpload> => {
-  const response = await fetch(
-    `${API_BASE_URL}/api/admin/animated-hero/area-config/background/presign`,
-    {
-      method: 'POST',
-      headers: {
-        ...getAdminSessionHeaders(),
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({contentType}),
-      cache: 'no-store',
+export const createAnimationAreaBackgroundUpload = async (): Promise<AnimationAreaBackgroundUpload> => {
+  const response = await fetch(`${API_BASE_URL}/api/admin/animated-hero/area-config/background/presign`, {
+    method: 'POST',
+    headers: {
+      ...getAdminSessionHeaders(),
+      'Content-Type': 'application/json',
     },
-  );
+    body: JSON.stringify({contentType: 'image/webp'}),
+  });
   const result = requireSuccess(
     await parseJson(response),
     'Failed to create Animation Area background upload URL',
   );
-  return result.data as AnimatedHeroAreaBackgroundUpload;
+  return result.data as AnimationAreaBackgroundUpload;
 };
 
-export const commitAnimatedHeroAreaBackgroundUpload = async (
+export const commitAnimationAreaBackgroundUpload = async (
   assetKey: string,
-): Promise<AnimatedHeroPresentation> => {
-  const response = await fetch(
-    `${API_BASE_URL}/api/admin/animated-hero/area-config/background/commit`,
-    {
-      method: 'POST',
-      headers: {
-        ...getAdminSessionHeaders(),
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({assetKey}),
-      cache: 'no-store',
+): Promise<AnimatedHeroBackground> => {
+  const response = await fetch(`${API_BASE_URL}/api/admin/animated-hero/area-config/background/commit`, {
+    method: 'POST',
+    headers: {
+      ...getAdminSessionHeaders(),
+      'Content-Type': 'application/json',
     },
-  );
+    body: JSON.stringify({assetKey}),
+  });
   const result = requireSuccess(
     await parseJson(response),
-    'Failed to save Animation Area background asset',
+    'Failed to save Animation Area background',
   );
-  return ((result.data as {presentation?: AnimatedHeroPresentation} | null)?.presentation ?? {});
+  return result.data as AnimatedHeroBackground;
 };
 
 export const getAnimatedHeroAreaConfig = async (): Promise<AnimatedHeroPresentation | null> => {
