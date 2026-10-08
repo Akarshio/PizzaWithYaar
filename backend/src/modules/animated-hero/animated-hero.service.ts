@@ -780,6 +780,54 @@ export async function getActiveAnimatedHero(): Promise<AnimatedHeroPublic | null
   return active ? toPublic(active as AnimatedHeroRecord, true) : null;
 }
 
+const ANIMATION_AREA_BACKGROUND_PNG_MAX_BYTES = 8 * 1024 * 1024;
+const ANIMATION_AREA_BACKGROUND_PNG_PREFIX = 'png/animated-hero/area-config/';
+
+export async function createAnimationAreaBackgroundUpload(contentType: string) {
+  const normalizedContentType = contentType.trim().toLowerCase();
+  if (normalizedContentType !== 'image/png') {
+    throw new Error('Animation Area background upload must be a static PNG');
+  }
+
+  const assetKey = buildAnimatedHeroAssetKey('area-config', 'png', 'png');
+  const uploadUrl = await createAnimatedHeroUploadUrl(assetKey, normalizedContentType);
+
+  return {
+    assetKey,
+    uploadUrl,
+    publicUrl: publicUrlForAnimatedHeroKey(assetKey),
+    contentType: normalizedContentType,
+    maxBytes: ANIMATION_AREA_BACKGROUND_PNG_MAX_BYTES,
+  };
+}
+
+export async function commitAnimationAreaBackgroundUpload(assetKey: string) {
+  const normalizedAssetKey = assetKey.trim();
+  if (!normalizedAssetKey.startsWith(ANIMATION_AREA_BACKGROUND_PNG_PREFIX) || !normalizedAssetKey.toLowerCase().endsWith('.png')) {
+    throw new Error('Invalid Animation Area background asset key');
+  }
+
+  await assertStaticPngAnimatedHeroAsset(
+    normalizedAssetKey,
+    ANIMATION_AREA_BACKGROUND_PNG_MAX_BYTES,
+  );
+
+  const current = await AnimatedHeroAreaConfigModel.findOne({key: 'default'}).lean();
+  const currentPresentation = (current?.presentation ?? {}) as AnimatedHeroPresentation;
+  const presentation: AnimatedHeroPresentation = {
+    ...currentPresentation,
+    animationArea: {
+      ...(currentPresentation.animationArea ?? {}),
+      background: {
+        type: 'png',
+        assetUrl: publicUrlForAnimatedHeroKey(normalizedAssetKey),
+      },
+    },
+  };
+
+  return updateAnimatedHeroAreaConfig(presentation);
+}
+
 export async function getAnimatedHeroAreaConfig(): Promise<AnimatedHeroAreaConfigPublic> {
   const item = await AnimatedHeroAreaConfigModel.findOne({key: 'default'}).lean();
   if (!item) return {key: 'default'};

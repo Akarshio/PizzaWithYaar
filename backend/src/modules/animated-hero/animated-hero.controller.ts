@@ -11,6 +11,8 @@ import {
   updateAnimatedHeroAreaConfig,
   isAnimatedHeroMediaType,
   updateAnimatedHero,
+  createAnimationAreaBackgroundUpload,
+commitAnimationAreaBackgroundUpload
 } from "./animated-hero.service.js";
 
 
@@ -68,6 +70,49 @@ export const updateAdminAnimatedHeroAreaConfig = async (
         error instanceof Error
           ? error.message
           : 'Failed to update animated hero area config',
+    });
+  }
+};
+
+export const createAdminAnimationAreaBackgroundUpload = async (
+  _req: AuthenticatedAdminRequest,
+  res: Response,
+): Promise<void> => {
+  try {
+    const contentType = String(_req.body?.contentType ?? '').trim().toLowerCase();
+    const upload = await createAnimationAreaBackgroundUpload(contentType);
+    res.json({success: true, data: upload});
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      message:
+        error instanceof Error
+          ? error.message
+          : 'Failed to create Animation Area background upload URL',
+    });
+  }
+};
+
+export const commitAdminAnimationAreaBackgroundUpload = async (
+  req: AuthenticatedAdminRequest,
+  res: Response,
+): Promise<void> => {
+  try {
+    const assetKey = String(req.body?.assetKey ?? '').trim();
+    if (!assetKey) {
+      res.status(400).json({success: false, message: 'Animation Area background asset key is required'});
+      return;
+    }
+
+    const config = await commitAnimationAreaBackgroundUpload(assetKey);
+    res.json({success: true, data: config});
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      message:
+        error instanceof Error
+          ? error.message
+          : 'Failed to save Animation Area background asset',
     });
   }
 };

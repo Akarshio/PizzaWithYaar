@@ -380,6 +380,58 @@ export const commitAnimatedHeroUpload = async (
   return result.data as AnimatedHero;
 };
 
+export interface AnimatedHeroAreaBackgroundUpload {
+  assetKey: string;
+  uploadUrl: string;
+  publicUrl: string;
+  contentType: 'image/png';
+  maxBytes: number;
+}
+
+export const createAnimatedHeroAreaBackgroundUpload = async (
+  contentType: 'image/png',
+): Promise<AnimatedHeroAreaBackgroundUpload> => {
+  const response = await fetch(
+    `${API_BASE_URL}/api/admin/animated-hero/area-config/background/presign`,
+    {
+      method: 'POST',
+      headers: {
+        ...getAdminSessionHeaders(),
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({contentType}),
+      cache: 'no-store',
+    },
+  );
+  const result = requireSuccess(
+    await parseJson(response),
+    'Failed to create Animation Area background upload URL',
+  );
+  return result.data as AnimatedHeroAreaBackgroundUpload;
+};
+
+export const commitAnimatedHeroAreaBackgroundUpload = async (
+  assetKey: string,
+): Promise<AnimatedHeroPresentation> => {
+  const response = await fetch(
+    `${API_BASE_URL}/api/admin/animated-hero/area-config/background/commit`,
+    {
+      method: 'POST',
+      headers: {
+        ...getAdminSessionHeaders(),
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({assetKey}),
+      cache: 'no-store',
+    },
+  );
+  const result = requireSuccess(
+    await parseJson(response),
+    'Failed to save Animation Area background asset',
+  );
+  return ((result.data as {presentation?: AnimatedHeroPresentation} | null)?.presentation ?? {});
+};
+
 export const getAnimatedHeroAreaConfig = async (): Promise<AnimatedHeroPresentation | null> => {
   const response = await fetch(`${API_BASE_URL}/api/admin/animated-hero/area-config`, {
     method: 'GET',

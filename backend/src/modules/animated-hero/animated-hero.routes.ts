@@ -9,6 +9,8 @@ import {
   getPublicAnimatedHeroAreaConfig,
   getAdminAnimatedHeroAreaConfig,
   updateAdminAnimatedHeroAreaConfig,
+  createAdminAnimationAreaBackgroundUpload,
+  commitAdminAnimationAreaBackgroundUpload,
   updateAdminAnimatedHero,
 } from "./animated-hero.controller.js";
 import { requireAdminAuth } from "../admin/adminAuth.middleware.js";
@@ -31,6 +33,18 @@ animatedHeroAdminRoutes.patch(
   requireAdminPermission('animated_hero.write'),
   updateAdminAnimatedHeroAreaConfig,
 );
+
+animatedHeroAdminRoutes.post(
+  '/area-config/background/presign',
+  requireAdminPermission('animated_hero.write'),
+  createAdminAnimationAreaBackgroundUpload,
+);
+animatedHeroAdminRoutes.post(
+  '/area-config/background/commit',
+  requireAdminPermission('animated_hero.write'),
+  commitAdminAnimationAreaBackgroundUpload,
+);
+
 
 animatedHeroAdminRoutes.get(
   "/",

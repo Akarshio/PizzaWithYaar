@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 import {describe, it} from 'node:test';
 
 import AnimatedHeroAreaConfigModel from '../animated-hero-area-config.model.js';
-import {assertPresentationShape, updateAnimatedHeroAreaConfig} from '../animated-hero.service.js';
+import {
+  assertPresentationShape,
+  commitAnimationAreaBackgroundUpload,
+  createAnimationAreaBackgroundUpload,
+  updateAnimatedHeroAreaConfig,
+} from '../animated-hero.service.js';
 import type {AnimatedHeroPresentation} from '../animated-hero.types.js';
 
 // This test suite is intentionally source-contract oriented: Animation Area
@@ -155,6 +160,20 @@ describe('animated hero presentation visual contract', () => {
     } finally {
       model.findOneAndUpdate = originalFindOneAndUpdate;
     }
+  });
+
+  it('restricts Animation Area background upload presigning to PNG', async () => {
+    await assert.rejects(
+      () => createAnimationAreaBackgroundUpload('image/webp'),
+      /Animation Area background upload must be a static PNG/,
+    );
+  });
+
+  it('rejects Animation Area background commits outside the dedicated PNG asset prefix', async () => {
+    await assert.rejects(
+      () => commitAnimationAreaBackgroundUpload('gif/animated-hero/area-config/test.gif'),
+      /Invalid Animation Area background asset key/,
+    );
   });
 
   it('rejects unsupported Animation Area background modes and invalid media URLs', () => {

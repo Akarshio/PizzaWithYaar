@@ -22,6 +22,8 @@ import {
   updateAnimatedHero,
   getAnimatedHeroAreaConfig,
   updateAnimatedHeroAreaConfig,
+  createAnimatedHeroAreaBackgroundUpload,
+  commitAnimatedHeroAreaBackgroundUpload,
   type AnimatedHero,
   type AnimatedHeroAction,
   type AnimatedHeroAnimationAreaConfig,
@@ -673,6 +675,10 @@ export default function AnimatedHeroManager() {
     structuredClone(DEFAULT_AREA_PRESENTATION),
   );
   const [areaSaving, setAreaSaving] = useState(false);
+  const [areaBackgroundFile, setAreaBackgroundFile] = useState<File | null>(null);
+  const [areaBackgroundPreviewUrl, setAreaBackgroundPreviewUrl] = useState('');
+  const [areaBackgroundUploading, setAreaBackgroundUploading] = useState(false);
+  const areaBackgroundInputRef = useRef<HTMLInputElement | null>(null);
   const [previewStateKey, setPreviewStateKey] = useState<AnimatedHeroVisualStateKey>('lightHero');
 
   const [jsonDraft, setJsonDraft] = useState('');
@@ -695,6 +701,17 @@ export default function AnimatedHeroManager() {
     setPreviewUrl(url);
     return () => URL.revokeObjectURL(url);
   }, [editing?.mediaUrl, mediaFile]);
+
+  useEffect(() => {
+    if (!areaBackgroundFile) {
+      setAreaBackgroundPreviewUrl('');
+      return;
+    }
+
+    const url = URL.createObjectURL(areaBackgroundFile);
+    setAreaBackgroundPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [areaBackgroundFile]);
 
   const load = async () => {
     const requestId = ++loadRequestRef.current;
@@ -1014,6 +1031,48 @@ export default function AnimatedHeroManager() {
     }
 
     if (!width || !height) throw new Error('PNG dimensions could not be read');
+  };
+
+  const handleAreaBackgroundFileChange = async (file: File | null) => {
+    if (!file) return;
+
+    try {
+      setError(null);
+      setNotice(null);
+      setAreaBackgroundFile(file);
+
+      const maxBytes = 8 * 1024 * 1024;
+      if (file.size > maxBytes) {
+        throw new Error('Animation Area background PNG must be 8 MB or smaller');
+      }
+      await validateStaticPng(file);
+
+      setAreaBackgroundUploading(true);
+      const upload = await createAnimatedHeroAreaBackgroundUpload('image/png');
+      const putResponse = await fetch(upload.uploadUrl, {
+        method: 'PUT',
+        headers: {'Content-Type': upload.contentType},
+        body: file,
+      });
+
+      if (!putResponse.ok) {
+        throw new Error('Failed to upload the Animation Area background PNG to R2');
+      }
+
+      const savedPresentation = await commitAnimatedHeroAreaBackgroundUpload(upload.assetKey);
+      setAreaPresentation(current => ensureAreaStateDefaults({
+        ...current,
+        ...savedPresentation,
+      }));
+      setAreaBackgroundFile(null);
+      setAreaBackgroundPreviewUrl(upload.publicUrl);
+      if (areaBackgroundInputRef.current) areaBackgroundInputRef.current.value = '';
+      setNotice('Animation Area background PNG uploaded and saved.');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to upload Animation Area background PNG');
+    } finally {
+      setAreaBackgroundUploading(false);
+    }
   };
 
   const saveCombinedJsonPresentation = async () => {
@@ -1362,17 +1421,64 @@ export default function AnimatedHeroManager() {
               ) : null}
 
               {['png', 'webp', 'gif', 'lottie-json', 'dotlottie'].includes(areaPresentation.animationArea?.background?.type ?? '') ? (
-                <label className="space-y-2">
-                  <span className="text-sm font-bold text-zinc-700">Background asset URL</span>
-                  <input
-                    value={areaPresentation.animationArea?.background?.assetUrl ?? ''}
-                    onChange={event => updateAreaPresentation({animationArea: {...(areaPresentation.animationArea ?? {}), background: {...(areaPresentation.animationArea?.background ?? {type: 'png'}), assetUrl: event.target.value}}})}
-                    className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm outline-none focus:border-pink-400"
-                    placeholder="https://assets.pizzawithyaar.com/..."
-                    inputMode="url"
-                  />
-                  <span className="block text-xs text-zinc-500">Use an existing HTTPS asset from the project media storage. Media is rendered behind the foreground and may be cropped to cover the area.</span>
-                </label>
+                <div className="space-y-4">
+                  {areaPresentation.animationArea?.background?.type === 'png' ? (
+                    <div className="rounded-2xl border border-dashed border-zinc-300 bg-zinc-50 p-4">
+                      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <div>
+                          <p className="text-sm font-black text-zinc-900">Upload Background Asset</p>
+                          <p className="mt-1 text-xs text-zinc-500">Static PNG only · APNG/animated PNG is rejected · maximum 8 MB.</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => areaBackgroundInputRef.current?.click()}
+                          disabled={areaBackgroundUploading}
+                          className="rounded-xl border border-zinc-300 bg-white px-4 py-2.5 text-sm font-black text-zinc-800 shadow-sm transition hover:border-pink-300 hover:text-pink-700 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {areaBackgroundUploading ? 'Uploading…' : 'Choose PNG'}
+                        </button>
+                      </div>
+                      <input
+                        ref={areaBackgroundInputRef}
+                        type="file"
+                        accept=".png,image/png"
+                        className="hidden"
+                        onChange={event => {
+                          const file = event.target.files?.[0] ?? null;
+                          void handleAreaBackgroundFileChange(file);
+                        }}
+                      />
+
+                      {(areaBackgroundPreviewUrl || areaPresentation.animationArea?.background?.assetUrl) ? (
+                        <div className="mt-4 flex items-center gap-3">
+                          <div className="h-20 w-32 overflow-hidden rounded-xl border border-zinc-200 bg-white">
+                            <img
+                              src={areaBackgroundPreviewUrl || areaPresentation.animationArea?.background?.assetUrl}
+                              alt="Animation Area background preview"
+                              className="h-full w-full object-cover"
+                            />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-zinc-700">Background preview</p>
+                            <p className="mt-1 truncate text-[11px] text-zinc-500">{areaPresentation.animationArea?.background?.assetUrl ?? 'Selected local PNG'}</p>
+                          </div>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+
+                  <label className="space-y-2">
+                    <span className="text-sm font-bold text-zinc-700">Background asset URL</span>
+                    <input
+                      value={areaPresentation.animationArea?.background?.assetUrl ?? ''}
+                      onChange={event => updateAreaPresentation({animationArea: {...(areaPresentation.animationArea ?? {}), background: {...(areaPresentation.animationArea?.background ?? {type: 'png'}), assetUrl: event.target.value}}})}
+                      className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm outline-none focus:border-pink-400"
+                      placeholder="https://assets.pizzawithyaar.com/..."
+                      inputMode="url"
+                    />
+                    <span className="block text-xs text-zinc-500">Existing HTTPS media remains supported as a manual fallback. Media is rendered behind the foreground and may be cropped to cover the shared background area.</span>
+                  </label>
+                </div>
               ) : null}
             </div>
           </div>
