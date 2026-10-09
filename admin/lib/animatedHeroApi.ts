@@ -79,7 +79,8 @@ export interface AnimatedHeroSurfaceConfig extends AnimatedHeroSurfaceStateConfi
 }
 
 export interface AnimatedHeroBackground {
-  type?: 'solid' | 'gradient';
+  type?: 'solid' | 'gradient' | 'webp';
+  assetUrl?: string;
   color?: string;
   startColor?: string;
   endColor?: string;
@@ -171,8 +172,14 @@ export interface AnimatedHeroVisualConfig extends AnimatedHeroVisualStateConfig 
   states?: Partial<Record<AnimatedHeroVisualStateKey, AnimatedHeroVisualStateConfig>>;
 }
 
+export interface AnimatedHeroAnimationAreaConfig {
+  fixedAspectRatio?: number;
+  foregroundMaxWidth?: number;
+}
+
 export interface AnimatedHeroPresentation {
   background?: AnimatedHeroBackground;
+  animationArea?: AnimatedHeroAnimationAreaConfig;
   text?: AnimatedHeroTextConfig;
   // CTA remains disabled for this animation-area implementation.
   cta?: AnimatedHeroCtaConfig;
@@ -352,6 +359,49 @@ export const commitAnimatedHeroUpload = async (
     'Failed to save animated hero media',
   );
   return result.data as AnimatedHero;
+};
+
+
+export interface AnimationAreaBackgroundUpload {
+  assetKey: string;
+  uploadUrl: string;
+  publicUrl: string;
+  contentType: 'image/webp';
+  maxBytes: number;
+}
+
+export const createAnimationAreaBackgroundUpload = async (): Promise<AnimationAreaBackgroundUpload> => {
+  const response = await fetch(`${API_BASE_URL}/api/admin/animated-hero/area-config/background/presign`, {
+    method: 'POST',
+    headers: {
+      ...getAdminSessionHeaders(),
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({contentType: 'image/webp'}),
+  });
+  const result = requireSuccess(
+    await parseJson(response),
+    'Failed to create Animation Area background upload URL',
+  );
+  return result.data as AnimationAreaBackgroundUpload;
+};
+
+export const commitAnimationAreaBackgroundUpload = async (
+  assetKey: string,
+): Promise<AnimatedHeroBackground> => {
+  const response = await fetch(`${API_BASE_URL}/api/admin/animated-hero/area-config/background/commit`, {
+    method: 'POST',
+    headers: {
+      ...getAdminSessionHeaders(),
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({assetKey}),
+  });
+  const result = requireSuccess(
+    await parseJson(response),
+    'Failed to save Animation Area background',
+  );
+  return result.data as AnimatedHeroBackground;
 };
 
 export const getAnimatedHeroAreaConfig = async (): Promise<AnimatedHeroPresentation | null> => {

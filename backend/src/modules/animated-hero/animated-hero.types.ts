@@ -49,7 +49,8 @@ export interface AnimatedHeroSurfaceConfig extends AnimatedHeroSurfaceStateConfi
 }
 
 export interface AnimatedHeroBackground {
-  type?: 'solid' | 'gradient';
+  type?: 'solid' | 'gradient' | 'webp';
+  assetUrl?: string;
   color?: string;
   startColor?: string;
   endColor?: string;
@@ -141,8 +142,14 @@ export interface AnimatedHeroVisualConfig extends AnimatedHeroVisualStateConfig 
   states?: Partial<Record<AnimatedHeroVisualStateKey, AnimatedHeroVisualStateConfig>>;
 }
 
+export interface AnimatedHeroAnimationAreaConfig {
+  fixedAspectRatio?: number;
+  foregroundMaxWidth?: number;
+}
+
 export interface AnimatedHeroPresentation {
   background?: AnimatedHeroBackground;
+  animationArea?: AnimatedHeroAnimationAreaConfig;
   text?: AnimatedHeroTextConfig;
   // CTA remains disabled for this animation-area implementation.
   cta?: AnimatedHeroCtaConfig;

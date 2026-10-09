@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {describe, it} from 'node:test';
 
-import {assertPresentationShape} from '../animated-hero.service.js';
+import {assertPresentationShape, normalizePresentation} from '../animated-hero.service.js';
 import type {AnimatedHeroPresentation} from '../animated-hero.types.js';
 
 // This test suite is intentionally source-contract oriented: Animation Area
@@ -41,7 +41,6 @@ describe('animated hero presentation visual contract', () => {
     assert.equal('height' in (presentation.quickTakeawayParent ?? {}), false);
     assert.equal('titleFontSize' in (presentation.text ?? {}), false);
   });
-
 
   it('rejects category and header fields outside the approved color contract', () => {
     assert.throws(
@@ -88,6 +87,49 @@ describe('animated hero presentation visual contract', () => {
           iconOutlineColor: '#222222',
         },
       }),
+    );
+  });
+
+  it('preserves legacy animationArea fields and WebP background through normalization', () => {
+    const normalized = normalizePresentation(
+      {
+        background: {
+          type: 'webp',
+          assetUrl: 'https://assets.pizzawithyaar.com/background/animated-hero/default/background.webp',
+        },
+        animationArea: {
+          fixedAspectRatio: 1.8,
+          foregroundMaxWidth: 720,
+        },
+      },
+      true,
+    );
+
+    assert.deepEqual(normalized?.background, {
+      type: 'webp',
+      assetUrl: 'https://assets.pizzawithyaar.com/background/animated-hero/default/background.webp',
+      color: undefined,
+      startColor: undefined,
+      endColor: undefined,
+      angle: undefined,
+      borderColor: undefined,
+      borderWidth: undefined,
+      radius: undefined,
+    });
+    assert.deepEqual(normalized?.animationArea, {
+      fixedAspectRatio: 1.8,
+      foregroundMaxWidth: 720,
+    });
+  });
+
+  it('rejects non-HTTPS and non-WebP background asset URLs', () => {
+    assert.throws(
+      () => assertPresentationShape({background: {type: 'webp', assetUrl: 'http://example.com/bg.webp'}}),
+      /presentation\.background\.assetUrl must use HTTPS/,
+    );
+    assert.throws(
+      () => assertPresentationShape({background: {type: 'solid', assetUrl: 'https://example.com/bg.webp'}}),
+      /presentation\.background\.assetUrl is only allowed for WebP backgrounds/,
     );
   });
 

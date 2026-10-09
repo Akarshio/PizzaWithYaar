@@ -22,6 +22,8 @@ import {
   updateAnimatedHero,
   getAnimatedHeroAreaConfig,
   updateAnimatedHeroAreaConfig,
+  createAnimationAreaBackgroundUpload,
+  commitAnimationAreaBackgroundUpload,
   type AnimatedHero,
   type AnimatedHeroAction,
   type AnimatedHeroInput,
@@ -503,6 +505,7 @@ function PreviewFrame({
   mediaType,
   stateKey,
   heroPresent,
+  heroPresentOverride,
 }: {
   width: number;
   viewportHeight: number;
@@ -511,13 +514,18 @@ function PreviewFrame({
   mediaType: AnimatedHeroMediaType | null;
   stateKey: AnimatedHeroVisualStateKey;
   heroPresent: boolean;
+  heroPresentOverride?: boolean;
 }) {
+  const renderedHeroPresent = heroPresentOverride ?? heroPresent;
   const background = presentation.background;
   const isGradient = background?.type === 'gradient';
-  const heroBackground = isGradient
-    ? `linear-gradient(${toCssGradientAngle(background?.angle ?? 90)}deg, ${normalizeHex(background?.startColor ?? background?.color ?? '#241215')}, ${normalizeHex(background?.endColor ?? background?.color ?? '#4B1E2B')})`
-    : normalizeHex(background?.color ?? '#241215');
-  const text = heroPresent ? presentation.text : undefined;
+  const isWebp = background?.type === 'webp' && Boolean(background.assetUrl);
+  const heroBackground = isWebp
+    ? `url(${JSON.stringify(background?.assetUrl ?? '')}) center / cover no-repeat`
+    : isGradient
+      ? `linear-gradient(${toCssGradientAngle(background?.angle ?? 90)}deg, ${normalizeHex(background?.startColor ?? background?.color ?? '#241215')}, ${normalizeHex(background?.endColor ?? background?.color ?? '#4B1E2B')})`
+      : normalizeHex(background?.color ?? '#241215');
+  const text = renderedHeroPresent ? presentation.text : undefined;
   const categoryConfig = presentation.categories?.states?.[stateKey] ?? presentation.categories;
   const headerConfig = presentation.header?.states?.[stateKey] ?? presentation.header;
   const parent = presentation.quickTakeawayParent?.states?.[stateKey] ?? presentation.quickTakeawayParent;
@@ -535,7 +543,7 @@ function PreviewFrame({
 
   return (
     <div className="overflow-hidden rounded-[28px] border border-zinc-200 shadow-sm" style={{width, maxWidth: '100%'}}>
-      <div style={{background: heroBackground, minHeight: heroPresent ? heroHeight + 190 : 220}}>
+      <div style={{background: heroBackground, minHeight: renderedHeroPresent ? heroHeight + 190 : 220}}>
         <div className="flex items-center justify-between px-4 py-3">
           <div>
             <div className="text-[9px] font-black" style={{color: headerConfig?.textColor ?? '#222'}}>DELIVERY</div>
@@ -580,8 +588,8 @@ function PreviewFrame({
           ))}
         </div>
 
-        <div className="relative overflow-hidden px-0" style={{height: heroPresent ? heroHeight : 96}}>
-          {heroPresent && mediaUrl ? <PreviewMedia url={mediaUrl} mediaType={mediaType} /> : (
+        <div className="relative overflow-hidden px-0" style={{height: renderedHeroPresent ? heroHeight : 96}}>
+          {renderedHeroPresent && mediaUrl ? <PreviewMedia url={mediaUrl} mediaType={mediaType} /> : (
             <div className="flex h-full items-center justify-center px-4 text-xs font-black" style={{color: headerConfig?.textColor ?? '#777'}}>
               No active hero — testing Light/Dark no-hero state
             </div>
@@ -630,6 +638,10 @@ export default function AnimatedHeroManager() {
     structuredClone(DEFAULT_AREA_PRESENTATION),
   );
   const [areaSaving, setAreaSaving] = useState(false);
+  const [backgroundFile, setBackgroundFile] = useState<File | null>(null);
+  const [backgroundPreviewUrl, setBackgroundPreviewUrl] = useState('');
+  const [backgroundUploading, setBackgroundUploading] = useState(false);
+  const backgroundFileRef = useRef<HTMLInputElement | null>(null);
   const [previewStateKey, setPreviewStateKey] = useState<AnimatedHeroVisualStateKey>('lightHero');
 
   const [jsonDraft, setJsonDraft] = useState('');
@@ -652,6 +664,21 @@ export default function AnimatedHeroManager() {
     setPreviewUrl(url);
     return () => URL.revokeObjectURL(url);
   }, [editing?.mediaUrl, mediaFile]);
+
+  useEffect(() => {
+    if (!backgroundFile) {
+      setBackgroundPreviewUrl(
+        areaPresentation.background?.type === 'webp'
+          ? areaPresentation.background.assetUrl ?? ''
+          : '',
+      );
+      return;
+    }
+
+    const url = URL.createObjectURL(backgroundFile);
+    setBackgroundPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [areaPresentation.background?.assetUrl, areaPresentation.background?.type, backgroundFile]);
 
   const load = async () => {
     const requestId = ++loadRequestRef.current;
@@ -712,6 +739,7 @@ export default function AnimatedHeroManager() {
 
   const getAreaPresentationForJson = (source: AnimatedHeroPresentation): AnimatedHeroPresentation => ({
     background: source.background,
+    animationArea: source.animationArea,
     header: source.header,
     categories: source.categories,
     quickTakeawayParent: source.quickTakeawayParent,
@@ -970,6 +998,107 @@ export default function AnimatedHeroManager() {
     }
 
     if (!width || !height) throw new Error('PNG dimensions could not be read');
+  };
+
+  const validateStaticWebp = async (file: File) => {
+    if (file.type && file.type !== 'image/webp') {
+      throw new Error('Animation Area background must be a WebP image.');
+    }
+    if (file.size > 8 * 1024 * 1024) {
+      throw new Error('Animation Area background WebP must be 8 MB or smaller');
+    }
+
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (bytes.length < 16) throw new Error('WebP file is too small or corrupt');
+    const riff = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]);
+    const webp = String.fromCharCode(bytes[8], bytes[9], bytes[10], bytes[11]);
+    if (riff !== 'RIFF' || webp !== 'WEBP') {
+      throw new Error('Selected file is not a valid WebP image');
+    }
+
+    let offset = 12;
+    while (offset + 8 <= bytes.length) {
+      const type = String.fromCharCode(
+        bytes[offset],
+        bytes[offset + 1],
+        bytes[offset + 2],
+        bytes[offset + 3],
+      );
+      const size =
+        bytes[offset + 4] +
+        bytes[offset + 5] * 0x100 +
+        bytes[offset + 6] * 0x10000 +
+        bytes[offset + 7] * 0x1000000;
+      if (offset + 8 + size > bytes.length) {
+        throw new Error('WebP file has invalid chunk data');
+      }
+      if (type === 'ANIM' || type === 'ANMF') {
+        throw new Error('Animated WebP is not supported. Upload a static WebP.');
+      }
+      if (type === 'VP8X' && size > 0 && (bytes[offset + 8] & 0x02) !== 0) {
+        throw new Error('Animated WebP is not supported. Upload a static WebP.');
+      }
+      offset += 8 + size + (size % 2);
+    }
+  };
+
+  const selectAnimationAreaBackgroundFile = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      setError(null);
+      await validateStaticWebp(file);
+      setBackgroundFile(file);
+      setAreaPresentation(current => ({
+        ...current,
+        background: {
+          ...(current.background ?? {}),
+          type: 'webp',
+        },
+        cta: {enabled: false},
+      }));
+    } catch (e) {
+      setBackgroundFile(null);
+      if (backgroundFileRef.current) backgroundFileRef.current.value = '';
+      setError(e instanceof Error ? e.message : 'Invalid WebP background');
+    }
+  };
+
+  const uploadAnimationAreaBackground = async () => {
+    setBackgroundUploading(true);
+    setError(null);
+    setNotice(null);
+    try {
+      if (!backgroundFile) throw new Error('Select a WebP background first');
+      await validateStaticWebp(backgroundFile);
+
+      const upload = await createAnimationAreaBackgroundUpload();
+      if (backgroundFile.size > upload.maxBytes) {
+        throw new Error(`Animation Area background WebP must be ${Math.round(upload.maxBytes / (1024 * 1024))} MB or smaller`);
+      }
+
+      const putResponse = await fetch(upload.uploadUrl, {
+        method: 'PUT',
+        headers: {'Content-Type': upload.contentType},
+        body: backgroundFile,
+      });
+      if (!putResponse.ok) {
+        throw new Error('Failed to upload the Animation Area background to R2');
+      }
+
+      const savedBackground = await commitAnimationAreaBackgroundUpload(upload.assetKey);
+      setAreaPresentation(current => ensureAreaStateDefaults({
+        ...current,
+        background: savedBackground,
+        cta: {enabled: false},
+      }));
+      setBackgroundFile(null);
+      if (backgroundFileRef.current) backgroundFileRef.current.value = '';
+      setNotice('Animation Area WebP background uploaded and saved.');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to upload Animation Area background');
+    } finally {
+      setBackgroundUploading(false);
+    }
   };
 
   const saveCombinedJsonPresentation = async () => {
@@ -1267,16 +1396,71 @@ export default function AnimatedHeroManager() {
           <div className="rounded-2xl border border-zinc-200 p-4">
             <p className="text-sm font-black text-zinc-900">Common background</p>
             <div className="mt-4 space-y-4">
-              <select value={areaPresentation.background?.type ?? 'solid'} onChange={event => updateAreaPresentation({background: {...areaPresentation.background, type: event.target.value === 'gradient' ? 'gradient' : 'solid'}})} className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm">
+              <select
+                value={areaPresentation.background?.type ?? 'solid'}
+                onChange={event => {
+                  const type = event.target.value as 'solid' | 'gradient' | 'webp';
+                  if (type === 'webp') {
+                    updateAreaPresentation({background: {...areaPresentation.background, type: 'webp'}});
+                    return;
+                  }
+                  const {assetUrl: _assetUrl, ...rest} = areaPresentation.background ?? {};
+                  updateAreaPresentation({background: {...rest, type}});
+                }}
+                className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm"
+              >
                 <option value="solid">Solid</option>
                 <option value="gradient">Gradient</option>
+                <option value="webp">WebP Media</option>
               </select>
-              <ColorField label="Base color" value={areaPresentation.background?.color} onChange={color => updateAreaPresentation({background: {...areaPresentation.background, color}})} />
-              <div className="grid gap-4 sm:grid-cols-2">
-                <ColorField label="Gradient start" value={areaPresentation.background?.startColor} onChange={startColor => updateAreaPresentation({background: {...areaPresentation.background, startColor}})} />
-                <ColorField label="Gradient end" value={areaPresentation.background?.endColor} onChange={endColor => updateAreaPresentation({background: {...areaPresentation.background, endColor}})} />
-              </div>
-              <NumberField label="Gradient angle" value={areaPresentation.background?.angle ?? 90} onChange={angle => updateAreaPresentation({background: {...areaPresentation.background, angle}})} min={0} max={360} />
+
+              {areaPresentation.background?.type === 'webp' ? (
+                <div className="space-y-3 rounded-2xl border border-dashed border-zinc-300 bg-zinc-50 p-4">
+                  <div>
+                    <p className="text-sm font-black text-zinc-900">Background Media</p>
+                    <p className="mt-1 text-xs text-zinc-500">Static WebP only · maximum 8 MB. Use the existing R2 media pipeline.</p>
+                  </div>
+                  <input
+                    ref={backgroundFileRef}
+                    type="file"
+                    accept=".webp,image/webp"
+                    onChange={event => void selectAnimationAreaBackgroundFile(event.target.files?.[0])}
+                    className="block w-full rounded-xl border border-zinc-200 bg-white px-3 py-3 text-sm"
+                  />
+                  {backgroundPreviewUrl ? (
+                    <div className="overflow-hidden rounded-xl border border-zinc-200 bg-white">
+                      <img src={backgroundPreviewUrl} alt="Animation Area background preview" className="h-32 w-full object-cover" />
+                    </div>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() => void uploadAnimationAreaBackground()}
+                    disabled={!backgroundFile || backgroundUploading}
+                    className="rounded-xl bg-[#cf1f68] px-4 py-2.5 text-xs font-black text-white disabled:opacity-50"
+                  >
+                    {backgroundUploading ? 'Uploading…' : 'Upload Background Asset'}
+                  </button>
+                  <label className="block space-y-2">
+                    <span className="text-xs font-bold text-zinc-700">Background asset URL (HTTPS fallback)</span>
+                    <input
+                      type="url"
+                      value={areaPresentation.background?.assetUrl ?? ''}
+                      onChange={event => updateAreaPresentation({background: {...areaPresentation.background, type: 'webp', assetUrl: event.target.value}})}
+                      placeholder="https://…/background.webp"
+                      className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm outline-none focus:border-pink-400"
+                    />
+                  </label>
+                </div>
+              ) : (
+                <>
+                  <ColorField label="Base color" value={areaPresentation.background?.color} onChange={color => updateAreaPresentation({background: {...areaPresentation.background, color}})} />
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <ColorField label="Gradient start" value={areaPresentation.background?.startColor} onChange={startColor => updateAreaPresentation({background: {...areaPresentation.background, startColor}})} />
+                    <ColorField label="Gradient end" value={areaPresentation.background?.endColor} onChange={endColor => updateAreaPresentation({background: {...areaPresentation.background, endColor}})} />
+                  </div>
+                  <NumberField label="Gradient angle" value={areaPresentation.background?.angle ?? 90} onChange={angle => updateAreaPresentation({background: {...areaPresentation.background, angle}})} min={0} max={360} />
+                </>
+              )}
             </div>
           </div>
 
@@ -1689,8 +1873,8 @@ export default function AnimatedHeroManager() {
                 </div>
                 <div className="mb-4 rounded-2xl bg-white/70 px-3 py-2 text-xs font-semibold text-zinc-600">Preview state: {ANIMATION_VISUAL_STATES.find(state => state.key === previewStateKey)?.label}</div>
                 <div className="grid gap-5 xl:grid-cols-[320px_1fr]">
-                  <PreviewFrame width={320} viewportHeight={760} presentation={{...areaPresentation, ...presentation, background: areaPresentation.background, header: areaPresentation.header, categories: areaPresentation.categories, quickTakeawayParent: areaPresentation.quickTakeawayParent, cta: {enabled: false}, heroAction: presentation.heroAction}} mediaUrl={previewUrl} mediaType={mediaTypeForPreview} stateKey={previewStateKey} heroPresent={Boolean(previewUrl && mediaTypeForPreview)} />
-                  <PreviewFrame width={440} viewportHeight={960} presentation={{...areaPresentation, ...presentation, background: areaPresentation.background, header: areaPresentation.header, categories: areaPresentation.categories, quickTakeawayParent: areaPresentation.quickTakeawayParent, cta: {enabled: false}, heroAction: presentation.heroAction}} mediaUrl={previewUrl} mediaType={mediaTypeForPreview} stateKey={previewStateKey} heroPresent={Boolean(previewUrl && mediaTypeForPreview)} />
+                  <PreviewFrame heroPresentOverride={false} width={320} viewportHeight={760} presentation={{...areaPresentation, ...presentation, background: areaPresentation.background, header: areaPresentation.header, categories: areaPresentation.categories, quickTakeawayParent: areaPresentation.quickTakeawayParent, cta: {enabled: false}, heroAction: presentation.heroAction}} mediaUrl={previewUrl} mediaType={mediaTypeForPreview} stateKey={previewStateKey} heroPresent={Boolean(previewUrl && mediaTypeForPreview)} />
+                  <PreviewFrame heroPresentOverride={false} width={440} viewportHeight={960} presentation={{...areaPresentation, ...presentation, background: areaPresentation.background, header: areaPresentation.header, categories: areaPresentation.categories, quickTakeawayParent: areaPresentation.quickTakeawayParent, cta: {enabled: false}, heroAction: presentation.heroAction}} mediaUrl={previewUrl} mediaType={mediaTypeForPreview} stateKey={previewStateKey} heroPresent={Boolean(previewUrl && mediaTypeForPreview)} />
                 </div>
               </div>
               <div className="rounded-2xl border border-zinc-200 bg-white p-4 text-xs text-zinc-500">

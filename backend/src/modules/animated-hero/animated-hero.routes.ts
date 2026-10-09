@@ -1,8 +1,10 @@
 import { Router } from "express";
 import {
   commitAdminAnimatedHeroUpload,
+  commitAdminAnimationAreaBackgroundUpload,
   createAdminAnimatedHero,
   createAdminAnimatedHeroUpload,
+  createAdminAnimationAreaBackgroundUpload,
   deleteAdminAnimatedHero,
   getAdminAnimatedHeroes,
   getPublicAnimatedHero,
@@ -30,6 +32,17 @@ animatedHeroAdminRoutes.patch(
   '/area-config',
   requireAdminPermission('animated_hero.write'),
   updateAdminAnimatedHeroAreaConfig,
+);
+
+animatedHeroAdminRoutes.post(
+  '/area-config/background/presign',
+  requireAdminPermission('animated_hero.write'),
+  createAdminAnimationAreaBackgroundUpload,
+);
+animatedHeroAdminRoutes.post(
+  '/area-config/background/commit',
+  requireAdminPermission('animated_hero.write'),
+  commitAdminAnimationAreaBackgroundUpload,
 );
 
 animatedHeroAdminRoutes.get(

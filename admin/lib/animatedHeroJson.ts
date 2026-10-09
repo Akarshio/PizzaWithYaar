@@ -67,6 +67,7 @@ const TOP_LEVEL_KEYS = new Set([
   'heroAction',
   'header',
   'categories',
+  'animationArea',
   'quickTakeawayParent',
   'distancePill',
   'cartCard',
@@ -145,8 +146,15 @@ function validateSurface(value: unknown, path: string): void {
 function validateBackground(value: unknown): void {
   if (value === undefined || value === null) return;
   const source = assertObject(value, 'background');
-  assertKeys(source, new Set(['type', 'color', 'startColor', 'endColor', 'angle', 'borderColor', 'borderWidth', 'radius']), 'background');
-  assertEnum(source.type, 'background.type', ['solid', 'gradient']);
+  assertKeys(source, new Set(['type', 'assetUrl', 'color', 'startColor', 'endColor', 'angle', 'borderColor', 'borderWidth', 'radius']), 'background');
+  assertEnum(source.type, 'background.type', ['solid', 'gradient', 'webp']);
+  if (source.assetUrl !== undefined) {
+    if (typeof source.assetUrl !== 'string' || !/^https:\/\//i.test(source.assetUrl.trim())) fail('background.assetUrl', 'must use HTTPS');
+    if (source.type !== 'webp') fail('background.assetUrl', 'is only allowed for WebP backgrounds');
+  }
+  if (source.type === 'webp' && (typeof source.assetUrl !== 'string' || !source.assetUrl.trim())) {
+    fail('background.assetUrl', 'is required for WebP backgrounds');
+  }
   for (const field of ['color', 'startColor', 'endColor', 'borderColor']) assertHex(source[field], `background.${field}`);
   assertNumber(source.angle, 'background.angle', 0, 360);
   assertNumber(source.borderWidth, 'background.borderWidth', 0, 8);
@@ -235,6 +243,12 @@ export function validateAnimatedHeroPresentationJson(value: unknown): AnimatedHe
   const source = assertObject(value, 'root');
   assertKeys(source, TOP_LEVEL_KEYS, 'root');
   validateBackground(source.background);
+  if (source.animationArea !== undefined) {
+    const animationArea = assertObject(source.animationArea, 'animationArea');
+    assertKeys(animationArea, new Set(['fixedAspectRatio', 'foregroundMaxWidth']), 'animationArea');
+    assertNumber(animationArea.fixedAspectRatio, 'animationArea.fixedAspectRatio', 0.1, 10);
+    assertNumber(animationArea.foregroundMaxWidth, 'animationArea.foregroundMaxWidth', 1, 10000);
+  }
   validateText(source.text);
   validateCta(source.cta);
   if (source.heroAction !== undefined) validateAction(source.heroAction, 'heroAction');
