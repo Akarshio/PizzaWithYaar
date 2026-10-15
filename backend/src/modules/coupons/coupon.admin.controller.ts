@@ -12,6 +12,58 @@ const toObjectId = (value: unknown): mongoose.Types.ObjectId | null => {
   return new mongoose.Types.ObjectId(text);
 };
 
+const normalizeObjectIdArray = (
+  value: unknown,
+  fieldLabel: string,
+): mongoose.Types.ObjectId[] => {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) throw new Error(`${fieldLabel} must be an array`);
+
+  const normalized = new Map<string, mongoose.Types.ObjectId>();
+  for (const item of value) {
+    const text = item instanceof mongoose.Types.ObjectId
+      ? item.toString()
+      : typeof item === "string"
+        ? item.trim()
+        : "";
+
+    // Empty form entries are harmless; non-empty IDs must be valid ObjectIds.
+    if (!text) {
+      if (item === "" || item === null || item === undefined) continue;
+      throw new Error(`Invalid ${fieldLabel.toLowerCase()} ID`);
+    }
+    if (!mongoose.isValidObjectId(text)) {
+      throw new Error(`Invalid ${fieldLabel.toLowerCase()} ID`);
+    }
+
+    const id = new mongoose.Types.ObjectId(text);
+    normalized.set(id.toString(), id);
+  }
+
+  return [...normalized.values()];
+};
+
+const normalizeStringArray = (
+  value: unknown,
+  fieldLabel: string,
+): string[] => {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) throw new Error(`${fieldLabel} must be an array`);
+
+  const normalized = new Set<string>();
+  for (const item of value) {
+    if (typeof item !== "string") {
+      throw new Error(`${fieldLabel} must contain only strings`);
+    }
+    const text = item.trim();
+    if (text) normalized.add(text);
+  }
+  return [...normalized];
+};
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
 const normalizePayload = (body: Record<string, unknown>): {
   code: string;
   name: string;
@@ -25,6 +77,12 @@ const normalizePayload = (body: Record<string, unknown>): {
   totalUsageLimit: number | null;
   perCustomerLimit: number;
   outletId: mongoose.Types.ObjectId | null;
+  selectedProducts: mongoose.Types.ObjectId[];
+  selectedCategories: string[];
+  excludedItems: {
+    products: mongoose.Types.ObjectId[];
+    categories: string[];
+  };
   active: boolean;
   showInCouponList: boolean;
   restoresOnCancellation: boolean;
@@ -46,6 +104,15 @@ const normalizePayload = (body: Record<string, unknown>): {
   const pushNotificationEnabled = body.pushNotificationEnabled === undefined ? false : Boolean(body.pushNotificationEnabled);
   const pushNotificationTitle = body.pushNotificationTitle === undefined || body.pushNotificationTitle === null || body.pushNotificationTitle === "" ? null : String(body.pushNotificationTitle).trim();
   const pushNotificationBody = body.pushNotificationBody === undefined || body.pushNotificationBody === null || body.pushNotificationBody === "" ? null : String(body.pushNotificationBody).trim();
+  const excludedItemsInput = body.excludedItems;
+  if (excludedItemsInput !== undefined && excludedItemsInput !== null && !isRecord(excludedItemsInput)) {
+    throw new Error("Excluded items must be an object");
+  }
+  const excludedItems = isRecord(excludedItemsInput) ? excludedItemsInput : {};
+  const selectedProducts = normalizeObjectIdArray(body.selectedProducts, "Selected product");
+  const selectedCategories = normalizeStringArray(body.selectedCategories, "Selected categories");
+  const excludedProducts = normalizeObjectIdArray(excludedItems.products, "Excluded product");
+  const excludedCategories = normalizeStringArray(excludedItems.categories, "Excluded categories");
 
   if (!code || !name) throw new Error("Coupon code and name are required");
   if (!type || !discountType) throw new Error("Valid coupon type and discount type are required");
@@ -63,6 +130,12 @@ const normalizePayload = (body: Record<string, unknown>): {
   return {
     code, name, type, discountType, discountValue, minOrderValue, maxDiscount, startAt, endAt,
     totalUsageLimit, perCustomerLimit, outletId: toObjectId(body.outletId),
+    selectedProducts,
+    selectedCategories,
+    excludedItems: {
+      products: excludedProducts,
+      categories: excludedCategories,
+    },
     active: body.active === undefined ? true : Boolean(body.active),
     showInCouponList: body.showInCouponList === undefined ? true : Boolean(body.showInCouponList),
     restoresOnCancellation: Boolean(body.restoresOnCancellation),
@@ -75,6 +148,12 @@ const normalizePayload = (body: Record<string, unknown>): {
 const serialize = (coupon: InstanceType<typeof CustomerCoupon>) => ({
   id: coupon._id.toString(),
   code: coupon.code, name: coupon.name, type: coupon.type, outletId: coupon.outletId?.toString() ?? null,
+  selectedProducts: (coupon.selectedProducts ?? []).map((id) => id.toString()),
+  selectedCategories: [...(coupon.selectedCategories ?? [])],
+  excludedItems: {
+    products: (coupon.excludedItems?.products ?? []).map((id) => id.toString()),
+    categories: [...(coupon.excludedItems?.categories ?? [])],
+  },
   discountType: coupon.discountType, discountValue: coupon.discountValue, minOrderValue: coupon.minOrderValue,
   maxDiscount: coupon.maxDiscount ?? null, startAt: coupon.startAt, endAt: coupon.endAt, active: coupon.active,
   showInCouponList: coupon.showInCouponList !== false,
@@ -121,7 +200,25 @@ export const updateAdminCustomerCouponController = async (req: AuthenticatedAdmi
     if (!mongoose.isValidObjectId(String(req.params.id))) throw new Error("Invalid coupon ID");
     const existing = await CustomerCoupon.findById(req.params.id);
     if (!existing) { res.status(404).json({ success: false, message: "Customer coupon not found" }); return; }
-    const payload = normalizePayload({ ...existing.toObject(), ...req.body });
+    const requestBody = req.body ?? {};
+    const existingExcludedItems = isRecord(existing.excludedItems)
+      ? existing.excludedItems
+      : { products: [], categories: [] };
+    const incomingExcludedItems = requestBody.excludedItems;
+    const mergedExcludedItems = incomingExcludedItems === undefined
+      ? existingExcludedItems
+      : incomingExcludedItems === null
+        ? { products: [], categories: [] }
+        : isRecord(incomingExcludedItems)
+          ? { ...existingExcludedItems, ...incomingExcludedItems }
+          : incomingExcludedItems;
+    const payload = normalizePayload({
+      ...existing.toObject(),
+      ...requestBody,
+      // Merge nested targeting independently so an omitted exclusion field is
+      // preserved, while an explicit empty array still clears that selection.
+      excludedItems: mergedExcludedItems,
+    });
     Object.assign(existing, payload);
     await existing.save();
     res.json({ success: true, data: serialize(existing) });
