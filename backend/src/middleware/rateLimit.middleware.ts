@@ -162,16 +162,12 @@ const normalizePhoneForRateLimit = (
   return digits || "missing";
 };
 
-export const createCustomerOtpRateLimiter = (
+export const createCustomerOtpPhoneRateLimiter = (
   options: Omit<RateLimitOptions, "keyGenerator"> & {
     phoneMax?: number;
     phoneWindowMs?: number;
   },
 ) => {
-  const ipLimiter = new InMemoryRateLimiter(
-    options,
-  );
-
   const phoneLimiter = new InMemoryRateLimiter({
     windowMs:
       options.phoneWindowMs ??
@@ -180,6 +176,7 @@ export const createCustomerOtpRateLimiter = (
       options.phoneMax ??
       options.max,
     message:
+      options.message ??
       "Too many OTP requests for this phone number. Please try again later.",
     keyGenerator: (req) =>
       normalizePhoneForRateLimit(
@@ -187,31 +184,6 @@ export const createCustomerOtpRateLimiter = (
       ),
   });
 
-  return (
-    req: Request,
-    res: Response,
-    next: NextFunction,
-  ): void => {
-    let proceeded = false;
-
-    const continueAfterIp = () => {
-      if (proceeded) {
-        return;
-      }
-
-      proceeded = true;
-      phoneLimiter.middleware(
-        req,
-        res,
-        next,
-      );
-    };
-
-    ipLimiter.middleware(
-      req,
-      res,
-      continueAfterIp,
-    );
-  };
+  return phoneLimiter.middleware;
 };
 

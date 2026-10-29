@@ -7,6 +7,7 @@ import {
   logout,
   refreshSession,
   sendOtp,
+  CustomerOtpSendError,
   verifyOtp,
   getCustomerById,
   updateCustomerProfile,
@@ -61,7 +62,23 @@ export const sendOtpController =
         data,
       });
     } catch (error) {
-      res.status(400).json({
+      const statusCode =
+        error instanceof CustomerOtpSendError
+          ? error.statusCode
+          : 400;
+      const retryAfterSeconds =
+        error instanceof CustomerOtpSendError
+          ? error.retryAfterSeconds
+          : undefined;
+
+      if (retryAfterSeconds != null) {
+        res.setHeader(
+          "Retry-After",
+          String(retryAfterSeconds),
+        );
+      }
+
+      res.status(statusCode).json({
         success: false,
         message:
           error instanceof Error
