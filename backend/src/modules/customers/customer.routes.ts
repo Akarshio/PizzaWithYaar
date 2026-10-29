@@ -16,7 +16,7 @@ import {
   requireCustomerAuth,
 } from "./customerAuth.middleware.js";
 import {
-  createCustomerOtpRateLimiter,
+  createCustomerOtpPhoneRateLimiter,
 } from "../../middleware/rateLimit.middleware.js";
 import {
   registerCustomerDeviceController,
@@ -30,26 +30,26 @@ const router =
 
 router.post(
   "/auth/send-otp",
-  createCustomerOtpRateLimiter({
+  createCustomerOtpPhoneRateLimiter({
     windowMs: 10 * 60 * 1000,
     max: 3,
     phoneWindowMs: 10 * 60 * 1000,
     phoneMax: 3,
     message:
-      "Too many OTP requests. Please try again later.",
+      "Too many OTP requests for this phone number. Please try again later.",
   }),
   sendOtpController,
 );
 
 router.post(
   "/auth/verify-otp",
-  createCustomerOtpRateLimiter({
+  createCustomerOtpPhoneRateLimiter({
     windowMs: 10 * 60 * 1000,
     max: 10,
     phoneWindowMs: 10 * 60 * 1000,
     phoneMax: 10,
     message:
-      "Too many OTP verification attempts. Please try again later.",
+      "Too many OTP verification attempts for this phone number. Please try again later.",
   }),
   verifyOtpController,
 );

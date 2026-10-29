@@ -1,9 +1,9 @@
 import crypto from "node:crypto";
 import axios from "axios";
 import jwt from "jsonwebtoken";
-import mongoose from "mongoose";
+import mongoose, { type QueryFilter } from "mongoose";
 
-import Customer from "./customer.model.js";
+import Customer, { type ICustomer } from "./customer.model.js";
 import CustomerSession from "./customerSession.model.js";
 import { CustomerDevice } from "./customerDevice.model.js";
 import CustomerAddress from "../addresses/address.model.js";
@@ -34,6 +34,17 @@ const OTP_MAX_ATTEMPTS =
   Number(
     process.env.CUSTOMER_OTP_MAX_ATTEMPTS ?? "5",
   );
+
+export class CustomerOtpSendError extends Error {
+  constructor(
+    message: string,
+    readonly statusCode: number,
+    readonly retryAfterSeconds?: number,
+  ) {
+    super(message);
+    this.name = "CustomerOtpSendError";
+  }
+}
 
 const REFRESH_TOKEN_TTL_DAYS =
   Number(
@@ -287,10 +298,25 @@ export const sendOtp = async (
   const normalizedPhone =
     normalizePhone(phone);
 
+  const playReviewOtp =
+    getPlayReviewOtp(normalizedPhone);
+  const apiKey =
+    process.env.FAST2SMS_API_KEY?.trim();
+
+  // Fail before changing any persisted OTP state when SMS cannot be sent.
+  if (!playReviewOtp && !apiKey) {
+    throw new CustomerOtpSendError(
+      "SMS delivery is temporarily unavailable. Please try again later.",
+      503,
+    );
+  }
+
   let customer =
     await Customer.findOne({
       phone: normalizedPhone,
-    });
+    }).select(
+      "+otpHash +otpExpiresAt +otpLastSentAt +otpAttempts",
+    );
 
   if (!customer) {
     const restriction =
@@ -298,13 +324,36 @@ export const sendOtp = async (
         normalizedPhone,
       );
 
-    customer = await Customer.create({
-      phone: normalizedPhone,
-      name: "",
-      active: true,
-      cashOnDeliveryEnabled:
-        !restriction,
-    });
+    try {
+      customer = await Customer.create({
+        phone: normalizedPhone,
+        name: "",
+        active: true,
+        cashOnDeliveryEnabled:
+          !restriction,
+      });
+    } catch (error) {
+      // A simultaneous first request may have created the unique phone record.
+      const isDuplicatePhone =
+        typeof error === "object" &&
+        error !== null &&
+        "code" in error &&
+        (error as { code?: unknown }).code === 11000;
+
+      if (!isDuplicatePhone) {
+        throw error;
+      }
+
+      customer = await Customer.findOne({
+        phone: normalizedPhone,
+      }).select(
+        "+otpHash +otpExpiresAt +otpLastSentAt +otpAttempts",
+      );
+
+      if (!customer) {
+        throw new Error("Unable to prepare OTP request");
+      }
+    }
   } else {
     const codEligibility =
       await resolveCustomerCodEligibility(
@@ -328,107 +377,126 @@ export const sendOtp = async (
     );
   }
 
-  const lastSentAt =
-    customer.otpLastSentAt?.getTime();
+  const previousOtpState = {
+    otpHash: customer.otpHash,
+    otpExpiresAt: customer.otpExpiresAt,
+    otpLastSentAt: customer.otpLastSentAt,
+    otpAttempts: customer.otpAttempts,
+  };
+
+  const currentLastSentAt =
+    previousOtpState.otpLastSentAt;
 
   if (
-    lastSentAt &&
-    Date.now() - lastSentAt <
+    currentLastSentAt &&
+    Date.now() - currentLastSentAt.getTime() <
       OTP_RESEND_COOLDOWN_MS
   ) {
-    const waitSeconds =
+    const waitSeconds = Math.max(
+      1,
       Math.ceil(
         (OTP_RESEND_COOLDOWN_MS -
-          (Date.now() -
-            lastSentAt)) /
+          (Date.now() - currentLastSentAt.getTime())) /
           1000,
-      );
+      ),
+    );
 
-    throw new Error(
+    throw new CustomerOtpSendError(
       `Please wait ${waitSeconds} seconds before requesting another OTP`,
+      429,
+      waitSeconds,
     );
   }
 
-  const playReviewOtp =
-    getPlayReviewOtp(normalizedPhone);
-
   const otp =
-    playReviewOtp ??
-    generateOtp();
+    playReviewOtp ?? generateOtp();
+  const otpHash = hashValue(otp);
+  const otpLastSentAt = new Date();
+  const otpExpiresAt = new Date(
+    otpLastSentAt.getTime() + OTP_TTL_MS,
+  );
 
-  customer.otpHash =
-    hashValue(otp);
+  // Compare against the exact state read above. Only one concurrent request
+  // can reserve a send from the same previous OTP state.
+  const reservationFilter: QueryFilter<ICustomer> = {
+    _id: customer._id,
+  };
 
-  customer.otpExpiresAt =
-    new Date(
-      Date.now() +
-        OTP_TTL_MS,
+  if (currentLastSentAt) {
+    reservationFilter.otpLastSentAt =
+      currentLastSentAt;
+  } else {
+    reservationFilter.$or = [
+      { otpLastSentAt: { $exists: false } },
+      { otpLastSentAt: null },
+    ];
+  }
+
+  const reservation = await Customer.updateOne(
+    reservationFilter,
+    {
+      $set: {
+        otpHash,
+        otpExpiresAt,
+        otpLastSentAt,
+        otpAttempts: 0,
+      },
+    },
+  );
+
+  if (reservation.matchedCount !== 1) {
+    const latestCustomer = await Customer.findById(
+      customer._id,
+    ).select(
+      "+otpHash +otpExpiresAt +otpLastSentAt +otpAttempts",
     );
+    const latestLastSentAt =
+      latestCustomer?.otpLastSentAt;
 
-  customer.otpLastSentAt =
-    new Date();
+    if (
+      latestLastSentAt &&
+      Date.now() - latestLastSentAt.getTime() <
+        OTP_RESEND_COOLDOWN_MS
+    ) {
+      const waitSeconds = Math.max(
+        1,
+        Math.ceil(
+          (OTP_RESEND_COOLDOWN_MS -
+            (Date.now() - latestLastSentAt.getTime())) /
+            1000,
+        ),
+      );
 
-  customer.otpAttempts = 0;
+      throw new CustomerOtpSendError(
+        `Please wait ${waitSeconds} seconds before requesting another OTP`,
+        429,
+        waitSeconds,
+      );
+    }
 
-  await customer.save();
+    throw new CustomerOtpSendError(
+      "Another OTP request is being processed. Please try again shortly.",
+      429,
+      1,
+    );
+  }
 
-  const apiKey =
-    process.env.FAST2SMS_API_KEY?.trim();
+  if (playReviewOtp) {
+    return {
+      customerId: customer._id.toString(),
+      expiresInSeconds: Math.floor(OTP_TTL_MS / 1000),
+      resendAfterSeconds: Math.floor(
+        OTP_RESEND_COOLDOWN_MS / 1000,
+      ),
+    };
+  }
 
-  // Approved Smart OTP Template ID from Fast2SMS dashboard.
-  // Can be overridden through Cloud Run environment variables.
   const otpId =
     process.env.FAST2SMS_OTP_ID?.trim() ||
     "6f4b694c97";
 
-  if (playReviewOtp) {
-    return {
-      customerId:
-        customer._id.toString(),
-
-      expiresInSeconds:
-        Math.floor(OTP_TTL_MS / 1000),
-
-      resendAfterSeconds:
-        Math.floor(
-          OTP_RESEND_COOLDOWN_MS / 1000,
-        ),
-    };
-  }
-
-  if (!apiKey) {
-    throw new Error(
-      "Fast2SMS is not configured. Set FAST2SMS_API_KEY on the backend.",
-    );
-  }
-
-  const previousOtpState = {
-    otpHash: customer.otpHash,
-    otpExpiresAt:
-      customer.otpExpiresAt,
-    otpLastSentAt:
-      customer.otpLastSentAt,
-    otpAttempts:
-      customer.otpAttempts,
-  };
-
-  customer.otpHash =
-    hashValue(otp);
-
-  customer.otpExpiresAt =
-    new Date(
-      Date.now() + OTP_TTL_MS,
-    );
-
-  customer.otpLastSentAt =
-    new Date();
-
-  customer.otpAttempts = 0;
-
-  await customer.save();
-
   try {
-    await axios.post(
+    const response = await axios.post(
       "https://www.fast2sms.com/dev/otp/send",
       {
         mobile: normalizedPhone,
@@ -448,56 +516,70 @@ export const sendOtp = async (
         timeout: 10000,
       },
     );
-  } catch (error) {
-    customer.otpHash =
-      previousOtpState.otpHash;
 
-    customer.otpExpiresAt =
-      previousOtpState.otpExpiresAt;
+    // Some provider-side rejection responses can arrive with HTTP 200.
+    if (response.data?.return === false) {
+      throw new Error("SMS provider rejected the OTP request");
+    }
+  } catch {
+    // Roll back only if this exact attempt is still current. A failed older
+    // request must never restore over a newer OTP or resurrect a consumed OTP.
+    const rollbackSet: Record<string, unknown> = {};
+    const rollbackUnset: Record<string, 1> = {};
+    const previousFields: Record<string, unknown> = {
+      otpHash: previousOtpState.otpHash,
+      otpExpiresAt: previousOtpState.otpExpiresAt,
+      otpLastSentAt: previousOtpState.otpLastSentAt,
+      otpAttempts: previousOtpState.otpAttempts,
+    };
 
-    customer.otpLastSentAt =
-      previousOtpState.otpLastSentAt;
+    for (const [field, value] of Object.entries(previousFields)) {
+      if (value === undefined) {
+        rollbackUnset[field] = 1;
+      } else {
+        rollbackSet[field] = value;
+      }
+    }
 
-    customer.otpAttempts =
-      previousOtpState.otpAttempts;
+    const rollbackUpdate = {
+      ...(Object.keys(rollbackSet).length > 0
+        ? { $set: rollbackSet }
+        : {}),
+      ...(Object.keys(rollbackUnset).length > 0
+        ? { $unset: rollbackUnset }
+        : {}),
+    } as Parameters<typeof Customer.updateOne>[1];
 
-    await customer.save().catch(
-      () => undefined,
-    );
-
-    if (axios.isAxiosError(error)) {
-      const providerMessage =
-        typeof error.response?.data?.message ===
-        "string"
-          ? error.response.data.message
-          : undefined;
-
-      throw new Error(
-        providerMessage
-          ? `Failed to send OTP: ${providerMessage}`
-          : "Failed to send OTP. Please try again later.",
+    try {
+      await Customer.updateOne(
+        {
+          _id: customer._id,
+          otpHash,
+          otpLastSentAt,
+          otpExpiresAt,
+        },
+        rollbackUpdate,
+      );
+    } catch {
+      // Avoid logging provider responses or credentials. The conditional update
+      // prevents a stale rollback; a database failure is kept out of the API.
+      console.error(
+        "[Customer OTP] Failed to restore OTP state after SMS delivery failure.",
       );
     }
 
-    throw new Error(
+    throw new CustomerOtpSendError(
       "Failed to send OTP. Please try again later.",
+      502,
     );
   }
 
   return {
-    customerId:
-      customer._id.toString(),
-
-    expiresInSeconds:
-      Math.floor(
-        OTP_TTL_MS / 1000,
-      ),
-
-    resendAfterSeconds:
-      Math.floor(
-        OTP_RESEND_COOLDOWN_MS /
-          1000,
-      ),
+    customerId: customer._id.toString(),
+    expiresInSeconds: Math.floor(OTP_TTL_MS / 1000),
+    resendAfterSeconds: Math.floor(
+      OTP_RESEND_COOLDOWN_MS / 1000,
+    ),
   };
 };
 
