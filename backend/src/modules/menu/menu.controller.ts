@@ -2,10 +2,12 @@ import {
   Request,
   Response,
 } from "express";
+import mongoose from "mongoose";
 
 import type {
   AuthenticatedAdminRequest,
 } from "../admin/adminAuth.middleware.js";
+import { CustomerCoupon } from "../coupons/customerCoupon.model.js";
 
 import {
   getAllMenuItems,
@@ -19,6 +21,12 @@ import {
   toggleMenuVariantActive,
   toggleMenuAddOnActive,
 } from "./menu.service.js";
+import {
+  confirmGlobalProductNotSold,
+  getGlobalProductCoverageReport,
+  reopenGlobalProductCoverage,
+  remapGlobalProductKey,
+} from "./globalProductCoverage.service.js";
 
 
 // ============================================================
@@ -396,6 +404,7 @@ export const createMenuItemController =
     try {
       const {
         outletId,
+        globalProductKey,
         name,
         category,
         description,
@@ -466,6 +475,8 @@ export const createMenuItemController =
         await createMenuItem({
           outletId:
             targetOutletId,
+
+          globalProductKey,
 
           name,
 
@@ -778,3 +789,123 @@ export const toggleMenuAddOnController = async (
   }
 };
 
+
+
+
+
+/**
+ * Owner-only read endpoint for the Admin Global Product Mapping screen.
+ * It loads targeting keys from the persisted coupon and delegates all
+ * coverage classification to the existing coverage service.
+ */
+export const getGlobalProductCoverageReportController = async (
+  req: AuthenticatedAdminRequest & Request<{ couponId: string }>,
+  res: Response,
+): Promise<void> => {
+  try {
+    if (!req.admin || req.admin.role !== "owner") {
+      res.status(403).json({ success: false, message: "Only the owner can view global product mapping coverage" });
+      return;
+    }
+
+    const couponId = String(req.params?.couponId ?? "");
+    if (!mongoose.isValidObjectId(couponId)) {
+      res.status(400).json({ success: false, message: "Valid coupon ID is required" });
+      return;
+    }
+
+    const coupon = await CustomerCoupon.findById(couponId)
+      .select("code scope selectedProductKeys excludedProductKeys")
+      .lean();
+
+    if (!coupon) {
+      res.status(404).json({ success: false, message: "Customer coupon not found" });
+      return;
+    }
+    if (coupon.scope !== "all_outlets") {
+      res.status(409).json({ success: false, message: "Global product coverage is available only for explicit All Outlets coupons" });
+      return;
+    }
+
+    const report = await getGlobalProductCoverageReport(
+      coupon.code,
+      [...(coupon.selectedProductKeys ?? []), ...(coupon.excludedProductKeys ?? [])],
+    );
+    res.status(200).json({ success: true, data: report });
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      message: error instanceof Error ? error.message : "Failed to load global product mapping coverage",
+    });
+  }
+};
+
+
+/** Owner-only explicit confirmation that a selected global product key is not sold at an active outlet. */
+export const confirmGlobalProductNotSoldController = async (
+  req: AuthenticatedAdminRequest,
+  res: Response,
+): Promise<void> => {
+  try {
+    if (!req.admin || req.admin.role !== "owner") {
+      res.status(403).json({ success: false, message: "Only the owner can confirm cross-outlet product coverage" });
+      return;
+    }
+    const result = await confirmGlobalProductNotSold({
+      outletId: String(req.body?.outletId ?? ""),
+      globalProductKey: String(req.body?.globalProductKey ?? ""),
+      reason: String(req.body?.reason ?? ""),
+      adminId: req.admin.id,
+    });
+    res.status(200).json({ success: true, data: result });
+  } catch (error) {
+    res.status(400).json({ success: false, message: error instanceof Error ? error.message : "Failed to confirm product coverage" });
+  }
+};
+
+/** Reopens a previous not-sold confirmation while retaining its audit history. */
+export const reopenGlobalProductCoverageController = async (
+  req: AuthenticatedAdminRequest,
+  res: Response,
+): Promise<void> => {
+  try {
+    if (!req.admin || req.admin.role !== "owner") {
+      res.status(403).json({ success: false, message: "Only the owner can reopen cross-outlet product coverage" });
+      return;
+    }
+    const result = await reopenGlobalProductCoverage({
+      outletId: String(req.body?.outletId ?? ""),
+      globalProductKey: String(req.body?.globalProductKey ?? ""),
+      reason: String(req.body?.reason ?? ""),
+      adminId: req.admin.id,
+    });
+    res.status(200).json({ success: true, data: result });
+  } catch (error) {
+    res.status(400).json({ success: false, message: error instanceof Error ? error.message : "Failed to reopen product coverage" });
+  }
+};
+
+
+/** Owner-only explicit, audited remap of an already assigned global product key. */
+export const remapGlobalProductKeyController = async (
+  req: AuthenticatedAdminRequest,
+  res: Response,
+): Promise<void> => {
+  try {
+    if (!req.admin || req.admin.role !== "owner") {
+      res.status(403).json({ success: false, message: "Only the owner can remap global product identities" });
+      return;
+    }
+    const result = await remapGlobalProductKey({
+      outletId: String(req.body?.outletId ?? ""),
+      menuItemId: String(req.body?.menuItemId ?? ""),
+      newGlobalProductKey: String(req.body?.newGlobalProductKey ?? ""),
+      confirmPreviousKeyNotSold: req.body?.confirmPreviousKeyNotSold === true,
+      reason: String(req.body?.reason ?? ""),
+      adminId: req.admin.id,
+    });
+    res.status(200).json({ success: true, data: result });
+  } catch (error) {
+    res.status(409).json({ success: false, message: error instanceof Error ? error.message : "Failed to remap global product identity" });
+  }
+};

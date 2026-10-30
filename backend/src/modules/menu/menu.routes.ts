@@ -13,6 +13,10 @@ import {
   toggleMenuItemController,
   toggleMenuVariantController,
   toggleMenuAddOnController,
+  getGlobalProductCoverageReportController,
+  confirmGlobalProductNotSoldController,
+  reopenGlobalProductCoverageController,
+  remapGlobalProductKeyController,
 } from "./menu.controller.js";
 
 import {
@@ -55,6 +59,34 @@ router.get(
   getPrice
 );
 
+
+// Owner-only read API for the existing cross-outlet coverage report.
+router.get(
+  "/global-product-coverage/:couponId",
+  requireAdminAuth,
+  requireAdminRole("owner"),
+  getGlobalProductCoverageReportController,
+);
+
+// Owner-only, auditable declarations used by All Outlets coupon coverage.
+router.post(
+  "/global-product-coverage/not-sold",
+  requireAdminAuth,
+  requireAdminRole("owner"),
+  confirmGlobalProductNotSoldController,
+);
+router.delete(
+  "/global-product-coverage/not-sold",
+  requireAdminAuth,
+  requireAdminRole("owner"),
+  reopenGlobalProductCoverageController,
+);
+router.post(
+  "/global-product-coverage/remap",
+  requireAdminAuth,
+  requireAdminRole("owner"),
+  remapGlobalProductKeyController,
+);
 
 // ============================================================
 // ADMIN

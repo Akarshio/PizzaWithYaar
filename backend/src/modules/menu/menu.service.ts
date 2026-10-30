@@ -4,6 +4,8 @@ import { MenuItem } from "./menu.model.js";
 import { AddOn } from "./addon.model.js";
 import { MenuCategory } from "./category.model.js";
 import { Order } from "../orders/order.model.js";
+import { buildInitialGlobalProductKey, normalizeGlobalProductKey } from "./globalProductIdentity.js";
+import { assertGlobalProductKeyNotConfirmedNotSold } from "./globalProductCoverage.service.js";
 
 const toObjectId = (
   outletId: string | mongoose.Types.ObjectId
@@ -41,7 +43,7 @@ export const getAllMenuItems = async (
   return await MenuItem.find({
     ...outletFilter(outletId),
     active: true,
-  }).sort({
+  }).select("-globalProductKey").sort({
     category: 1,
     name: 1,
   });
@@ -187,6 +189,7 @@ export interface MenuAddOnInput {
 
 export interface CreateMenuItemInput {
   outletId: string | mongoose.Types.ObjectId;
+  globalProductKey?: string | null;
   name: string;
   category: string;
   description?: string;
@@ -208,6 +211,12 @@ export const createMenuItem = async (
 
   const category =
     input.category.trim();
+
+  // A new item receives a deterministic initial identity when the Admin does
+  // not supply an explicit shared key. Equivalent name/category values produce
+  // the same initial key at different outlets. This is never recomputed later.
+  const globalProductKey = normalizeGlobalProductKey(input.globalProductKey)
+    ?? buildInitialGlobalProductKey(name, category);
 
   if (!name) {
     throw new Error(
@@ -236,6 +245,12 @@ export const createMenuItem = async (
     );
   }
 
+  if (globalProductKey) {
+    await assertGlobalProductKeyNotConfirmedNotSold(outletId, globalProductKey);
+    const duplicateGlobalKey = await MenuItem.findOne({ outletId, globalProductKey }).select("_id").lean();
+    if (duplicateGlobalKey) throw new Error(`Global product key "${globalProductKey}" is already assigned to another item in this outlet`);
+  }
+
   await ensureMenuCategory(outletId, category);
 
   const normalizedAddOns = (input.addOns ?? []).map((addOn) => ({
@@ -248,6 +263,7 @@ export const createMenuItem = async (
 
   return await MenuItem.create({
     outletId,
+    globalProductKey: globalProductKey ?? undefined,
     name,
     category,
     description:
@@ -275,6 +291,7 @@ export const createMenuItem = async (
 // ============================================================
 
 export interface UpdateMenuItemInput {
+  globalProductKey?: string | null;
   name?: string;
   category?: string;
   description?: string;
@@ -294,6 +311,7 @@ export const updateMenuItem = async (
     toObjectId(outletId);
 
   const updateData: Partial<{
+    globalProductKey: string;
     name: string;
     category: string;
     description: string;
@@ -301,6 +319,28 @@ export const updateMenuItem = async (
     addOns: MenuAddOnInput[];
     active: boolean;
   }> = {};
+
+  const currentItem = await MenuItem.findOne({ _id: id, outletId: outletObjectId })
+    .select("globalProductKey")
+    .lean();
+  if (!currentItem) throw new Error("Menu item not found in this outlet");
+  if (input.globalProductKey !== undefined) {
+    const requestedKey = normalizeGlobalProductKey(input.globalProductKey);
+    const currentKey = currentItem.globalProductKey ?? null;
+    if (currentKey && requestedKey !== currentKey) {
+      throw new Error("A global product key cannot be changed or removed after assignment because coupons may depend on it");
+    }
+    if (requestedKey && !currentKey) {
+      await assertGlobalProductKeyNotConfirmedNotSold(outletObjectId, requestedKey);
+      const duplicateGlobalKey = await MenuItem.findOne({
+        outletId: outletObjectId,
+        globalProductKey: requestedKey,
+        _id: { $ne: id },
+      }).select("_id").lean();
+      if (duplicateGlobalKey) throw new Error(`Global product key "${requestedKey}" is already assigned to another item in this outlet`);
+      updateData.globalProductKey = requestedKey;
+    }
+  }
 
   if (
     typeof input.name ===
@@ -512,7 +552,7 @@ export const getPopularMenuItems = async (
     _id: { $in: itemIds },
     outletId: outletObjectId,
     active: true,
-  });
+  }).select("-globalProductKey");
 
   const itemMap = new Map(
     menuItems.map((item) => [
@@ -566,7 +606,7 @@ export const getRecentMenuItems = async (
   return await MenuItem.find({
     outletId: outletObjectId,
     active: true,
-  })
+  }).select("-globalProductKey")
     .sort({
       createdAt: -1,
       _id: -1,

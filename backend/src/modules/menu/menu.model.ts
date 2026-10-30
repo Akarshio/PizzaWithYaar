@@ -24,6 +24,9 @@ export interface IMenuItem
   extends Document {
   outletId: mongoose.Types.ObjectId;
 
+  /** Stable identity shared deliberately by equivalent outlet menu records. */
+  globalProductKey?: string | null;
+
   name: string;
 
   category: string;
@@ -98,6 +101,13 @@ const menuItemSchema =
         index: true,
       },
 
+      globalProductKey: {
+        type: String,
+        trim: true,
+        lowercase: true,
+        maxlength: 80,
+      },
+
       name: {
         type: String,
         required: true,
@@ -139,6 +149,9 @@ const menuItemSchema =
       timestamps: true,
     }
   );
+
+// The unique outlet/globalProductKey index is created only by the guarded Staging preflight script.
+// Do not declare it here: Mongoose auto-indexing must not bypass the duplicate dry-run.
 
 menuItemSchema.index(
   {

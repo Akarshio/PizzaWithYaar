@@ -2,8 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   assertCampaignUsageEligible,
+  assertGlobalCouponCartProductKeysResolved,
   calculateCouponDiscount,
+  couponAppliesToOutlet,
   effectiveCampaignLimit,
+  getEffectiveCouponScope,
+  getCouponScopeConflict,
   getCouponEligibleSubtotal,
   normalizeCouponCode,
   normalizeCouponCampaignSelection,
@@ -147,4 +151,182 @@ test("conflicting shared and separate campaign intent fails closed", () => {
     () => normalizeCouponCampaignSelection("existing-campaign-id", true),
     /either an existing shared campaign or a separate campaign/i,
   );
+});
+
+
+test("legacy WEL200-style outlet association remains Specific Outlet without rewriting the record", () => {
+  const legacyChandmari = baseCoupon({ code: "WEL200", outletId: "chandmari", scope: undefined });
+  assert.equal(getEffectiveCouponScope(legacyChandmari), "specific_outlet");
+  assert.equal(couponAppliesToOutlet(legacyChandmari, "chandmari"), true);
+  assert.equal(couponAppliesToOutlet(legacyChandmari, "dhaka"), false);
+});
+
+test("explicit All Outlets coupon applies to existing and future outlets", () => {
+  const global = baseCoupon({ _id: "global", outletId: null, scope: "all_outlets" });
+  for (const outletId of ["chandmari", "dhaka", "future-outlet-2030"]) {
+    assert.equal(couponAppliesToOutlet(global, outletId), true);
+    assert.equal(resolveCouponByOutlet([global], "WEL200", outletId)?._id, "global");
+  }
+});
+
+test("All Outlets product targeting uses a stable key, never another outlet's Mongo ID", () => {
+  const global = baseCoupon({
+    outletId: null,
+    scope: "all_outlets",
+    selectedProducts: [],
+    selectedProductKeys: ["paneer_pizza"],
+  });
+  assert.equal(getCouponEligibleSubtotal(global, [
+    { itemId: "chandmari-menu-id-1", productKey: "paneer_pizza", category: "Pizza", itemTotal: 200 },
+  ]), 200);
+  assert.equal(getCouponEligibleSubtotal(global, [
+    { itemId: "dhaka-menu-id-999", productKey: "paneer_pizza", category: "Pizza", itemTotal: 250 },
+  ]), 250);
+  assert.equal(getCouponEligibleSubtotal(global, [
+    { itemId: "future-id", productKey: null, category: "Pizza", itemTotal: 200 },
+  ]), 0);
+});
+
+test("All Outlets product-targeted coupons fail closed when any cart line has no trusted global key", () => {
+  const global = baseCoupon({
+    outletId: null,
+    scope: "all_outlets",
+    selectedProductKeys: [],
+    excludedProductKeys: ["paneer-pizza__pizza"],
+  });
+  assert.throws(
+    () => assertGlobalCouponCartProductKeysResolved(global, [
+      { itemId: "brownie-id", productKey: null, category: "Dessert", itemTotal: 100 },
+    ]),
+    /no verified global product mapping/i,
+  );
+  assert.doesNotThrow(() => assertGlobalCouponCartProductKeysResolved(global, [
+    { itemId: "brownie-id", productKey: "brownie__dessert", category: "Dessert", itemTotal: 100 },
+  ]));
+  assert.throws(
+    () => assertGlobalCouponCartProductKeysResolved(global, [
+      { itemId: "malformed-id", productKey: "paneer pizza!!", category: "Pizza", itemTotal: 100 },
+    ]),
+    /no verified global product mapping/i,
+  );
+});
+
+test("explicit All Outlets coupons with only outlet-local product IDs fail closed", () => {
+  const invalidGlobal = baseCoupon({
+    outletId: null,
+    scope: "all_outlets",
+    selectedProducts: ["chandmari-only-id"],
+  });
+  assert.throws(
+    () => assertGlobalCouponCartProductKeysResolved(invalidGlobal, [
+      { itemId: "chandmari-only-id", productKey: null, category: "Pizza", itemTotal: 100 },
+    ]),
+    /outlet-local product IDs without canonical global product keys/i,
+  );
+});
+
+test("legacy global coupons retain ID-based targeting without requiring global keys", () => {
+  const legacy = baseCoupon({
+    outletId: null,
+    scope: undefined,
+    selectedProducts: ["legacy-product-id"],
+  });
+  assert.doesNotThrow(() => assertGlobalCouponCartProductKeysResolved(legacy, [
+    { itemId: "legacy-product-id", productKey: null, category: "Pizza", itemTotal: 100 },
+  ]));
+  assert.equal(getCouponEligibleSubtotal(legacy, [
+    { itemId: "legacy-product-id", productKey: null, category: "Pizza", itemTotal: 100 },
+  ]), 100);
+});
+
+test("explicit All Outlets targeting supports legacy IDs OR trusted stable keys", () => {
+  const global = baseCoupon({
+    outletId: null,
+    scope: "all_outlets",
+    selectedProducts: ["legacy-specific-id"],
+    selectedProductKeys: ["paneer-pizza__pizza"],
+  });
+  assert.equal(getCouponEligibleSubtotal(global, [
+    { itemId: "legacy-specific-id", productKey: null, category: "Pizza", itemTotal: 100 },
+    { itemId: "dhaka-menu-id", productKey: "paneer-pizza__pizza", category: "Pizza", itemTotal: 200 },
+    { itemId: "other-id", productKey: "brownie__dessert", category: "Dessert", itemTotal: 50 },
+  ]), 300);
+});
+
+test("All Outlets product exclusions use stable keys across outlets", () => {
+  const global = baseCoupon({
+    outletId: null,
+    scope: "all_outlets",
+    selectedProductKeys: ["paneer_pizza", "brownie"],
+    excludedProductKeys: ["brownie"],
+  });
+  assert.equal(getCouponEligibleSubtotal(global, [
+    { itemId: "p1", productKey: "paneer_pizza", category: "Pizza", itemTotal: 200 },
+    { itemId: "b2", productKey: "brownie", category: "Dessert", itemTotal: 100 },
+  ]), 200);
+});
+
+test("All Outlets category rules use existing normalized menu category labels", () => {
+  const global = baseCoupon({
+    outletId: null,
+    scope: "all_outlets",
+    selectedCategories: ["pizza"],
+    excludedItems: { products: [], categories: ["DESSERT"] },
+  });
+  assert.equal(getCouponEligibleSubtotal(global, [
+    { itemId: "a1", category: "Pizza", itemTotal: 200 },
+    { itemId: "b1", category: "Dessert", itemTotal: 100 },
+  ]), 200);
+});
+
+test("a malformed exact outlet config reserves its code and cannot fall through to global", () => {
+  const malformedExact = baseCoupon({ _id: "bad", outletId: "outlet-a", scope: "all_outlets" });
+  const global = baseCoupon({ _id: "global", outletId: null, scope: "all_outlets" });
+  assert.equal(resolveCouponByOutlet([malformedExact, global], "WEL200", "outlet-a"), null);
+});
+
+
+test("scope conflict rules allow separate specific outlets sharing a code", () => {
+  assert.equal(getCouponScopeConflict([
+    { code: "WEL200", outletId: "chandmari", scope: "specific_outlet" },
+  ], "WEL200", "specific_outlet", "dhaka"), null);
+});
+
+test("scope conflict rules reject a duplicate normalized code at the same outlet", () => {
+  assert.match(getCouponScopeConflict([
+    { code: "wel200", outletId: "chandmari", scope: "specific_outlet" },
+  ], " WEL200 ", "specific_outlet", "chandmari") ?? "", /already configured for the selected outlet/i);
+});
+
+test("scope conflict rules reject a new global coupon when same-code outlet configurations exist", () => {
+  assert.match(getCouponScopeConflict([
+    { code: "WEL200", outletId: "chandmari", scope: "specific_outlet" },
+  ], "wel200", "all_outlets") ?? "", /must not overlap/i);
+});
+
+test("scope conflict rules reject a specific override of a newly explicit All Outlets coupon", () => {
+  assert.match(getCouponScopeConflict([
+    { code: "WEL200", outletId: null, scope: "all_outlets" },
+  ], "WEL200", "specific_outlet") ?? "", /would overlap the global coupon/i);
+});
+
+test("legacy null-outlet coupons may still be overridden by the established specific-outlet fallback", () => {
+  assert.equal(getCouponScopeConflict([
+    { code: "LEGACY", outletId: null, scope: undefined },
+  ], "LEGACY", "specific_outlet"), null);
+});
+
+
+test("ambiguous duplicate legacy global configurations block additional outlet scopes", () => {
+  assert.match(getCouponScopeConflict([
+    { code: "LEGACY", outletId: null, scope: undefined },
+    { code: "legacy", outletId: undefined, scope: undefined },
+  ], "LEGACY", "specific_outlet", "outlet-c" ) ?? "", /multiple legacy global configurations/i);
+});
+
+test("pre-existing duplicate specific-outlet rows block creation at a different outlet", () => {
+  assert.match(getCouponScopeConflict([
+    { code: "SHARED", outletId: "outlet-a", scope: "specific_outlet" },
+    { code: "shared", outletId: "outlet-a", scope: "specific_outlet" },
+  ], "SHARED", "specific_outlet", "outlet-b") ?? "", /duplicate Specific Outlet configurations/i);
 });

@@ -11,7 +11,13 @@
     "seed": "tsx src/seedMenu.ts",
     "seed:addons": "tsx src/seedAddons.ts",
     "seed:orders": "tsx src/seedOrders.ts",
-    "migrate:customer-coupons": "tsx src/scripts/migrateCustomerCoupons.ts"
+    "migrate:customer-coupons": "tsx src/scripts/migrateCustomerCoupons.ts",
+    "migrate:coupon-campaigns": "tsx src/scripts/migrateCouponCampaigns.ts",
+    "test:coupon-rules": "tsx --test src/modules/coupons/__tests__/*.test.ts",
+    "migrate:global-product-key-index": "tsx src/scripts/migrateGlobalProductKeyIndex.ts",
+    "audit:coupon-scope-conflicts": "tsx src/scripts/auditCouponScopeConflicts.ts",
+    "audit:global-coupon-product-coverage": "tsx src/scripts/auditGlobalCouponProductCoverage.ts",
+    "test:global-product-identity": "tsx --test src/modules/menu/__tests__/*.test.ts"
   },
   "keywords": [],
   "author": "",

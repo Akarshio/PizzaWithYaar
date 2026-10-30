@@ -65,6 +65,12 @@ const navigation: NavigationGroup[] = [
         icon: "◈",
       },
       {
+        label: "Global Product Mapping",
+        href: "/admin/global-product-mapping",
+        icon: "⌘",
+        ownerOnly: true,
+      },
+      {
         label: "PwyAgent Offers",
         href: "/admin/offers",
         icon: "%",

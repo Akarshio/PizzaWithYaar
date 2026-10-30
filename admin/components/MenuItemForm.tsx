@@ -46,6 +46,7 @@ export default function MenuItemForm({
 
   const [name, setName] = useState("");
   const [category, setCategory] = useState("");
+  const [globalProductKey, setGlobalProductKey] = useState("");
   const [description, setDescription] =
     useState("");
 
@@ -74,6 +75,7 @@ export default function MenuItemForm({
     if (!item) {
       setName("");
       setCategory(initialCategory);
+      setGlobalProductKey("");
       setDescription("");
       setVariants([
         {
@@ -88,6 +90,7 @@ export default function MenuItemForm({
 
     setName(item.name);
     setCategory(item.category);
+    setGlobalProductKey(item.globalProductKey ?? "");
     setDescription(
       item.description ?? ""
     );
@@ -339,6 +342,7 @@ export default function MenuItemForm({
       outletId: outletId ?? "",
       name: trimmedName,
       category: trimmedCategory,
+      globalProductKey: globalProductKey.trim() || null,
       description:
         description.trim(),
       variants:
@@ -461,6 +465,27 @@ export default function MenuItemForm({
                   placeholder="Pizza"
                   className="w-full rounded-xl border border-zinc-400 px-4 py-3 text-sm outline-none focus:border-pink-600 focus:ring-2 focus:ring-pink-200"
                 />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="menu-global-product-key"
+                  className="mb-2 block text-sm font-medium text-zinc-800"
+                >
+                  Shared Global Product Key (optional)
+                </label>
+                <input
+                  id="menu-global-product-key"
+                  value={globalProductKey}
+                  onChange={(event) => setGlobalProductKey(event.target.value)}
+                  disabled={Boolean(item?.globalProductKey)}
+                  placeholder="paneer_pizza"
+                  maxLength={80}
+                  className="w-full rounded-xl border border-zinc-400 px-4 py-3 text-sm outline-none focus:border-pink-600 focus:ring-2 focus:ring-pink-200 disabled:bg-zinc-100"
+                />
+                <p className="mt-1 text-xs text-zinc-500">
+                  On new items, leaving this blank generates an initial key from the product name and category. For an existing item without a key, assign it explicitly here. Equivalent products at other outlets must use the exact same key (enter it explicitly when names differ). Renaming or changing category will not recompute an assigned key; assigned keys are locked to protect global coupon targeting. Corrections to an assigned key require the owner-only audited remap operation.
+                </p>
               </div>
 
               <div>

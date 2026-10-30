@@ -13,12 +13,18 @@ import { AddOn } from "../menu/addon.model.js";
 import { MenuItem } from "../menu/menu.model.js";
 import {
   assertCampaignUsageEligible,
+  assertGlobalCouponCartProductKeysResolved,
   calculateCouponDiscount,
+  couponAppliesToOutlet,
   effectiveCampaignLimit,
   getCouponEligibleSubtotal,
+  getCouponScopeConflict,
   normalizeCouponCode,
+  resolveCouponByOutlet,
   type CouponRuleTargetItem,
 } from "./coupon.rules.js";
+import { assertGlobalProductCoverageForOutlet, assertGlobalProductCoverageForActivation } from "../menu/globalProductCoverage.service.js";
+import { acquireCouponCodeScopeLocks, ensureCouponCodeScopeLocks } from "./couponScopeProtection.service.js";
 
 export interface CouponPricingContext {
   coupon: InstanceType<typeof CustomerCoupon>;
@@ -84,17 +90,21 @@ const selectCoupon = async (
   const exactQuery = CustomerCoupon.findOne({ code: normalizedCode, outletId });
   if (session) exactQuery.session(session);
   const exact = await exactQuery;
-  if (exact) return exact;
+  if (exact) {
+    // An exact persisted outlet configuration keeps precedence. A malformed
+    // scope/outlet pair is rejected instead of falling through to a global coupon.
+    return couponAppliesToOutlet(exact, outletId) ? exact : null;
+  }
 
-  // A global config is only a fallback when no exact outlet config exists.
-  // Querying exact config without active/date predicates prevents disabled or
-  // expired outlet config from being bypassed by a matching global coupon.
+  // Legacy null-outlet coupons retain their global fallback behavior; new
+  // all-outlet coupons are also resolved here for every existing/future outlet.
   const globalQuery = CustomerCoupon.findOne({
     code: normalizedCode,
     $or: [{ outletId: null }, { outletId: { $exists: false } }],
   });
   if (session) globalQuery.session(session);
-  return globalQuery;
+  const global = await globalQuery;
+  return global && couponAppliesToOutlet(global, outletId) ? global : null;
 };
 
 const resolveCampaignState = async (
@@ -160,7 +170,7 @@ const assertCouponEligibility = async (
 
   if (!coupon.active) throw new Error("Coupon is inactive");
   if (now < coupon.startAt || now > coupon.endAt) throw new Error("Coupon is not valid right now");
-  if (coupon.outletId && coupon.outletId.toString() !== outletId.toString()) {
+  if (!couponAppliesToOutlet(coupon, outletId)) {
     throw new Error("Coupon is not valid for this outlet");
   }
   if (!options.skipMinimumOrder && subtotal < coupon.minOrderValue) {
@@ -242,7 +252,7 @@ export const resolveCouponCart = async (
 
     const itemTotal = (variant.price + addonsTotal) * input.quantity;
     if (!Number.isFinite(itemTotal) || itemTotal < 0) throw new Error("Cart total is invalid");
-    items.push({ itemId: menuItem._id, category: menuItem.category, itemTotal });
+    items.push({ itemId: menuItem._id, productKey: menuItem.globalProductKey ?? null, category: menuItem.category, itemTotal });
     subtotal += itemTotal;
   }
 
@@ -261,16 +271,12 @@ const getCouponCandidatesForOutlet = async (
     ],
   }).sort({ createdAt: -1 });
 
-  const chosenByCode = new Map<string, InstanceType<typeof CustomerCoupon>>();
-  for (const coupon of allOutletCandidates) {
-    const code = normalizeCouponCode(coupon.code);
-    const current = chosenByCode.get(code);
-    const isExact = coupon.outletId?.toString() === outletId.toString();
-    const currentIsExact = current?.outletId?.toString() === outletId.toString();
-    if (!current || (isExact && !currentIsExact)) chosenByCode.set(code, coupon);
-  }
+  const codes = [...new Set(allOutletCandidates.map((coupon) => normalizeCouponCode(coupon.code)))];
+  const chosen = codes
+    .map((code) => resolveCouponByOutlet(allOutletCandidates, code, outletId.toString()))
+    .filter((coupon): coupon is InstanceType<typeof CustomerCoupon> => coupon !== null);
 
-  return [...chosenByCode.values()].filter((coupon) =>
+  return chosen.filter((coupon) =>
     coupon.active && coupon.startAt <= now && coupon.endAt >= now && coupon.showInCouponList !== false,
   );
 };
@@ -284,6 +290,7 @@ export const getHomeCoupons = async (customerId: string, outletId: string) => {
 
   for (const coupon of coupons) {
     try {
+      await assertGlobalProductCoverageForOutlet(coupon, outletObjectId);
       await assertCouponEligibility(coupon, customerObjectId, outletObjectId, 0, { skipMinimumOrder: true });
       results.push({
         id: coupon._id,
@@ -316,6 +323,8 @@ export const getAvailableCoupons = async (
 
   for (const coupon of coupons) {
     try {
+      await assertGlobalProductCoverageForOutlet(coupon, outletObjectId);
+      assertGlobalCouponCartProductKeysResolved(coupon, items);
       await assertCouponEligibility(coupon, customerObjectId, outletObjectId, subtotal);
       const eligibleSubtotal = getCouponEligibleSubtotal(coupon, items);
       const estimatedDiscount = calculateCouponDiscount(coupon, eligibleSubtotal);
@@ -355,6 +364,8 @@ export const validateCoupon = async (
   const coupon = await selectCoupon(normalizedCode, outletObjectId);
   if (!coupon) throw new Error("Invalid coupon code");
 
+  await assertGlobalProductCoverageForOutlet(coupon, outletObjectId);
+  assertGlobalCouponCartProductKeysResolved(coupon, items);
   await assertCouponEligibility(coupon, customerObjectId, outletObjectId, subtotal);
   const eligibleSubtotal = getCouponEligibleSubtotal(coupon, items);
   if (eligibleSubtotal <= 0) throw new Error("This coupon does not apply to any available items in your cart");
@@ -395,6 +406,8 @@ export const claimCouponForOrder = async (
     return coupon;
   }
 
+  await assertGlobalProductCoverageForOutlet(coupon, data.outletId, session);
+  assertGlobalCouponCartProductKeysResolved(coupon, data.items);
   await assertCouponEligibility(coupon, data.customerId, data.outletId, data.subtotal, {
     session,
     excludedOrderId: data.orderId,
@@ -560,8 +573,11 @@ export const createCoupon = async (data: {
   name: string;
   type: "new_user" | "normal";
   outletId?: string | null;
+  scope?: "specific_outlet" | "all_outlets";
   campaignId?: string | null;
   selectedProducts?: string[];
+  selectedProductKeys?: string[];
+  excludedProductKeys?: string[];
   selectedCategories?: string[];
   excludedItems?: { products?: string[]; categories?: string[] };
   discountType: "flat" | "percentage";
@@ -584,23 +600,61 @@ export const createCoupon = async (data: {
   if (data.startAt >= data.endAt) throw new Error("Start date must be before end date");
   if (data.type === "new_user" && (data.perCustomerLimit ?? 1) !== 1) throw new Error("New-user coupons can only be used once per customer");
 
-  const requestedCampaignId = data.campaignId ? toObjectId(data.campaignId) : null;
-  let campaignId = requestedCampaignId ?? new mongoose.Types.ObjectId();
-  let hasExistingCampaignConfigs = false;
-  if (requestedCampaignId) {
-    const configs = await findCampaignCoupons(requestedCampaignId);
-    if (configs.some((item) => normalizeCouponCode(item.code) !== code)) {
-      throw new Error("Shared campaign must use the same normalized coupon code");
-    }
-    hasExistingCampaignConfigs = configs.length > 0;
-    const usage = await CouponCampaignUsage.findById(requestedCampaignId);
-    if (!usage) throw new Error("Shared campaign usage is not reconciled; refusing to initialize its counter to zero");
+  const outletId = data.outletId ? toObjectId(data.outletId) : null;
+  const scope = data.scope ?? (outletId ? "specific_outlet" : "all_outlets");
+  if (scope === "specific_outlet" && !outletId) throw new Error("Specific Outlet coupons require an outlet");
+  if (scope === "all_outlets" && outletId) throw new Error("All Outlets coupons cannot be associated with a single outlet");
+  if (scope === "all_outlets" && ((data.selectedProducts?.length ?? 0) > 0 || (data.excludedItems?.products?.length ?? 0) > 0)) {
+    throw new Error("All Outlets product targeting must use shared global product keys, not outlet-specific product IDs");
+  }
+  if (scope === "all_outlets" && data.active !== false) {
+    await assertGlobalProductCoverageForActivation(
+      code,
+      data.selectedProductKeys ?? [],
+      data.excludedProductKeys ?? [],
+      data.selectedProducts ?? [],
+      data.excludedItems?.products ?? [],
+    );
   }
 
+  const normalizedCodes = await ensureCouponCodeScopeLocks([code]);
+  const requestedCampaignId = data.campaignId ? toObjectId(data.campaignId) : null;
+  const generatedCampaignId = new mongoose.Types.ObjectId();
   const session = await mongoose.startSession();
   let createdCoupon: InstanceType<typeof CustomerCoupon> | null = null;
   try {
     await session.withTransaction(async () => {
+      await acquireCouponCodeScopeLocks(session, normalizedCodes);
+
+      const sameCodeQuery = CustomerCoupon.find({ code: { $regex: `^${escapeRegex(code)}$`, $options: "i" } })
+        .select("code scope outletId").session(session).lean();
+      const sameCodeConfigs = await sameCodeQuery;
+      const conflict = getCouponScopeConflict(sameCodeConfigs, code, scope, outletId);
+      if (conflict) throw new Error(conflict);
+
+      let campaignId = requestedCampaignId ?? generatedCampaignId;
+      let hasExistingCampaignConfigs = false;
+      if (!requestedCampaignId && scope === "specific_outlet") {
+        const legacyGlobalQuery = CustomerCoupon.findOne({
+          code: { $regex: `^${escapeRegex(code)}$`, $options: "i" },
+          $or: [{ outletId: null }, { outletId: { $exists: false } }],
+        }).session(session);
+        const legacyGlobal = await legacyGlobalQuery;
+        if (legacyGlobal) {
+          campaignId = legacyGlobal.campaignId ?? legacyGlobal._id;
+          hasExistingCampaignConfigs = true;
+        }
+      }
+      if (requestedCampaignId) {
+        const configs = await findCampaignCoupons(requestedCampaignId, session);
+        if (configs.some((item) => normalizeCouponCode(item.code) !== code)) {
+          throw new Error("Shared campaign must use the same normalized coupon code");
+        }
+        hasExistingCampaignConfigs = configs.length > 0;
+        const usage = await CouponCampaignUsage.findById(requestedCampaignId).session(session);
+        if (!usage) throw new Error("Shared campaign usage is not reconciled; refusing to initialize its counter to zero");
+      }
+
       const usageQuery = CouponCampaignUsage.findById(campaignId).session(session);
       const currentUsage = await usageQuery;
       if (!currentUsage) {
@@ -613,7 +667,8 @@ export const createCoupon = async (data: {
         ...data,
         code,
         name: data.name.trim(),
-        outletId: data.outletId ? toObjectId(data.outletId) : null,
+        outletId,
+        scope,
         campaignId,
         active: data.active ?? true,
         perCustomerLimit: data.type === "new_user" ? 1 : data.perCustomerLimit ?? 1,

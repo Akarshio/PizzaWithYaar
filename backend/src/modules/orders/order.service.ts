@@ -1,4 +1,4 @@
-﻿import mongoose from "mongoose";
+import mongoose from "mongoose";
 import { MenuItem } from "../menu/menu.model.js";
 import { AddOn } from "../menu/addon.model.js";
 import { findApplicableOffer } from "../offers/offer.service.js";
@@ -322,6 +322,7 @@ export const calculateOrder = async (
 
     couponTargetItems.push({
       itemId: menuItem._id,
+      productKey: menuItem.globalProductKey ?? null,
       category: menuItem.category,
       itemTotal,
     });
