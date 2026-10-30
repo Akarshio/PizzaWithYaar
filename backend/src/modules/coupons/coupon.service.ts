@@ -5,101 +5,47 @@ import { Order } from "../orders/order.model.js";
 import { CustomerCoupon } from "./customerCoupon.model.js";
 import { CouponUsage } from "./couponUsage.model.js";
 import { CouponRedemption } from "./couponRedemption.model.js";
+import {
+  CouponCampaignCustomerUsage,
+  CouponCampaignUsage,
+} from "./couponCampaignUsage.model.js";
+import { AddOn } from "../menu/addon.model.js";
+import { MenuItem } from "../menu/menu.model.js";
+import {
+  assertCampaignUsageEligible,
+  calculateCouponDiscount,
+  effectiveCampaignLimit,
+  getCouponEligibleSubtotal,
+  normalizeCouponCode,
+  type CouponRuleTargetItem,
+} from "./coupon.rules.js";
 
 export interface CouponPricingContext {
   coupon: InstanceType<typeof CustomerCoupon>;
   couponDiscount: number;
+  subtotal: number;
+  eligibleSubtotal: number;
 }
 
-const normalizeCode = (code: string): string =>
-  code.trim().toUpperCase();
+export type CouponTargetItem = CouponRuleTargetItem & {
+  itemId: mongoose.Types.ObjectId | string;
+};
+
+export type CouponCartInputItem = {
+  itemId: string;
+  itemName?: string;
+  variant: string;
+  quantity: number;
+  addons?: { name: string; quantity?: number }[];
+};
 
 const toObjectId = (value: string): mongoose.Types.ObjectId => {
-  if (!mongoose.isValidObjectId(value)) {
-    throw new Error("Invalid ID");
-  }
+  if (!mongoose.isValidObjectId(value)) throw new Error("Invalid ID");
   return new mongoose.Types.ObjectId(value);
 };
 
-
-export type CouponTargetItem = {
-  itemId: mongoose.Types.ObjectId | string;
-  category: string;
-  itemTotal: number;
-};
-
-const normalizeCategory = (value: string): string =>
-  value.trim().toLowerCase();
-
-const getCouponEligibleSubtotal = (
-  coupon: InstanceType<typeof CustomerCoupon>,
-  items: CouponTargetItem[] | undefined,
-  subtotal: number,
-): number => {
-  if (!items || items.length === 0) {
-    return subtotal;
-  }
-
-  const selectedProducts = new Set(
-    (coupon.selectedProducts ?? []).map((id) => id.toString()),
-  );
-  const selectedCategories = new Set(
-    (coupon.selectedCategories ?? []).map(normalizeCategory),
-  );
-  const excludedProducts = new Set(
-    (coupon.excludedItems?.products ?? []).map((id) => id.toString()),
-  );
-  const excludedCategories = new Set(
-    (coupon.excludedItems?.categories ?? []).map(normalizeCategory),
-  );
-
-  const hasSelection =
-    selectedProducts.size > 0 || selectedCategories.size > 0;
-
-  return items.reduce((sum, item) => {
-    if (!Number.isFinite(item.itemTotal) || item.itemTotal <= 0) {
-      return sum;
-    }
-
-    const itemId = item.itemId.toString();
-    const category = normalizeCategory(item.category);
-
-    // EXCLUSION always wins over selection.
-    if (
-      excludedProducts.has(itemId) ||
-      excludedCategories.has(category)
-    ) {
-      return sum;
-    }
-
-    const selected =
-      !hasSelection ||
-      selectedProducts.has(itemId) ||
-      selectedCategories.has(category);
-
-    return selected ? sum + item.itemTotal : sum;
-  }, 0);
-};
-
-const calculateDiscount = (
-  coupon: InstanceType<typeof CustomerCoupon>,
-  basis: number,
-): number => {
-  let discount =
-    coupon.discountType === "flat"
-      ? coupon.discountValue
-      : (basis * coupon.discountValue) / 100;
-
-  if (
-    coupon.discountType === "percentage" &&
-    coupon.maxDiscount !== undefined &&
-    coupon.maxDiscount !== null
-  ) {
-    discount = Math.min(discount, coupon.maxDiscount);
-  }
-
-  return Math.max(0, Math.min(discount, basis));
-};
+const escapeRegex = (value: string): string =>
+  value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const hasPreviousCustomerOrder = async (
   customerId: mongoose.Types.ObjectId,
@@ -108,123 +54,237 @@ const hasPreviousCustomerOrder = async (
 ): Promise<boolean> =>
   hasActualCustomerOrder(customerId, excludedOrderId, session);
 
+const campaignIdOf = (coupon: InstanceType<typeof CustomerCoupon>) =>
+  coupon.campaignId ?? coupon._id;
+
+const findCampaignCoupons = async (
+  campaignId: mongoose.Types.ObjectId,
+  session?: mongoose.ClientSession,
+) => {
+  const query = CustomerCoupon.find({
+    $or: [
+      { campaignId },
+      // Compatibility during rolling deployment; the reconciliation migration
+      // backfills this legacy document to campaignId=_id before release.
+      { _id: campaignId, campaignId: { $exists: false } },
+    ],
+  });
+  if (session) query.session(session);
+  const coupons = await query;
+  if (!coupons.length) throw new Error("Coupon campaign configuration was not found");
+  return coupons;
+};
+
+const selectCoupon = async (
+  code: string,
+  outletId: mongoose.Types.ObjectId,
+  session?: mongoose.ClientSession,
+): Promise<InstanceType<typeof CustomerCoupon> | null> => {
+  const normalizedCode = normalizeCouponCode(code);
+  const exactQuery = CustomerCoupon.findOne({ code: normalizedCode, outletId });
+  if (session) exactQuery.session(session);
+  const exact = await exactQuery;
+  if (exact) return exact;
+
+  // A global config is only a fallback when no exact outlet config exists.
+  // Querying exact config without active/date predicates prevents disabled or
+  // expired outlet config from being bypassed by a matching global coupon.
+  const globalQuery = CustomerCoupon.findOne({
+    code: normalizedCode,
+    $or: [{ outletId: null }, { outletId: { $exists: false } }],
+  });
+  if (session) globalQuery.session(session);
+  return globalQuery;
+};
+
+const resolveCampaignState = async (
+  coupon: InstanceType<typeof CustomerCoupon>,
+  customerId: mongoose.Types.ObjectId,
+  session?: mongoose.ClientSession,
+) => {
+  const campaignId = campaignIdOf(coupon);
+  const configs = await findCampaignCoupons(campaignId, session);
+  const totalUsageLimit = effectiveCampaignLimit(configs.map((item) => item.totalUsageLimit));
+  // The legacy schema's default is one use per customer. Do not reinterpret a
+  // missing/null legacy field as unlimited during a campaign split.
+  const perCustomerLimit = effectiveCampaignLimit(configs.map((item) => item.perCustomerLimit ?? 1));
+
+  const usageQuery = CouponCampaignUsage.findById(campaignId);
+  if (session) usageQuery.session(session);
+  const aggregateUsage = await usageQuery;
+  if (!aggregateUsage) {
+    // Never synthesize a zero counter for a historical campaign. The migration
+    // must reconcile its successful redemptions before this backend is enabled.
+    throw new Error("Coupon campaign usage is not reconciled; redemption is temporarily unavailable");
+  }
+
+  const customerUsageQuery = CouponCampaignCustomerUsage.findOne({ campaignId, customerId });
+  if (session) customerUsageQuery.session(session);
+  let customerUsage = await customerUsageQuery;
+
+  if (!customerUsage) {
+    const couponIds = configs.map((config) => config._id);
+    // Execute sequentially when called inside the order transaction; parallel
+    // operations on a MongoDB transaction session are unsupported.
+    const legacyUsage = await CouponUsage.findOne({
+      couponId: { $in: couponIds }, customerId, usedCount: { $gt: 0 },
+    }).session(session ?? null);
+    const historicalRedemption = await CouponRedemption.findOne({
+      couponId: { $in: couponIds }, customerId,
+    }).session(session ?? null);
+    if (legacyUsage || historicalRedemption) {
+      throw new Error("Customer campaign usage is not reconciled; redemption is temporarily unavailable");
+    }
+    customerUsage = null;
+  }
+
+  return {
+    campaignId,
+    configs,
+    totalUsageLimit,
+    perCustomerLimit,
+    usedCount: aggregateUsage.usedCount,
+    customerUsedCount: customerUsage?.usedCount ?? 0,
+    customerUsage,
+  };
+};
 
 const assertCouponEligibility = async (
   coupon: InstanceType<typeof CustomerCoupon>,
   customerId: mongoose.Types.ObjectId,
   outletId: mongoose.Types.ObjectId,
   subtotal: number,
+  options: { session?: mongoose.ClientSession; skipMinimumOrder?: boolean; excludedOrderId?: mongoose.Types.ObjectId } = {},
 ): Promise<void> => {
   const now = new Date();
 
-  if (!coupon.active) {
-    throw new Error("Coupon is inactive");
-  }
-
-  if (now < coupon.startAt || now > coupon.endAt) {
-    throw new Error("Coupon is not valid right now");
-  }
-
-  if (
-    coupon.outletId &&
-    coupon.outletId.toString() !== outletId.toString()
-  ) {
+  if (!coupon.active) throw new Error("Coupon is inactive");
+  if (now < coupon.startAt || now > coupon.endAt) throw new Error("Coupon is not valid right now");
+  if (coupon.outletId && coupon.outletId.toString() !== outletId.toString()) {
     throw new Error("Coupon is not valid for this outlet");
   }
-
-  if (subtotal < coupon.minOrderValue) {
-    throw new Error(
-      `Minimum order value for this coupon is â‚¹${coupon.minOrderValue}`,
-    );
+  if (!options.skipMinimumOrder && subtotal < coupon.minOrderValue) {
+    throw new Error(`Minimum order value for this coupon is ₹${coupon.minOrderValue}`);
   }
 
-  if (coupon.totalUsageLimit !== undefined && coupon.totalUsageLimit !== null) {
-    if (coupon.usedCount >= coupon.totalUsageLimit) {
-      throw new Error("Coupon usage limit has been reached");
-    }
-  }
-
-  const usage = await CouponUsage.findOne({
-    couponId: coupon._id,
-    customerId,
-  });
-
-  if (
-    usage &&
-    usage.usedCount >= coupon.perCustomerLimit
-  ) {
-    throw new Error("You have already used this coupon the maximum number of times");
-  }
+  const campaign = await resolveCampaignState(coupon, customerId, options.session);
+  assertCampaignUsageEligible(campaign);
 
   if (coupon.type === "new_user") {
-    const usedByThisCustomer = Boolean(usage?.usedCount);
-    if (usedByThisCustomer) {
-      throw new Error("This new-user coupon has already been used");
-    }
-
-    if (await hasPreviousCustomerOrder(customerId)) {
+    if (campaign.customerUsedCount > 0) throw new Error("This new-user coupon has already been used");
+    if (await hasPreviousCustomerOrder(customerId, options.excludedOrderId, options.session)) {
       throw new Error("This coupon is only for your first order");
     }
   }
 };
 
-export const getHomeCoupons = async (
-  customerId: string,
+/**
+ * Resolves cart items using server-owned MenuItem/AddOn records. No client price,
+ * category, item total, product name, or claimed eligibility is trusted.
+ */
+export const resolveCouponCart = async (
   outletId: string,
-) => {
-  const customerObjectId = toObjectId(customerId);
+  inputItems: CouponCartInputItem[],
+): Promise<{ subtotal: number; items: CouponTargetItem[] }> => {
   const outletObjectId = toObjectId(outletId);
-  const now = new Date();
+  if (!Array.isArray(inputItems) || inputItems.length === 0) {
+    throw new Error("Cart items are required to validate a coupon");
+  }
 
-  const coupons = await CustomerCoupon.find({
-    active: true,
-    startAt: { $lte: now },
-    endAt: { $gte: now },
+  const items: CouponTargetItem[] = [];
+  let subtotal = 0;
+
+  for (const input of inputItems) {
+    if (!mongoose.isValidObjectId(input.itemId)) throw new Error("Invalid cart product ID");
+    if (!Number.isInteger(input.quantity) || input.quantity < 1) throw new Error("Cart item quantity must be at least 1");
+    if (typeof input.variant !== "string" || !input.variant.trim()) throw new Error("Cart item variant is required");
+
+    const menuItem = await MenuItem.findOne({
+      _id: toObjectId(input.itemId),
+      outletId: outletObjectId,
+      active: true,
+    });
+    if (!menuItem) throw new Error("One or more cart products are unavailable at the selected outlet");
+
+    const variant = menuItem.variants.find((item) =>
+      item.active !== false && item.name.trim().toLowerCase() === input.variant.trim().toLowerCase(),
+    );
+    if (!variant) throw new Error(`Variant "${input.variant}" is no longer available for "${menuItem.name}"`);
+
+    let addonsTotal = 0;
+    const configuredItemAddons = Array.isArray(menuItem.addOns) ? menuItem.addOns : [];
+    const hasConfiguredItemAddons = configuredItemAddons.length > 0;
+    for (const inputAddon of input.addons ?? []) {
+      const name = typeof inputAddon.name === "string" ? inputAddon.name.trim() : "";
+      const addonQuantity = inputAddon.quantity ?? 1;
+      if (!name || !Number.isInteger(addonQuantity) || addonQuantity < 1) {
+        throw new Error("Invalid cart add-on");
+      }
+      const configured = configuredItemAddons.find((item) =>
+        item.active !== false && item.name.trim().toLowerCase() === name.toLowerCase(),
+      );
+      if (hasConfiguredItemAddons && !configured) {
+        throw new Error(`Add-on "${name}" is not available for "${menuItem.name}"`);
+      }
+      const addon = await AddOn.findOne({
+        outletId: outletObjectId,
+        name: { $regex: `^${escapeRegex(name)}$`, $options: "i" },
+        active: true,
+      });
+      if (!addon) throw new Error(`Add-on "${name}" is no longer available at the selected outlet`);
+      const variantKey = variant.name.trim().toLowerCase() as keyof typeof addon.prices;
+      const addonPrice = addon.prices[variantKey];
+      if (addonPrice === undefined || !Number.isFinite(addonPrice) || addonPrice < 0) {
+        throw new Error(`Add-on "${name}" is not available for variant "${variant.name}"`);
+      }
+      addonsTotal += addonPrice * addonQuantity;
+    }
+
+    const itemTotal = (variant.price + addonsTotal) * input.quantity;
+    if (!Number.isFinite(itemTotal) || itemTotal < 0) throw new Error("Cart total is invalid");
+    items.push({ itemId: menuItem._id, category: menuItem.category, itemTotal });
+    subtotal += itemTotal;
+  }
+
+  return { subtotal, items };
+};
+
+const getCouponCandidatesForOutlet = async (
+  outletId: mongoose.Types.ObjectId,
+  now: Date,
+) => {
+  const allOutletCandidates = await CustomerCoupon.find({
     $or: [
+      { outletId },
       { outletId: null },
-      { outletId: outletObjectId },
-    ],
-    $and: [
-      {
-        $or: [
-          { showInCouponList: true },
-          { showInCouponList: { $exists: false } },
-        ],
-      },
+      { outletId: { $exists: false } },
     ],
   }).sort({ createdAt: -1 });
 
+  const chosenByCode = new Map<string, InstanceType<typeof CustomerCoupon>>();
+  for (const coupon of allOutletCandidates) {
+    const code = normalizeCouponCode(coupon.code);
+    const current = chosenByCode.get(code);
+    const isExact = coupon.outletId?.toString() === outletId.toString();
+    const currentIsExact = current?.outletId?.toString() === outletId.toString();
+    if (!current || (isExact && !currentIsExact)) chosenByCode.set(code, coupon);
+  }
+
+  return [...chosenByCode.values()].filter((coupon) =>
+    coupon.active && coupon.startAt <= now && coupon.endAt >= now && coupon.showInCouponList !== false,
+  );
+};
+
+export const getHomeCoupons = async (customerId: string, outletId: string) => {
+  const customerObjectId = toObjectId(customerId);
+  const outletObjectId = toObjectId(outletId);
+  const now = new Date();
+  const coupons = await getCouponCandidatesForOutlet(outletObjectId, now);
   const results = [];
 
   for (const coupon of coupons) {
     try {
-      if (
-        coupon.totalUsageLimit !== undefined &&
-        coupon.totalUsageLimit !== null &&
-        coupon.usedCount >= coupon.totalUsageLimit
-      ) {
-        continue;
-      }
-
-      const usage = await CouponUsage.findOne({
-        couponId: coupon._id,
-        customerId: customerObjectId,
-      });
-
-      if (usage && usage.usedCount >= coupon.perCustomerLimit) {
-        continue;
-      }
-
-      if (coupon.type === "new_user") {
-        if (Boolean(usage?.usedCount)) {
-          continue;
-        }
-
-        if (await hasPreviousCustomerOrder(customerObjectId)) {
-          continue;
-        }
-      }
-
+      await assertCouponEligibility(coupon, customerObjectId, outletObjectId, 0, { skipMinimumOrder: true });
       results.push({
         id: coupon._id,
         code: coupon.code,
@@ -236,54 +296,30 @@ export const getHomeCoupons = async (
         minOrderValue: coupon.minOrderValue,
       });
     } catch {
-      continue;
+      // Not eligible coupons are intentionally omitted from the home list.
     }
   }
-
   return results;
 };
+
 export const getAvailableCoupons = async (
   customerId: string,
   outletId: string,
   subtotal: number,
-  items?: CouponTargetItem[],
+  items: CouponTargetItem[],
 ) => {
   const customerObjectId = toObjectId(customerId);
   const outletObjectId = toObjectId(outletId);
-
   const now = new Date();
-
-  const coupons = await CustomerCoupon.find({
-    active: true,
-    startAt: { $lte: now },
-    endAt: { $gte: now },
-    $or: [
-      { outletId: null },
-      { outletId: outletObjectId },
-    ],
-    $and: [
-      {
-        $or: [
-          { showInCouponList: true },
-          { showInCouponList: { $exists: false } },
-        ],
-      },
-    ],
-  }).sort({ createdAt: -1 });
-
+  const coupons = await getCouponCandidatesForOutlet(outletObjectId, now);
   const results = [];
 
   for (const coupon of coupons) {
     try {
-      await assertCouponEligibility(
-        coupon,
-        customerObjectId,
-        outletObjectId,
-        subtotal,
-      );
-
-      const basis = getCouponEligibleSubtotal(coupon, items, subtotal);
-
+      await assertCouponEligibility(coupon, customerObjectId, outletObjectId, subtotal);
+      const eligibleSubtotal = getCouponEligibleSubtotal(coupon, items);
+      const estimatedDiscount = calculateCouponDiscount(coupon, eligibleSubtotal);
+      if (eligibleSubtotal <= 0 || estimatedDiscount <= 0) continue;
       results.push({
         id: coupon._id,
         code: coupon.code,
@@ -293,13 +329,13 @@ export const getAvailableCoupons = async (
         discountValue: coupon.discountValue,
         maxDiscount: coupon.maxDiscount ?? null,
         minOrderValue: coupon.minOrderValue,
-        estimatedDiscount: calculateDiscount(coupon, basis),
+        estimatedDiscount,
+        eligibleSubtotal,
       });
     } catch {
       // Eligibility failures are intentionally omitted from the available list.
     }
   }
-
   return results;
 };
 
@@ -308,45 +344,24 @@ export const validateCoupon = async (
   outletId: string,
   subtotal: number,
   code: string,
-  items?: CouponTargetItem[],
+  items: CouponTargetItem[],
 ): Promise<CouponPricingContext> => {
-  if (!Number.isFinite(subtotal) || subtotal < 0) {
-    throw new Error("Invalid subtotal");
-  }
-
-  const normalizedCode = normalizeCode(code);
-  if (!normalizedCode) {
-    throw new Error("Coupon code is required");
-  }
+  if (!Number.isFinite(subtotal) || subtotal < 0) throw new Error("Invalid subtotal");
+  const normalizedCode = normalizeCouponCode(code);
+  if (!normalizedCode) throw new Error("Coupon code is required");
 
   const customerObjectId = toObjectId(customerId);
   const outletObjectId = toObjectId(outletId);
+  const coupon = await selectCoupon(normalizedCode, outletObjectId);
+  if (!coupon) throw new Error("Invalid coupon code");
 
-  const coupon = await CustomerCoupon.findOne({
-    code: normalizedCode,
-  });
+  await assertCouponEligibility(coupon, customerObjectId, outletObjectId, subtotal);
+  const eligibleSubtotal = getCouponEligibleSubtotal(coupon, items);
+  if (eligibleSubtotal <= 0) throw new Error("This coupon does not apply to any available items in your cart");
+  const couponDiscount = calculateCouponDiscount(coupon, eligibleSubtotal);
+  if (couponDiscount <= 0) throw new Error("This coupon does not provide a discount for the current cart");
 
-  if (!coupon) {
-    throw new Error("Invalid coupon code");
-  }
-
-  await assertCouponEligibility(
-    coupon,
-    customerObjectId,
-    outletObjectId,
-    subtotal,
-  );
-
-  const couponBasis = getCouponEligibleSubtotal(coupon, items, subtotal);
-  const couponDiscount = calculateDiscount(
-    coupon,
-    couponBasis,
-  );
-
-  return {
-    coupon,
-    couponDiscount,
-  };
+  return { coupon, couponDiscount, subtotal, eligibleSubtotal };
 };
 
 export const claimCouponForOrder = async (
@@ -356,187 +371,165 @@ export const claimCouponForOrder = async (
     outletId: mongoose.Types.ObjectId;
     subtotal: number;
     couponCode: string;
+    expectedCouponId: mongoose.Types.ObjectId;
+    items: CouponTargetItem[];
     discount: number;
     orderId: mongoose.Types.ObjectId;
     orderReference: string;
   },
 ) => {
-  const now = new Date();
-  const code = normalizeCode(data.couponCode);
+  const code = normalizeCouponCode(data.couponCode);
+  const coupon = await selectCoupon(code, data.outletId, session);
+  if (!coupon || coupon._id.toString() !== data.expectedCouponId.toString()) {
+    throw new Error("Coupon configuration changed during checkout; please revalidate your cart");
+  }
 
-  const coupon = await CustomerCoupon.findOne({
-    code,
-    active: true,
-    startAt: { $lte: now },
-    endAt: { $gte: now },
-    $or: [
-      { outletId: null },
-      { outletId: data.outletId },
-    ],
+  const duplicateRedemption = await CouponRedemption.findOne({
+    couponId: coupon._id,
+    orderId: data.orderId,
   }).session(session);
-
-  if (!coupon) {
-    throw new Error("Coupon is no longer valid");
+  if (duplicateRedemption) {
+    if (duplicateRedemption.customerId.toString() !== data.customerId.toString()) {
+      throw new Error("Coupon redemption order/customer mismatch");
+    }
+    return coupon;
   }
 
-  if (data.subtotal < coupon.minOrderValue) {
-    throw new Error(
-      `Minimum order value for this coupon is â‚¹${coupon.minOrderValue}`,
-    );
+  await assertCouponEligibility(coupon, data.customerId, data.outletId, data.subtotal, {
+    session,
+    excludedOrderId: data.orderId,
+  });
+  const eligibleSubtotal = getCouponEligibleSubtotal(coupon, data.items);
+  const recomputedDiscount = calculateCouponDiscount(coupon, eligibleSubtotal);
+  if (eligibleSubtotal <= 0 || recomputedDiscount <= 0 || Math.abs(recomputedDiscount - data.discount) > 0.01) {
+    throw new Error("Coupon benefit changed during checkout; please revalidate your cart");
   }
+
+  const campaign = await resolveCampaignState(coupon, data.customerId, session);
+  const capFilter: Record<string, unknown> = { _id: campaign.campaignId };
+  if (campaign.totalUsageLimit !== null) capFilter.usedCount = { $lt: campaign.totalUsageLimit };
+  const claimedCampaign = await CouponCampaignUsage.findOneAndUpdate(
+    capFilter,
+    { $inc: { usedCount: 1 } },
+    { new: true, session },
+  );
+  if (!claimedCampaign) {
+    throw new Error(campaign.totalUsageLimit === null
+      ? "Coupon campaign usage is not reconciled; redemption is temporarily unavailable"
+      : "Coupon campaign usage limit has been reached");
+  }
+
+  // Atomically enforce the customer cap across every outlet config in the campaign.
+  await CouponCampaignCustomerUsage.updateOne(
+    { campaignId: campaign.campaignId, customerId: data.customerId },
+    { $setOnInsert: { usedCount: 0 } },
+    { upsert: true, session },
+  );
+  const claimedCustomerUsage = await CouponCampaignCustomerUsage.findOneAndUpdate(
+    {
+      campaignId: campaign.campaignId,
+      customerId: data.customerId,
+      usedCount: { $lt: campaign.perCustomerLimit },
+    },
+    {
+      $inc: { usedCount: 1 },
+      $set: { lastOrderId: data.orderReference, lastUsedAt: new Date() },
+    },
+    { new: true, session },
+  );
+  if (!claimedCustomerUsage) {
+    throw new Error("You have already used this coupon the maximum number of times for this campaign");
+  }
+
+  const claimedCoupon = await CustomerCoupon.findOneAndUpdate(
+    {
+      _id: coupon._id,
+      active: true,
+      startAt: { $lte: new Date() },
+      endAt: { $gte: new Date() },
+    },
+    { $inc: { usedCount: 1 } },
+    { new: true, session },
+  );
+  if (!claimedCoupon) throw new Error("Coupon is no longer valid");
 
   const existingUsage = await CouponUsage.findOne({
     couponId: coupon._id,
     customerId: data.customerId,
   }).session(session);
 
-  if (
-    existingUsage &&
-    existingUsage.usedCount >= coupon.perCustomerLimit
-  ) {
-    throw new Error(
-      "You have already used this coupon the maximum number of times",
-    );
-  }
-
-  if (coupon.type === "new_user") {
-    const previousOrder = await hasPreviousCustomerOrder(
-      data.customerId,
-      data.orderId,
-      session,
-    );
-
-    if (previousOrder) {
-      throw new Error("This coupon is only for your first order");
-    }
-  }
-
-  if (
-    coupon.totalUsageLimit !== undefined &&
-    coupon.totalUsageLimit !== null
-  ) {
-    const claimedCoupon = await CustomerCoupon.findOneAndUpdate(
-      {
-        _id: coupon._id,
-        active: true,
-        startAt: { $lte: now },
-        endAt: { $gte: now },
-        usedCount: { $lt: coupon.totalUsageLimit },
-      },
-      { $inc: { usedCount: 1 } },
-      { new: true, session },
-    );
-
-    if (!claimedCoupon) {
-      throw new Error("Coupon usage limit has been reached");
-    }
-  } else {
-    await CustomerCoupon.updateOne(
-      { _id: coupon._id },
-      { $inc: { usedCount: 1 } },
-      { session },
-    );
-  }
-
   if (existingUsage) {
     existingUsage.usedCount += 1;
     existingUsage.lastOrderId = data.orderReference;
-    existingUsage.lastUsedAt = now;
+    existingUsage.lastUsedAt = new Date();
     await existingUsage.save({ session });
   } else {
-    await CouponUsage.create(
-      [
-        {
-          couponId: coupon._id,
-          customerId: data.customerId,
-          usedCount: 1,
-          lastOrderId: data.orderReference,
-          lastUsedAt: now,
-        },
-      ],
-      { session },
-    );
+    await CouponUsage.create([{
+      couponId: coupon._id,
+      customerId: data.customerId,
+      usedCount: 1,
+      lastOrderId: data.orderReference,
+      lastUsedAt: new Date(),
+    }], { session });
   }
 
-  await CouponRedemption.create(
-    [
-      {
-        couponId: coupon._id,
-        customerId: data.customerId,
-        orderId: data.orderId,
-        orderReference: data.orderReference,
-        code: coupon.code,
-        discount: data.discount,
-      },
-    ],
-    { session },
-  );
+  await CouponRedemption.create([{
+    couponId: coupon._id,
+    customerId: data.customerId,
+    orderId: data.orderId,
+    orderReference: data.orderReference,
+    code: coupon.code,
+    discount: recomputedDiscount,
+  }], { session });
 
-  return coupon;
+  return claimedCoupon;
 };
 
-
-
-// ============================================================
-// CUSTOMER UPI - RELEASE UNPAID COUPON RESERVATION
-//
-// A terminally failed UPI attempt only releases a coupon reservation when
-// this exact order has a persisted CouponRedemption. That redemption is the
-// source of truth for whether this order actually consumed coupon usage.
-// ============================================================
-
+// Keep the existing usage-release policy: only a persisted redemption for this
+// exact order can release its use (e.g. a terminal failed UPI attempt).
 export const releaseCouponReservationForFailedOrder = async (
   session: mongoose.ClientSession,
   order: InstanceType<typeof Order>,
 ) => {
-  if (!order.customerId || !order.coupon?.couponId) {
-    return;
-  }
+  if (!order.customerId || !order.coupon?.couponId) return;
 
   const couponId = order.coupon.couponId;
   const customerId = order.customerId;
+  const redemption = await CouponRedemption.findOne({ couponId, customerId, orderId: order._id }).session(session);
+  if (!redemption) return;
 
-  const redemption = await CouponRedemption.findOne({
-    couponId,
-    customerId,
-    orderId: order._id,
-  }).session(session);
-
-  if (!redemption) {
-    return;
-  }
-
-  await CustomerCoupon.updateOne(
-    {
-      _id: couponId,
-      usedCount: { $gt: 0 },
-    },
+  const coupon = await CustomerCoupon.findById(couponId).session(session);
+  if (!coupon) throw new Error("Cannot release coupon use: coupon configuration is missing");
+  const campaignId = campaignIdOf(coupon);
+  const campaignUsage = await CouponCampaignUsage.findOneAndUpdate(
+    { _id: campaignId, usedCount: { $gt: 0 } },
     { $inc: { usedCount: -1 } },
-    { session },
+    { new: true, session },
   );
+  if (!campaignUsage) throw new Error("Cannot release coupon use: campaign counter needs reconciliation");
+  const campaignCustomerUsage = await CouponCampaignCustomerUsage.findOneAndUpdate(
+    { campaignId, customerId, usedCount: { $gt: 0 } },
+    { $inc: { usedCount: -1 } },
+    { new: true, session },
+  );
+  if (!campaignCustomerUsage) throw new Error("Cannot release coupon use: customer campaign counter needs reconciliation");
 
-  await CouponRedemption.deleteOne({
-    _id: redemption._id,
-  }).session(session);
+  const releasedCoupon = await CustomerCoupon.findOneAndUpdate(
+    { _id: couponId, usedCount: { $gt: 0 } },
+    { $inc: { usedCount: -1 } },
+    { new: true, session },
+  );
+  if (!releasedCoupon) throw new Error("Cannot release coupon use: coupon counter needs reconciliation");
+  await CouponRedemption.deleteOne({ _id: redemption._id }).session(session);
 
-  const usage = await CouponUsage.findOne({
-    couponId,
-    customerId,
-  }).session(session);
-
-  if (!usage) {
-    return;
+  const usage = await CouponUsage.findOne({ couponId, customerId }).session(session);
+  if (!usage || usage.usedCount < 1) {
+    throw new Error("Cannot release coupon use: customer counter needs reconciliation");
   }
-
-  usage.usedCount = Math.max(0, usage.usedCount - 1);
-
-  const latestRemainingRedemption = await CouponRedemption.findOne({
-    couponId,
-    customerId,
-  })
+  usage.usedCount -= 1;
+  const latestRemainingRedemption = await CouponRedemption.findOne({ couponId, customerId })
     .sort({ createdAt: -1, _id: -1 })
     .session(session);
-
   if (latestRemainingRedemption) {
     usage.lastOrderId = latestRemainingRedemption.orderReference;
     usage.lastUsedAt = latestRemainingRedemption.createdAt;
@@ -544,8 +537,22 @@ export const releaseCouponReservationForFailedOrder = async (
     usage.lastOrderId = undefined;
     usage.lastUsedAt = undefined;
   }
-
   await usage.save({ session });
+
+  const campaignCoupons = await findCampaignCoupons(campaignId, session);
+  const campaignCouponIds = campaignCoupons.map((item) => item._id);
+  const latestForCampaign = await CouponRedemption.findOne({
+    couponId: { $in: campaignCouponIds },
+    customerId,
+  }).sort({ createdAt: -1, _id: -1 }).session(session);
+  if (latestForCampaign) {
+    campaignCustomerUsage.lastOrderId = latestForCampaign.orderReference;
+    campaignCustomerUsage.lastUsedAt = latestForCampaign.createdAt;
+  } else {
+    campaignCustomerUsage.lastOrderId = undefined;
+    campaignCustomerUsage.lastUsedAt = undefined;
+  }
+  await campaignCustomerUsage.save({ session });
 };
 
 export const createCoupon = async (data: {
@@ -553,6 +560,7 @@ export const createCoupon = async (data: {
   name: string;
   type: "new_user" | "normal";
   outletId?: string | null;
+  campaignId?: string | null;
   selectedProducts?: string[];
   selectedCategories?: string[];
   excludedItems?: { products?: string[]; categories?: string[] };
@@ -567,28 +575,55 @@ export const createCoupon = async (data: {
   perCustomerLimit?: number;
   restoresOnCancellation?: boolean;
 }) => {
-  const code = normalizeCode(data.code);
+  const code = normalizeCouponCode(data.code);
   if (!code) throw new Error("Coupon code is required");
   if (!data.name.trim()) throw new Error("Coupon name is required");
   if (data.discountValue <= 0) throw new Error("Discount value must be greater than 0");
-  if (data.discountType === "percentage" && data.discountValue > 100) {
-    throw new Error("Percentage discount cannot exceed 100");
-  }
+  if (data.discountType === "percentage" && data.discountValue > 100) throw new Error("Percentage discount cannot exceed 100");
   if (data.minOrderValue < 0) throw new Error("Minimum order value cannot be negative");
   if (data.startAt >= data.endAt) throw new Error("Start date must be before end date");
-  if (data.type === "new_user" && (data.perCustomerLimit ?? 1) !== 1) {
-    throw new Error("New-user coupons can only be used once per customer");
+  if (data.type === "new_user" && (data.perCustomerLimit ?? 1) !== 1) throw new Error("New-user coupons can only be used once per customer");
+
+  const requestedCampaignId = data.campaignId ? toObjectId(data.campaignId) : null;
+  let campaignId = requestedCampaignId ?? new mongoose.Types.ObjectId();
+  let hasExistingCampaignConfigs = false;
+  if (requestedCampaignId) {
+    const configs = await findCampaignCoupons(requestedCampaignId);
+    if (configs.some((item) => normalizeCouponCode(item.code) !== code)) {
+      throw new Error("Shared campaign must use the same normalized coupon code");
+    }
+    hasExistingCampaignConfigs = configs.length > 0;
+    const usage = await CouponCampaignUsage.findById(requestedCampaignId);
+    if (!usage) throw new Error("Shared campaign usage is not reconciled; refusing to initialize its counter to zero");
   }
 
-  return CustomerCoupon.create({
-    ...data,
-    code,
-    name: data.name.trim(),
-    outletId: data.outletId ? toObjectId(data.outletId) : null,
-    active: data.active ?? true,
-    perCustomerLimit: data.type === "new_user" ? 1 : data.perCustomerLimit ?? 1,
-    restoresOnCancellation: data.restoresOnCancellation ?? false,
-  });
+  const session = await mongoose.startSession();
+  let createdCoupon: InstanceType<typeof CustomerCoupon> | null = null;
+  try {
+    await session.withTransaction(async () => {
+      const usageQuery = CouponCampaignUsage.findById(campaignId).session(session);
+      const currentUsage = await usageQuery;
+      if (!currentUsage) {
+        if (hasExistingCampaignConfigs) {
+          throw new Error("Existing coupon campaign usage is not reconciled; refusing to initialize its counter to zero");
+        }
+        await CouponCampaignUsage.create([{ _id: campaignId, usedCount: 0 }], { session });
+      }
+      const created = await CustomerCoupon.create([{
+        ...data,
+        code,
+        name: data.name.trim(),
+        outletId: data.outletId ? toObjectId(data.outletId) : null,
+        campaignId,
+        active: data.active ?? true,
+        perCustomerLimit: data.type === "new_user" ? 1 : data.perCustomerLimit ?? 1,
+        restoresOnCancellation: data.restoresOnCancellation ?? false,
+      }], { session });
+      createdCoupon = created[0] ?? null;
+    });
+  } finally {
+    await session.endSession();
+  }
+  if (!createdCoupon) throw new Error("Failed to create customer coupon");
+  return createdCoupon;
 };
-
-

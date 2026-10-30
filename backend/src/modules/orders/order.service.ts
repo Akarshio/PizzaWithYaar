@@ -1,4 +1,4 @@
-import mongoose from "mongoose";
+﻿import mongoose from "mongoose";
 import { MenuItem } from "../menu/menu.model.js";
 import { AddOn } from "../menu/addon.model.js";
 import { findApplicableOffer } from "../offers/offer.service.js";
@@ -50,6 +50,8 @@ const roundMoney = (value: number) => Math.round(Math.max(0, value) * 100) / 100
 // ============================================================
 
 export interface CreateOrderItemInput {
+  /** Optional stable product identity from the customer cart; validated against the selected outlet. */
+  itemId?: string;
   itemName: string;
   variant: string;
   quantity: number;
@@ -150,16 +152,22 @@ export const calculateOrder = async (
     // MENU ITEM - SAME OUTLET ONLY
     // --------------------------------------------------------
 
-    const menuItem =
-      await MenuItem.findOne({
-        outletId,
-        name: {
-          $regex:
-            `^${inputItem.itemName}$`,
-          $options: "i",
-        },
-        active: true,
-      });
+    const menuItem = inputItem.itemId
+      ? mongoose.isValidObjectId(inputItem.itemId)
+        ? await MenuItem.findOne({
+            _id: new mongoose.Types.ObjectId(inputItem.itemId),
+            outletId,
+            active: true,
+          })
+        : null
+      : await MenuItem.findOne({
+          outletId,
+          name: {
+            $regex: `^${inputItem.itemName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`,
+            $options: "i",
+          },
+          active: true,
+        });
 
     if (!menuItem) {
       throw new Error(
@@ -344,29 +352,13 @@ export const calculateOrder = async (
     discountValue: number;
   } | null = null;
   let couponDiscount = 0;
+  let couponEligibleSubtotal = 0;
   let offerDiscount = applicableOffer?.discount ?? 0;
 
   if (couponCode?.trim()) {
     if (!customerId) {
       throw new Error("Customer is required to apply a coupon");
     }
-
-    console.log(
-      "[COUPON DEBUG] runtime subtotal:",
-      subtotal,
-      "couponCode:",
-      couponCode,
-      "outletId:",
-      outletId,
-      "items:",
-      calculatedItems.map((item) => ({
-        name: item.name,
-        variant: item.variant,
-        quantity: item.quantity,
-        unitPrice: item.unitPrice,
-        itemTotal: item.itemTotal,
-      })),
-    );
 
     const couponResult = await validateCoupon(
       customerId,
@@ -379,6 +371,7 @@ export const calculateOrder = async (
     selectedOffer = null;
     offerDiscount = 0;
     couponDiscount = couponResult.couponDiscount;
+    couponEligibleSubtotal = couponResult.eligibleSubtotal;
 
     coupon = {
       couponId: couponResult.coupon._id,
@@ -418,6 +411,9 @@ export const calculateOrder = async (
     items:
       calculatedItems,
 
+    // Trusted product IDs/categories/totals computed from this outlet's menu.
+    couponTargetItems,
+    couponEligibleSubtotal,
     subtotal,
 
     offer:
@@ -1028,8 +1024,17 @@ export const createCustomerOrder =
         couponDiscount: stackedCouponDiscount,
         discount: roundMoney(collectionCalculation.discount + stackedOfferDiscount + stackedCouponDiscount),
         total: roundMoney(Math.max(0, collectionCalculation.total - stackedOfferDiscount - stackedCouponDiscount)),
+        // Preserve the trusted product targeting resolved by calculateOrder.
+        // Featured Collection pricing returns its own item/price shape and does
+        // not include coupon metadata. Coupons are locked while a collection
+        // promotion is active, so the eligible subtotal remains zero here.
+        couponTargetItems:
+          couponCalculation?.couponTargetItems ??
+          promotionBaseCalculation.couponTargetItems,
+        couponEligibleSubtotal:
+          couponCalculation?.couponEligibleSubtotal ?? 0,
         collectionPromotions: collectionCalculation.promotions,
-      } as CustomerOrderCalculation;
+      };
     } else {
       calculated = await calculateOrder(
         input.items,
@@ -1157,6 +1162,8 @@ export const createCustomerOrder =
               outletId: new mongoose.Types.ObjectId(resolvedOutletId),
               subtotal: calculated.subtotal,
               couponCode: input.couponCode,
+              expectedCouponId: calculated.coupon.couponId,
+              items: calculated.couponTargetItems,
               discount: calculated.couponDiscount,
               orderId: createdOrder._id,
               orderReference: createdOrder.orderId,

@@ -24,6 +24,7 @@ import CustomerCouponPushModal from "./CustomerCouponPushModal";
 
 interface CustomerCouponFormProps {
   coupon?: CustomerCoupon | null;
+  campaignChoices: CustomerCoupon[];
   menu: MenuItem[];
   menuLoading: boolean;
   outletId?: string | null;
@@ -186,6 +187,7 @@ function ChoiceList({
 
 function CustomerCouponForm({
   coupon,
+  campaignChoices,
   menu,
   menuLoading,
   outletId,
@@ -195,7 +197,50 @@ function CustomerCouponForm({
   const isEdit =
     Boolean(coupon);
 
+  const needsPersistedOutletMenu = Boolean(
+    coupon?.outletId && coupon.outletId !== outletId,
+  );
+  const [persistedOutletMenu, setPersistedOutletMenu] =
+    useState<MenuItem[] | null>(null);
+  const [persistedOutletMenuLoading, setPersistedOutletMenuLoading] =
+    useState(false);
+  const formMenu = needsPersistedOutletMenu
+    ? persistedOutletMenu ?? []
+    : menu;
+  const formMenuLoading = needsPersistedOutletMenu
+    ? persistedOutletMenuLoading
+    : menuLoading;
+
+  useEffect(() => {
+    if (!needsPersistedOutletMenu || !coupon?.outletId) {
+      setPersistedOutletMenu(null);
+      setPersistedOutletMenuLoading(false);
+      return;
+    }
+    let current = true;
+    setPersistedOutletMenuLoading(true);
+    void getAdminMenu(coupon.outletId)
+      .then((data) => {
+        if (current) {
+          setPersistedOutletMenu(Array.isArray(data) ? data.filter((item) => item.active) : []);
+        }
+      })
+      .catch((loadError) => {
+        if (current) {
+          setPersistedOutletMenu([]);
+          setError(loadError instanceof Error ? loadError.message : "Failed to load the coupon's saved outlet menu");
+        }
+      })
+      .finally(() => {
+        if (current) setPersistedOutletMenuLoading(false);
+      });
+    return () => { current = false; };
+  }, [coupon?.outletId, needsPersistedOutletMenu]);
+
   const [code, setCode] =
+    useState("");
+
+  const [sharedCampaignId, setSharedCampaignId] =
     useState("");
 
   const [name, setName] =
@@ -285,6 +330,7 @@ function CustomerCouponForm({
   useEffect(() => {
     if (!coupon) {
       setCode("");
+      setSharedCampaignId("");
       setName("");
       setType("normal");
       setDiscountType("flat");
@@ -317,6 +363,7 @@ function CustomerCouponForm({
     }
 
     setCode(coupon.code);
+    setSharedCampaignId(coupon.campaignId ?? coupon.id);
     setName(coupon.name);
     setType(coupon.type);
     setDiscountType(coupon.discountType);
@@ -383,9 +430,45 @@ function CustomerCouponForm({
 
   const categories = useMemo(
     () =>
-      uniqueCategories(menu),
-    [menu]
+      uniqueCategories(formMenu),
+    [formMenu]
   );
+
+  const matchingCampaignChoices = useMemo(() => {
+    const normalizedCode = code.trim().toUpperCase();
+    if (!normalizedCode || isEdit) return [];
+    const matched = campaignChoices
+      .filter((item) => item.code.trim().toUpperCase() === normalizedCode)
+      .filter((item) => (item.outletId ?? null) !== (outletId ?? null));
+    const byCampaign = new Map<string, CustomerCoupon[]>();
+    for (const item of matched) {
+      const campaignId = item.campaignId || item.id;
+      const group = byCampaign.get(campaignId) ?? [];
+      group.push(item);
+      byCampaign.set(campaignId, group);
+    }
+    return [...byCampaign.entries()].map(([campaignId, configs]) => {
+      // Prefer the global config as the representative when this campaign
+      // includes one; it carries the historical compatibility default.
+      const representative = configs.find((item) => !item.outletId) ?? configs[0];
+      return {
+        campaignId,
+        code: representative.code,
+        name: representative.name,
+        outletId: representative.outletId ?? null,
+      };
+    });
+  }, [campaignChoices, code, isEdit, outletId]);
+
+  useEffect(() => {
+    if (isEdit || sharedCampaignId === "__separate__") return;
+    const currentChoiceExists = matchingCampaignChoices.some((choice) => choice.campaignId === sharedCampaignId);
+    if (sharedCampaignId && currentChoiceExists) return;
+    // A same-code global coupon is the safest default when splitting its
+    // configuration by outlet: historical campaign/customer eligibility stays shared.
+    const globalChoice = matchingCampaignChoices.find((choice) => choice.outletId === null);
+    setSharedCampaignId(globalChoice?.campaignId ?? "__separate__");
+  }, [matchingCampaignChoices, isEdit, sharedCampaignId]);
 
   const filteredProducts =
     useMemo(() => {
@@ -394,7 +477,7 @@ function CustomerCouponForm({
           .trim()
           .toLowerCase();
 
-      return menu
+      return formMenu
         .filter(
           (item) => {
             if (!query) {
@@ -417,7 +500,7 @@ function CustomerCouponForm({
           sublabel: item.category,
         }));
     }, [
-      menu,
+      formMenu,
       productSearch,
     ]);
 
@@ -428,7 +511,7 @@ function CustomerCouponForm({
           .trim()
           .toLowerCase();
 
-      return menu
+      return formMenu
         .filter(
           (item) => {
             if (!query) {
@@ -451,7 +534,7 @@ function CustomerCouponForm({
           sublabel: item.category,
         }));
     }, [
-      menu,
+      formMenu,
       excludedProductSearch,
     ]);
 
@@ -669,6 +752,13 @@ function CustomerCouponForm({
 
       const data:
         CreateCustomerCouponInput = {
+        // Campaign selection is a create-time decision. Existing coupon edits
+        // must preserve the persisted campaign identity and historical usage.
+        ...(!coupon
+          ? sharedCampaignId && sharedCampaignId !== "__separate__"
+            ? { campaignId: sharedCampaignId }
+            : { separateCampaign: true }
+          : {}),
         code: cleanCode,
         name: cleanName,
         type,
@@ -843,6 +933,34 @@ function CustomerCouponForm({
               />
             </div>
           </div>
+
+          {isEdit ? (
+            <div className="rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-3 text-sm text-zinc-600">
+              <p className="font-semibold text-zinc-800">Shared campaign</p>
+              <p className="mt-1 break-all">{coupon?.campaignId ?? coupon?.id}</p>
+              <p className="mt-1 text-xs">Saved outlet: {coupon?.outletId ? `outlet ${coupon.outletId}` : "Global"}. Campaign identity and saved outlet are locked for existing coupons so historical customer eligibility cannot be reset.</p>
+            </div>
+          ) : matchingCampaignChoices.length > 0 ? (
+            <div>
+              <label htmlFor="customer-coupon-campaign" className="mb-2 block text-sm font-medium text-zinc-700">
+                Share Campaign Usage (optional)
+              </label>
+              <select
+                id="customer-coupon-campaign"
+                value={sharedCampaignId}
+                onChange={(event) => setSharedCampaignId(event.target.value)}
+                className="w-full rounded-xl border border-zinc-300 bg-white px-4 py-3 text-sm outline-none focus:border-pink-500"
+              >
+                <option value="__separate__">Create a separate campaign</option>
+                {matchingCampaignChoices.map((choice) => (
+                  <option key={choice.campaignId} value={choice.campaignId}>
+                    {choice.code} — {choice.name} ({choice.outletId ? `outlet ${choice.outletId.slice(0, 8)}` : "global coupon"})
+                  </option>
+                ))}
+              </select>
+              <p className="mt-1 text-xs text-zinc-500">Choose an existing same-code campaign only when these outlet configurations should share one aggregate usage and customer limit. Product targeting remains outlet-specific.</p>
+            </div>
+          ) : null}
 
           {/* TYPE */}
 
@@ -1153,12 +1271,12 @@ function CustomerCouponForm({
                   )
                 }
                 emptyText={
-                  menuLoading
+                  formMenuLoading
                     ? "Loading products..."
                     : "No products available."
                 }
                 disabled={
-                  menuLoading
+                  formMenuLoading
                 }
               />
 
@@ -1204,12 +1322,12 @@ function CustomerCouponForm({
                   )
                 }
                 emptyText={
-                  menuLoading
+                  formMenuLoading
                     ? "Loading categories..."
                     : "No categories available."
                 }
                 disabled={
-                  menuLoading
+                  formMenuLoading
                 }
               />
 
@@ -1265,12 +1383,12 @@ function CustomerCouponForm({
                     )
                   }
                   emptyText={
-                    menuLoading
+                    formMenuLoading
                       ? "Loading products..."
                       : "No products available."
                   }
                   disabled={
-                    menuLoading
+                    formMenuLoading
                   }
                 />
 
@@ -1314,12 +1432,12 @@ function CustomerCouponForm({
                     )
                   }
                   emptyText={
-                    menuLoading
+                    formMenuLoading
                       ? "Loading categories..."
                       : "No categories available."
                   }
                   disabled={
-                    menuLoading
+                    formMenuLoading
                   }
                 />
 
@@ -1435,7 +1553,7 @@ function CustomerCouponForm({
               type="submit"
               disabled={
                 saving ||
-                menuLoading
+                formMenuLoading
               }
               className="rounded-xl bg-pink-600 px-5 py-3 text-sm font-semibold text-white hover:bg-pink-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
@@ -2214,16 +2332,25 @@ export default function CustomerCouponTable() {
                       </td>
 
                       <td className="px-6 py-5 text-sm text-zinc-700">
-                        {coupon.usedCount}
-                        {" / "}
-                        {coupon.totalUsageLimit ??
-                          "∞"}
+                        {coupon.campaignUsageReconciled === true &&
+                        typeof coupon.campaignUsedCount === "number" ? (
+                          <>
+                            {coupon.campaignUsedCount}
+                            {" / "}
+                            {coupon.campaignUsageLimit ?? "∞"}
+                            <p className="mt-1 text-xs text-zinc-400">
+                              Campaign-wide uses
+                            </p>
+                          </>
+                        ) : (
+                          <p className="text-xs font-medium text-amber-700">
+                            Reconciliation required
+                          </p>
+                        )}
 
                         <p className="mt-1 text-xs text-zinc-400">
-                          Per customer:{" "}
-                          {
-                            coupon.perCustomerLimit
-                          }
+                          Per customer (this config):{" "}
+                          {coupon.perCustomerLimit}
                         </p>
                       </td>
 
@@ -2341,6 +2468,7 @@ export default function CustomerCouponTable() {
           coupon={
             editingCoupon
           }
+          campaignChoices={coupons}
           menu={menu}
           menuLoading={
             menuLoading

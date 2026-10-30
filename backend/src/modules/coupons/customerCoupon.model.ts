@@ -8,6 +8,8 @@ export interface ICustomerCoupon extends Document {
   name: string;
   type: CustomerCouponType;
   outletId?: mongoose.Types.ObjectId | null;
+  /** Shared campaign identity. Existing records are backfilled to their own _id before rollout. */
+  campaignId?: mongoose.Types.ObjectId;
   selectedProducts: mongoose.Types.ObjectId[];
   selectedCategories: string[];
   excludedItems: {
@@ -35,10 +37,11 @@ export interface ICustomerCoupon extends Document {
 
 const customerCouponSchema = new Schema<ICustomerCoupon>(
   {
-    code: { type: String, required: true, unique: true, index: true, trim: true, uppercase: true, maxlength: 40 },
+    code: { type: String, required: true, trim: true, uppercase: true, maxlength: 40 },
     name: { type: String, required: true, trim: true, maxlength: 120 },
     type: { type: String, enum: ["new_user", "normal"], required: true, index: true },
     outletId: { type: Schema.Types.ObjectId, ref: "Outlet", default: null, index: true },
+    campaignId: { type: Schema.Types.ObjectId, index: true },
     selectedProducts: [{ type: Schema.Types.ObjectId, ref: "MenuItem" }],
     selectedCategories: { type: [String], default: [] },
     excludedItems: {
@@ -65,6 +68,12 @@ const customerCouponSchema = new Schema<ICustomerCoupon>(
 );
 
 customerCouponSchema.index({ active: 1, showInCouponList: 1, startAt: 1, endAt: 1, outletId: 1 });
+// Global coupons use outletId=null; outlet configurations use their own outlet ID.
+// The migration removes the old unique code-only index after reconciling legacy data.
+customerCouponSchema.index(
+  { code: 1, outletId: 1 },
+  { unique: true, name: "customer_coupon_code_outlet_unique" },
+);
 customerCouponSchema.index({ pushNotificationEnabled: 1 });
 
 export const CustomerCoupon: Model<ICustomerCoupon> =

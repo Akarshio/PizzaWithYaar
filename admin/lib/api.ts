@@ -1226,6 +1226,14 @@ export type CustomerCouponDiscountType =
 
 export interface CustomerCoupon {
   id: string;
+  /** Shared campaign identity; identical only when configs share campaign-level limits. */
+  campaignId?: string;
+  /** Canonical persisted usage shared by all configurations in this campaign. */
+  campaignUsedCount?: number | null;
+  /** Strictest configured campaign-level usage cap, or null when unlimited/unknown. */
+  campaignUsageLimit?: number | null;
+  /** False when the aggregate counter or campaign limit configuration needs reconciliation. */
+  campaignUsageReconciled?: boolean;
   code: string;
   name: string;
 
@@ -1272,6 +1280,10 @@ export interface CustomerCoupon {
 }
 
 export interface CreateCustomerCouponInput {
+  /** Optional existing same-code campaign to share aggregate usage across outlets. */
+  campaignId?: string;
+  /** Explicitly start an independent campaign even if the same code already exists. */
+  separateCampaign?: boolean;
   code: string;
   name: string;
 
