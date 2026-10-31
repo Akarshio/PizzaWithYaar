@@ -3037,3 +3037,122 @@ export const logoutAdmin =
   (): void => {
     clearAdminSession();
   };
+// ============================================================
+// PHONE NUMBER OFFERS — INDEPENDENT AUTOMATIC PROMOTION MODULE
+// ============================================================
+
+export type PhoneNumberOfferScope = "specific_outlet" | "all_outlets";
+export type PhoneNumberOfferCalculationMode = "direct" | "divisor";
+export type PhoneNumberOfferAudience = "all" | "new_users" | "existing_customers" | "inactive_30d" | "segment";
+export type PhoneNumberOfferSegment = "never_ordered" | "frequent" | "high_value";
+export type PhoneNumberOfferFulfillment = "delivery" | "takeaway";
+export type PhoneNumberOfferWeekday = "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday";
+
+export interface PhoneNumberOffer {
+  _id: string;
+  name: string;
+  description: string;
+  active: boolean;
+  scope: PhoneNumberOfferScope;
+  outletId?: string | null;
+  calculationMode: PhoneNumberOfferCalculationMode;
+  divisor?: number | null;
+  selectedProducts: string[];
+  excludedProducts: string[];
+  selectedProductKeys: string[];
+  excludedProductKeys: string[];
+  selectedCategories: string[];
+  excludedCategories: string[];
+  minEligibleOrderValue: number;
+  maxEligibleOrderValue?: number | null;
+  audience: PhoneNumberOfferAudience;
+  audienceSegment?: PhoneNumberOfferSegment | null;
+  totalUsageLimit?: number | null;
+  usedCount: number;
+  perCustomerLimit?: number | null;
+  weekdays: PhoneNumberOfferWeekday[];
+  startDate: string;
+  endDate: string;
+  dailyStartTime: string;
+  dailyEndTime: string;
+  timezone: "Asia/Kolkata";
+  fulfillmentTypes: PhoneNumberOfferFulfillment[];
+  pushNotificationTitle: string;
+  pushNotificationBody: string;
+  redemptionCount?: number;
+  customerUsageCount?: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type CreatePhoneNumberOfferInput = Omit<PhoneNumberOffer,
+  "_id" | "usedCount" | "redemptionCount" | "customerUsageCount" | "createdAt" | "updatedAt" | "timezone"
+>;
+
+export interface PhoneNumberOfferPushResult {
+  targeted: number;
+  sent: number;
+  failed: number;
+  deactivated: number;
+  targetedCustomers: number;
+}
+
+export const getPhoneNumberOffers = async (): Promise<PhoneNumberOffer[]> => {
+  const response = await fetch(`${API_BASE_URL}/api/admin/phone-number-offers`, {
+    method: "GET", headers: getAdminSessionHeaders(), cache: "no-store",
+  });
+  const result = await parseJson(response);
+  requireSuccess(result, "Failed to fetch Phone Number Offers");
+  return Array.isArray(result.data) ? result.data : [];
+};
+
+export const getPhoneNumberOffer = async (id: string): Promise<PhoneNumberOffer> => {
+  const response = await fetch(`${API_BASE_URL}/api/admin/phone-number-offers/${encodeURIComponent(id)}`, {
+    method: "GET", headers: getAdminSessionHeaders(), cache: "no-store",
+  });
+  const result = await parseJson(response);
+  requireSuccess(result, "Failed to fetch Phone Number Offer");
+  return result.data as PhoneNumberOffer;
+};
+
+export const createPhoneNumberOffer = async (data: CreatePhoneNumberOfferInput): Promise<PhoneNumberOffer> => {
+  const response = await fetch(`${API_BASE_URL}/api/admin/phone-number-offers`, {
+    method: "POST",
+    headers: { ...getAdminSessionHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify(data), cache: "no-store",
+  });
+  const result = await parseJson(response);
+  requireSuccess(result, "Failed to create Phone Number Offer");
+  return result.data as PhoneNumberOffer;
+};
+
+export const updatePhoneNumberOffer = async (id: string, data: CreatePhoneNumberOfferInput): Promise<PhoneNumberOffer> => {
+  const response = await fetch(`${API_BASE_URL}/api/admin/phone-number-offers/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: { ...getAdminSessionHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify(data), cache: "no-store",
+  });
+  const result = await parseJson(response);
+  requireSuccess(result, "Failed to update Phone Number Offer");
+  return result.data as PhoneNumberOffer;
+};
+
+export const togglePhoneNumberOffer = async (id: string, active: boolean): Promise<PhoneNumberOffer> => {
+  const response = await fetch(`${API_BASE_URL}/api/admin/phone-number-offers/${encodeURIComponent(id)}/status`, {
+    method: "PATCH",
+    headers: { ...getAdminSessionHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify({ active }), cache: "no-store",
+  });
+  const result = await parseJson(response);
+  requireSuccess(result, "Failed to update Phone Number Offer status");
+  return result.data as PhoneNumberOffer;
+};
+
+export const sendPhoneNumberOfferPush = async (id: string): Promise<PhoneNumberOfferPushResult> => {
+  const response = await fetch(`${API_BASE_URL}/api/admin/phone-number-offers/${encodeURIComponent(id)}/push`, {
+    method: "POST", headers: getAdminSessionHeaders(), cache: "no-store",
+  });
+  const result = await parseJson(response);
+  requireSuccess(result, "Failed to send Phone Number Offer push");
+  return result.data as PhoneNumberOfferPushResult;
+};

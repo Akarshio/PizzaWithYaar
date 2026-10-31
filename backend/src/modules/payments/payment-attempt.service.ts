@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 
 import { Order } from "../orders/order.model.js";
 import { releaseCouponReservationForFailedOrder } from "../coupons/coupon.service.js";
+import { releasePhoneNumberOfferReservationForFailedOrder } from "../phone-number-offers/phone-number-offer.service.js";
 import { releasePromotionUsageForFailedOrder } from "../featured-collections/collection-promotion.usage.js";
 import { Payment } from "./payment.model.js";
 import {
@@ -250,6 +251,7 @@ const releaseReservations = async (
   order: InstanceType<typeof Order>,
 ) => {
   await releaseCouponReservationForFailedOrder(session, order);
+  await releasePhoneNumberOfferReservationForFailedOrder(session, order);
   await releasePromotionUsageForFailedOrder(
     order.collectionPromotions,
     session,

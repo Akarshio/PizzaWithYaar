@@ -18,6 +18,7 @@ import {
 import { PaymentAttempt } from "./payment-attempt.model.js";
 import { createAuditLog } from "../audit/audit.service.js";
 import { releaseCouponReservationForFailedOrder } from "../coupons/coupon.service.js";
+import { releasePhoneNumberOfferReservationForFailedOrder } from "../phone-number-offers/phone-number-offer.service.js";
 import { releasePromotionUsageForFailedOrder } from "../featured-collections/collection-promotion.usage.js";
 import { sendCustomerOrderPush } from "../customers/customerOrderPush.service.js";
 import { sendRestaurantNewOrderFcm } from "../devices/restaurantOrderNotification.service.js";
@@ -441,6 +442,7 @@ const finalizeFailure = async (
       attempt.cashfreeOrderId = cashfreeOrderId;
 
       await releaseCouponReservationForFailedOrder(session, order);
+      await releasePhoneNumberOfferReservationForFailedOrder(session, order);
       await releasePromotionUsageForFailedOrder(order.collectionPromotions, session);
 
       await payment.save({ session });

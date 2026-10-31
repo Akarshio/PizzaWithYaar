@@ -81,6 +81,12 @@ const navigation: NavigationGroup[] = [
         icon: "◇",
       },
       {
+        label: "Phone Number Offers",
+        href: "/admin/phone-number-offers",
+        icon: "%",
+        ownerOnly: true,
+      },
+      {
         label: "Festivals",
         href: "/admin/festivals",
         icon: "✦",
