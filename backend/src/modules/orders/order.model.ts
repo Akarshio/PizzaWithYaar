@@ -76,6 +76,14 @@ export interface IOrderCoupon {
   discount: number;
 }
 
+export interface IOrderPhoneNumberOffer {
+  offerId: mongoose.Types.ObjectId;
+  name: string;
+  discountPercent: number;
+  eligibleSubtotal: number;
+  discount: number;
+}
+
 // ============================================================
 // ORDER SOURCE
 // ============================================================
@@ -169,6 +177,8 @@ export interface IOrder
   offer?: IOrderOffer | null;
 
   coupon?: IOrderCoupon | null;
+
+  phoneNumberOffer?: IOrderPhoneNumberOffer | null;
 
   collectionPromotions?: IOrderCollectionPromotion[];
 
@@ -347,6 +357,18 @@ const orderCouponSchema =
         required: true,
         min: 0,
       },
+    },
+    { _id: false },
+  );
+
+const orderPhoneNumberOfferSchema =
+  new Schema<IOrderPhoneNumberOffer>(
+    {
+      offerId: { type: Schema.Types.ObjectId, ref: "PhoneNumberOffer", required: true },
+      name: { type: String, required: true, trim: true },
+      discountPercent: { type: Number, required: true, min: 0 },
+      eligibleSubtotal: { type: Number, required: true, min: 0 },
+      discount: { type: Number, required: true, min: 0 },
     },
     { _id: false },
   );
@@ -602,6 +624,11 @@ const orderSchema =
 
       coupon: {
         type: orderCouponSchema,
+        default: null,
+      },
+
+      phoneNumberOffer: {
+        type: orderPhoneNumberOfferSchema,
         default: null,
       },
 

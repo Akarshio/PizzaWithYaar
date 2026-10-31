@@ -22,6 +22,7 @@ import {
 
 import appConfigAdminRoutes from "./app-config.admin.routes.js";
 import couponAdminRoutes from "../coupons/coupon.admin.routes.js";
+import phoneNumberOfferAdminRoutes from "../phone-number-offers/phone-number-offer.admin.routes.js";
 
 import {
   changeCounterPasswordController,
@@ -46,6 +47,11 @@ router.use(
 router.use(
   "/customer-coupons",
   couponAdminRoutes,
+);
+
+router.use(
+  "/phone-number-offers",
+  phoneNumberOfferAdminRoutes,
 );
 
 

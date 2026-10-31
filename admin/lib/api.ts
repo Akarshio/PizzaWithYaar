@@ -615,6 +615,7 @@ export interface MenuItem {
   _id: string;
 
   outletId?: string;
+  globalProductKey?: string | null;
 
   name: string;
   category: string;
@@ -633,6 +634,7 @@ export interface MenuItem {
 
 export interface CreateMenuItemInput {
   outletId: string;
+  globalProductKey?: string | null;
 
   name: string;
   category: string;
@@ -812,6 +814,119 @@ export const updateMenuItem =
     return result.data;
   };
 
+
+export type GlobalProductCoverageEntryStatus =
+  | "MAPPED"
+  | "CONFIRMED_NOT_SOLD"
+  | "MISSING_MAPPING"
+  | "KEY_MISMATCH"
+  | "AMBIGUOUS_MAPPING"
+  | "INACTIVE_MAPPING"
+  | "MAPPING_CONFLICT"
+  | "STALE_TARGET_KEY"
+  | "NO_ACTIVE_OUTLETS";
+
+export interface GlobalProductCoverageEntry {
+  globalProductKey: string;
+  outletId: string;
+  outletName: string;
+  status: GlobalProductCoverageEntryStatus;
+  menuItemIds?: string[];
+  candidateMenuItemIds?: string[];
+  remappableCandidateMenuItemIds?: string[];
+  menuItemNames?: string[];
+  currentKeys?: Array<string | null>;
+  manualResolution: string;
+}
+
+export interface GlobalProductCoverageReport {
+  code: string;
+  scope: "all_outlets";
+  targetKeys: string[];
+  checkedOutletCount: number;
+  entries: GlobalProductCoverageEntry[];
+  issues: GlobalProductCoverageEntry[];
+}
+
+/** Loads the persisted coupon's cross-outlet coverage using the backend report service. */
+export const getGlobalProductCoverageReport = async (couponId: string): Promise<GlobalProductCoverageReport> => {
+  const response = await fetch(
+    `${API_BASE_URL}/api/menu/global-product-coverage/${encodeURIComponent(couponId)}`,
+    {
+      method: "GET",
+      headers: getAdminSessionHeaders(),
+      cache: "no-store",
+    },
+  );
+  const result = await parseJson(response);
+  requireSuccess(result, "Failed to load global product mapping coverage");
+  if (!result.data || !Array.isArray(result.data.entries) || !Array.isArray(result.data.issues)) {
+    throw new Error("Invalid global product coverage response");
+  }
+  return result.data as GlobalProductCoverageReport;
+};
+
+export interface GlobalProductNotSoldInput {
+  outletId: string;
+  globalProductKey: string;
+  reason: string;
+}
+
+/** Owner-only confirmation that a global product is intentionally not sold at one outlet. */
+export const confirmGlobalProductNotSold = async (data: GlobalProductNotSoldInput): Promise<unknown> => {
+  const response = await fetch(`${API_BASE_URL}/api/menu/global-product-coverage/not-sold`, {
+    method: "POST",
+    headers: {
+      ...getAdminSessionHeaders(),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(data),
+    cache: "no-store",
+  });
+  const result = await parseJson(response);
+  requireSuccess(result, "Failed to confirm product is not sold at this outlet");
+  return result.data;
+};
+
+/** Owner-only removal of an old not-sold confirmation; audit history is retained as reopened. */
+export const reopenGlobalProductCoverage = async (data: GlobalProductNotSoldInput): Promise<unknown> => {
+  const response = await fetch(`${API_BASE_URL}/api/menu/global-product-coverage/not-sold`, {
+    method: "DELETE",
+    headers: {
+      ...getAdminSessionHeaders(),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(data),
+    cache: "no-store",
+  });
+  const result = await parseJson(response);
+  requireSuccess(result, "Failed to reopen global product mapping");
+  return result.data;
+};
+
+export interface RemapGlobalProductKeyInput {
+  outletId: string;
+  menuItemId: string;
+  newGlobalProductKey: string;
+  confirmPreviousKeyNotSold: true;
+  reason: string;
+}
+
+/** Owner-only audited operation; requires the Staging per-outlet unique key index. */
+export const remapGlobalProductKey = async (data: RemapGlobalProductKeyInput): Promise<unknown> => {
+  const response = await fetch(`${API_BASE_URL}/api/menu/global-product-coverage/remap`, {
+    method: "POST",
+    headers: {
+      ...getAdminSessionHeaders(),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(data),
+    cache: "no-store",
+  });
+  const result = await parseJson(response);
+  requireSuccess(result, "Failed to remap global product key");
+  return result.data;
+};
 
 // ============================================================
 // TOGGLE MENU ITEM
@@ -1226,12 +1341,24 @@ export type CustomerCouponDiscountType =
 
 export interface CustomerCoupon {
   id: string;
+  /** Shared campaign identity; identical only when configs share campaign-level limits. */
+  campaignId?: string;
+  /** Canonical persisted usage shared by all configurations in this campaign. */
+  campaignUsedCount?: number | null;
+  /** Strictest configured campaign-level usage cap, or null when unlimited/unknown. */
+  campaignUsageLimit?: number | null;
+  /** False when the aggregate counter or campaign limit configuration needs reconciliation. */
+  campaignUsageReconciled?: boolean;
   code: string;
   name: string;
 
   type: CustomerCouponType;
 
   outletId?: string | null;
+  scope?: "specific_outlet" | "all_outlets";
+  /** True only for pre-scope global coupons that retain legacy product-ID targeting. */
+  legacyGlobal?: boolean;
+  outletName?: string | null;
 
   discountType:
     CustomerCouponDiscountType;
@@ -1259,6 +1386,8 @@ export interface CustomerCoupon {
   restoresOnCancellation: boolean;
 
   selectedProducts?: string[];
+  selectedProductKeys?: string[];
+  excludedProductKeys?: string[];
 
   selectedCategories?: string[];
 
@@ -1272,6 +1401,11 @@ export interface CustomerCoupon {
 }
 
 export interface CreateCustomerCouponInput {
+  scope?: "specific_outlet" | "all_outlets";
+  /** Optional existing same-code campaign to share aggregate usage across outlets. */
+  campaignId?: string;
+  /** Explicitly start an independent campaign even if the same code already exists. */
+  separateCampaign?: boolean;
   code: string;
   name: string;
 
@@ -1304,6 +1438,8 @@ export interface CreateCustomerCouponInput {
   restoresOnCancellation?: boolean;
 
   selectedProducts?: string[];
+  selectedProductKeys?: string[];
+  excludedProductKeys?: string[];
 
   selectedCategories?: string[];
 
@@ -2901,3 +3037,122 @@ export const logoutAdmin =
   (): void => {
     clearAdminSession();
   };
+// ============================================================
+// PHONE NUMBER OFFERS — INDEPENDENT AUTOMATIC PROMOTION MODULE
+// ============================================================
+
+export type PhoneNumberOfferScope = "specific_outlet" | "all_outlets";
+export type PhoneNumberOfferCalculationMode = "direct" | "divisor";
+export type PhoneNumberOfferAudience = "all" | "new_users" | "existing_customers" | "inactive_30d" | "segment";
+export type PhoneNumberOfferSegment = "never_ordered" | "frequent" | "high_value";
+export type PhoneNumberOfferFulfillment = "delivery" | "takeaway";
+export type PhoneNumberOfferWeekday = "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday";
+
+export interface PhoneNumberOffer {
+  _id: string;
+  name: string;
+  description: string;
+  active: boolean;
+  scope: PhoneNumberOfferScope;
+  outletId?: string | null;
+  calculationMode: PhoneNumberOfferCalculationMode;
+  divisor?: number | null;
+  selectedProducts: string[];
+  excludedProducts: string[];
+  selectedProductKeys: string[];
+  excludedProductKeys: string[];
+  selectedCategories: string[];
+  excludedCategories: string[];
+  minEligibleOrderValue: number;
+  maxEligibleOrderValue?: number | null;
+  audience: PhoneNumberOfferAudience;
+  audienceSegment?: PhoneNumberOfferSegment | null;
+  totalUsageLimit?: number | null;
+  usedCount: number;
+  perCustomerLimit?: number | null;
+  weekdays: PhoneNumberOfferWeekday[];
+  startDate: string;
+  endDate: string;
+  dailyStartTime: string;
+  dailyEndTime: string;
+  timezone: "Asia/Kolkata";
+  fulfillmentTypes: PhoneNumberOfferFulfillment[];
+  pushNotificationTitle: string;
+  pushNotificationBody: string;
+  redemptionCount?: number;
+  customerUsageCount?: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type CreatePhoneNumberOfferInput = Omit<PhoneNumberOffer,
+  "_id" | "usedCount" | "redemptionCount" | "customerUsageCount" | "createdAt" | "updatedAt" | "timezone"
+>;
+
+export interface PhoneNumberOfferPushResult {
+  targeted: number;
+  sent: number;
+  failed: number;
+  deactivated: number;
+  targetedCustomers: number;
+}
+
+export const getPhoneNumberOffers = async (): Promise<PhoneNumberOffer[]> => {
+  const response = await fetch(`${API_BASE_URL}/api/admin/phone-number-offers`, {
+    method: "GET", headers: getAdminSessionHeaders(), cache: "no-store",
+  });
+  const result = await parseJson(response);
+  requireSuccess(result, "Failed to fetch Phone Number Offers");
+  return Array.isArray(result.data) ? result.data : [];
+};
+
+export const getPhoneNumberOffer = async (id: string): Promise<PhoneNumberOffer> => {
+  const response = await fetch(`${API_BASE_URL}/api/admin/phone-number-offers/${encodeURIComponent(id)}`, {
+    method: "GET", headers: getAdminSessionHeaders(), cache: "no-store",
+  });
+  const result = await parseJson(response);
+  requireSuccess(result, "Failed to fetch Phone Number Offer");
+  return result.data as PhoneNumberOffer;
+};
+
+export const createPhoneNumberOffer = async (data: CreatePhoneNumberOfferInput): Promise<PhoneNumberOffer> => {
+  const response = await fetch(`${API_BASE_URL}/api/admin/phone-number-offers`, {
+    method: "POST",
+    headers: { ...getAdminSessionHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify(data), cache: "no-store",
+  });
+  const result = await parseJson(response);
+  requireSuccess(result, "Failed to create Phone Number Offer");
+  return result.data as PhoneNumberOffer;
+};
+
+export const updatePhoneNumberOffer = async (id: string, data: CreatePhoneNumberOfferInput): Promise<PhoneNumberOffer> => {
+  const response = await fetch(`${API_BASE_URL}/api/admin/phone-number-offers/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: { ...getAdminSessionHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify(data), cache: "no-store",
+  });
+  const result = await parseJson(response);
+  requireSuccess(result, "Failed to update Phone Number Offer");
+  return result.data as PhoneNumberOffer;
+};
+
+export const togglePhoneNumberOffer = async (id: string, active: boolean): Promise<PhoneNumberOffer> => {
+  const response = await fetch(`${API_BASE_URL}/api/admin/phone-number-offers/${encodeURIComponent(id)}/status`, {
+    method: "PATCH",
+    headers: { ...getAdminSessionHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify({ active }), cache: "no-store",
+  });
+  const result = await parseJson(response);
+  requireSuccess(result, "Failed to update Phone Number Offer status");
+  return result.data as PhoneNumberOffer;
+};
+
+export const sendPhoneNumberOfferPush = async (id: string): Promise<PhoneNumberOfferPushResult> => {
+  const response = await fetch(`${API_BASE_URL}/api/admin/phone-number-offers/${encodeURIComponent(id)}/push`, {
+    method: "POST", headers: getAdminSessionHeaders(), cache: "no-store",
+  });
+  const result = await parseJson(response);
+  requireSuccess(result, "Failed to send Phone Number Offer push");
+  return result.data as PhoneNumberOfferPushResult;
+};

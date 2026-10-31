@@ -22,6 +22,7 @@ import serviceabilityRoutes from "./modules/serviceability/serviceability.routes
 import locationRoutes from "./modules/location/location.routes.js";
 import appConfigRoutes from "./modules/app-config/app-config.routes.js";
 import couponRoutes from "./modules/coupons/coupon.routes.js";
+import phoneNumberOfferRoutes from "./modules/phone-number-offers/phone-number-offer.routes.js";
 import customerHomeRoutes from "./modules/customerHome/customerHome.routes.js";
 import appConfigAdminRoutes from "./modules/admin/app-config.admin.routes.js";
 import addonAdminRoutes from "./modules/addon/addon.admin.routes.js";
@@ -255,6 +256,11 @@ app.use(
 app.use(
   "/api/customer/coupons",
   couponRoutes,
+);
+
+app.use(
+  "/api/customer/phone-number-offers",
+  phoneNumberOfferRoutes,
 );
 
 app.use(

@@ -267,8 +267,10 @@ export const recordCustomerUpiResult = async (
         // Reservation release is idempotent and is already guarded by the
         // exact order-level reservation/redemption snapshots.
         const { releaseCouponReservationForFailedOrder } = await import("../coupons/coupon.service.js");
+        const { releasePhoneNumberOfferReservationForFailedOrder } = await import("../phone-number-offers/phone-number-offer.service.js");
         const { releasePromotionUsageForFailedOrder } = await import("../featured-collections/collection-promotion.usage.js");
         await releaseCouponReservationForFailedOrder(session, order);
+        await releasePhoneNumberOfferReservationForFailedOrder(session, order);
         await releasePromotionUsageForFailedOrder(order.collectionPromotions, session);
 
         return { payment, order, attempt, alreadyFinalized: false, stale: false, status: input.status };

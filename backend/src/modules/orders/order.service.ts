@@ -41,6 +41,10 @@ import {
 import {
   getCollectionContextsForItems,
 } from "../featured-collections/featured-collection.service.js";
+import {
+  claimPhoneNumberOfferForOrder,
+  getBestPhoneNumberOfferForCart,
+} from "../phone-number-offers/phone-number-offer.service.js";
 
 const roundMoney = (value: number) => Math.round(Math.max(0, value) * 100) / 100;
 
@@ -50,6 +54,8 @@ const roundMoney = (value: number) => Math.round(Math.max(0, value) * 100) / 100
 // ============================================================
 
 export interface CreateOrderItemInput {
+  /** Optional stable product identity from the customer cart; validated against the selected outlet. */
+  itemId?: string;
   itemName: string;
   variant: string;
   quantity: number;
@@ -85,6 +91,7 @@ export interface CreateCustomerOrderInput {
     | "cash";
 
   couponCode?: string;
+  phoneNumberOfferId?: string;
   paymentAttemptFingerprint?: string;
   idempotencyKey?: string;
 }
@@ -150,16 +157,22 @@ export const calculateOrder = async (
     // MENU ITEM - SAME OUTLET ONLY
     // --------------------------------------------------------
 
-    const menuItem =
-      await MenuItem.findOne({
-        outletId,
-        name: {
-          $regex:
-            `^${inputItem.itemName}$`,
-          $options: "i",
-        },
-        active: true,
-      });
+    const menuItem = inputItem.itemId
+      ? mongoose.isValidObjectId(inputItem.itemId)
+        ? await MenuItem.findOne({
+            _id: new mongoose.Types.ObjectId(inputItem.itemId),
+            outletId,
+            active: true,
+          })
+        : null
+      : await MenuItem.findOne({
+          outletId,
+          name: {
+            $regex: `^${inputItem.itemName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`,
+            $options: "i",
+          },
+          active: true,
+        });
 
     if (!menuItem) {
       throw new Error(
@@ -314,6 +327,7 @@ export const calculateOrder = async (
 
     couponTargetItems.push({
       itemId: menuItem._id,
+      productKey: menuItem.globalProductKey ?? null,
       category: menuItem.category,
       itemTotal,
     });
@@ -344,29 +358,13 @@ export const calculateOrder = async (
     discountValue: number;
   } | null = null;
   let couponDiscount = 0;
+  let couponEligibleSubtotal = 0;
   let offerDiscount = applicableOffer?.discount ?? 0;
 
   if (couponCode?.trim()) {
     if (!customerId) {
       throw new Error("Customer is required to apply a coupon");
     }
-
-    console.log(
-      "[COUPON DEBUG] runtime subtotal:",
-      subtotal,
-      "couponCode:",
-      couponCode,
-      "outletId:",
-      outletId,
-      "items:",
-      calculatedItems.map((item) => ({
-        name: item.name,
-        variant: item.variant,
-        quantity: item.quantity,
-        unitPrice: item.unitPrice,
-        itemTotal: item.itemTotal,
-      })),
-    );
 
     const couponResult = await validateCoupon(
       customerId,
@@ -379,6 +377,7 @@ export const calculateOrder = async (
     selectedOffer = null;
     offerDiscount = 0;
     couponDiscount = couponResult.couponDiscount;
+    couponEligibleSubtotal = couponResult.eligibleSubtotal;
 
     coupon = {
       couponId: couponResult.coupon._id,
@@ -418,6 +417,9 @@ export const calculateOrder = async (
     items:
       calculatedItems,
 
+    // Trusted product IDs/categories/totals computed from this outlet's menu.
+    couponTargetItems,
+    couponEligibleSubtotal,
     subtotal,
 
     offer:
@@ -915,6 +917,13 @@ export const createCustomerOrder =
       collectionPromotions?: NonNullable<
         Awaited<ReturnType<typeof applyFeaturedCollectionPricing>>
       >["promotions"];
+      phoneNumberOffer?: {
+        offerId: mongoose.Types.ObjectId;
+        name: string;
+        discountPercent: number;
+        eligibleSubtotal: number;
+        discount: number;
+      } | null;
     };
 
     let collectionCalculation = collectionContexts.length > 0
@@ -994,6 +1003,30 @@ export const createCustomerOrder =
 
     const couponLocked = effectiveCollectionContexts.length > 0;
 
+    // Phone Number Offers are independently evaluated from the authenticated
+    // customer's database phone. They never stack with ordinary Customer
+    // Coupons and are conservatively suppressed whenever an actual Featured
+    // Collection promotion is active, preserving existing collection rules.
+    if (couponLocked && input.phoneNumberOfferId) {
+      throw new Error("Phone Number Offer is not compatible with the active Featured Collection promotion; refresh your cart");
+    }
+    const phoneNumberOfferCalculation = !couponLocked
+      ? await getBestPhoneNumberOfferForCart({
+          customerId: customer._id,
+          outletId: resolvedOutletId,
+          fulfillmentType,
+          subtotal: baseCalculation.subtotal,
+          items: baseCalculation.couponTargetItems,
+        })
+      : null;
+    if (phoneNumberOfferCalculation && !input.phoneNumberOfferId) {
+      throw new Error("A Phone Number Offer is available. Refresh your cart to apply the automatic offer before checkout");
+    }
+    if (input.phoneNumberOfferId &&
+      (!phoneNumberOfferCalculation || phoneNumberOfferCalculation.offer._id.toString() !== input.phoneNumberOfferId)) {
+      throw new Error("Phone Number Offer eligibility changed during checkout; please refresh your cart");
+    }
+
     for (const context of effectiveCollectionContexts) {
       await assertPromotionCustomerEligibility(context.promotion, customerId);
     }
@@ -1005,7 +1038,7 @@ export const createCustomerOrder =
     }
 
     const couponCalculation =
-      !couponLocked && input.couponCode?.trim()
+      !couponLocked && !phoneNumberOfferCalculation && input.couponCode?.trim()
         ? await calculateOrder(
             paidItems,
             resolvedOutletId,
@@ -1028,17 +1061,42 @@ export const createCustomerOrder =
         couponDiscount: stackedCouponDiscount,
         discount: roundMoney(collectionCalculation.discount + stackedOfferDiscount + stackedCouponDiscount),
         total: roundMoney(Math.max(0, collectionCalculation.total - stackedOfferDiscount - stackedCouponDiscount)),
+        // Preserve the trusted product targeting resolved by calculateOrder.
+        // Featured Collection pricing returns its own item/price shape and does
+        // not include coupon metadata. Coupons are locked while a collection
+        // promotion is active, so the eligible subtotal remains zero here.
+        couponTargetItems:
+          couponCalculation?.couponTargetItems ??
+          promotionBaseCalculation.couponTargetItems,
+        couponEligibleSubtotal:
+          couponCalculation?.couponEligibleSubtotal ?? 0,
         collectionPromotions: collectionCalculation.promotions,
-      } as CustomerOrderCalculation;
+      };
     } else {
       calculated = await calculateOrder(
         input.items,
         resolvedOutletId,
         customerId,
-        input.couponCode,
+        phoneNumberOfferCalculation ? undefined : input.couponCode,
         false,
         deliveryDistanceKm,
       );
+    }
+
+    if (phoneNumberOfferCalculation) {
+      // The phone-number offer wins over an ordinary coupon. No CustomerCoupon
+      // redemption or campaign usage is claimed for this order.
+      calculated.coupon = null;
+      calculated.couponDiscount = 0;
+      calculated.discount = roundMoney(calculated.discount + phoneNumberOfferCalculation.discountAmount);
+      calculated.total = roundMoney(Math.max(0, calculated.total - phoneNumberOfferCalculation.discountAmount));
+      calculated.phoneNumberOffer = {
+        offerId: phoneNumberOfferCalculation.offer._id,
+        name: phoneNumberOfferCalculation.offer.name,
+        discountPercent: phoneNumberOfferCalculation.discountPercent,
+        eligibleSubtotal: phoneNumberOfferCalculation.eligibleSubtotal,
+        discount: phoneNumberOfferCalculation.discountAmount,
+      };
     }
 
     const createdAt =
@@ -1109,6 +1167,7 @@ export const createCustomerOrder =
                     discount: calculated.couponDiscount,
                   }
                 : null,
+              phoneNumberOffer: calculated.phoneNumberOffer ?? null,
               collectionPromotions: "promotions" in calculated
                 ? calculated.promotions
                 : undefined,
@@ -1157,11 +1216,29 @@ export const createCustomerOrder =
               outletId: new mongoose.Types.ObjectId(resolvedOutletId),
               subtotal: calculated.subtotal,
               couponCode: input.couponCode,
+              expectedCouponId: calculated.coupon.couponId,
+              items: calculated.couponTargetItems,
               discount: calculated.couponDiscount,
               orderId: createdOrder._id,
               orderReference: createdOrder.orderId,
             },
           );
+        }
+
+        if (calculated.phoneNumberOffer) {
+          await claimPhoneNumberOfferForOrder(session, {
+            customerId: customer._id,
+            outletId: resolvedOutletId,
+            fulfillmentType,
+            subtotal: calculated.subtotal,
+            items: calculated.couponTargetItems,
+            offerId: calculated.phoneNumberOffer.offerId.toString(),
+            expectedDiscount: calculated.phoneNumberOffer.discount,
+            expectedDiscountPercent: calculated.phoneNumberOffer.discountPercent,
+            expectedEligibleSubtotal: calculated.phoneNumberOffer.eligibleSubtotal,
+            orderId: createdOrder._id,
+            orderReference: createdOrder.orderId,
+          });
         }
 
         const payments = await Payment.create(
