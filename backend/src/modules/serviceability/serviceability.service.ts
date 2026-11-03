@@ -54,37 +54,37 @@ export const getCustomerDeliveryCharge = (
 
   // 0–2 km
 
-  // Below ₹99  -> ₹20
+  // Below ₹99  -> ₹30
 
   // ₹99+       -> FREE
 
   if (distanceKm <= 2) {
 
-    return cartSubtotal >= 99 ? 0 : 20;
+    return cartSubtotal >= 99 ? 0 : 30;
 
   }
 
   // 2–5 km
 
-  // Below ₹199 -> ₹20
+  // Below ₹199 -> ₹40
 
   // ₹199+      -> FREE
 
   if (distanceKm <= 5) {
 
-    return cartSubtotal >= 199 ? 0 : 20;
+    return cartSubtotal >= 199 ? 0 : 40;
 
   }
 
   // 5–7 km
 
-  // Below ₹499 -> ₹30
+  // Below ₹499 -> ₹60
 
   // ₹499+      -> FREE
 
   if (distanceKm <= 7) {
 
-    return cartSubtotal >= 499 ? 0 : 30;
+    return cartSubtotal >= 499 ? 0 : 60;
 
   }
 
