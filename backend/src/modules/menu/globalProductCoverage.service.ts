@@ -5,6 +5,14 @@ import { CustomerCoupon } from "../coupons/customerCoupon.model.js";
 import { MenuItem } from "./menu.model.js";
 import { Outlet } from "../outlets/outlet.model.js";
 import { buildInitialGlobalProductKey, normalizeGlobalProductKey } from "./globalProductIdentity.js";
+import {
+  assertNotOfferedConfirmationTarget,
+  buildReactivationReviewUpdate,
+  buildReopenCoverageUpdate,
+  classifyGlobalProductCoverageStatus,
+  collectGlobalProductCoverageIssues,
+  validateGlobalProductCoverageReason,
+} from "./globalProductCoverage.rules.js";
 
 export type GlobalProductCoverageIssueStatus =
   | "MISSING_MAPPING"
@@ -99,7 +107,8 @@ const normalizeRequiredTargetKeys = (code: string, values: unknown[]): string[] 
 /**
  * Read-only cross-outlet report for a new explicit All Outlets product-targeted
  * coupon. Every active outlet must either have exactly one active menu record
- * carrying the canonical key or have an owner-confirmed not-sold record.
+ * carrying the canonical key or an Owner-confirmed Not Offered declaration.
+ * A confirmed inactive exact mapping remains non-orderable at that outlet.
  */
 export const getGlobalProductCoverageReport = async (
   code: string,
@@ -118,7 +127,7 @@ export const getGlobalProductCoverageReport = async (
       ? GlobalProductOutletCoverage.find({
           outletId: { $in: outletIds },
           globalProductKey: { $in: keys },
-          status: "not_sold",
+          status: { $in: ["not_sold", "reactivation_review_required"] },
         }).select("outletId globalProductKey status reason").lean()
       : Promise.resolve([]),
     keys.length && outletIds.length
@@ -154,35 +163,40 @@ export const getGlobalProductCoverageReport = async (
       const candidates = itemsForOutlet.filter((item) =>
         isGlobalProductRemapCandidate(item, key, remappedAwayIds),
       );
-      const notSold = confirmations.some((entry) =>
+      const coverageRecords = confirmations.filter((entry) =>
         entry.outletId.toString() === outletId && entry.globalProductKey === key,
       );
+      const notSold = coverageRecords.some((entry) => entry.status === "not_sold");
+      const reactivationReviewRequired = coverageRecords.some((entry) => entry.status === "reactivation_review_required");
 
-      let status: GlobalProductCoverageReportEntry["status"];
+      const status = classifyGlobalProductCoverageStatus({
+        exactCount: exact.length,
+        candidateCount: candidates.length,
+        exactIsActive: exact.length === 1 ? exact[0]!.active !== false : undefined,
+        hasNotSoldConfirmation: notSold,
+        requiresReactivationReview: reactivationReviewRequired,
+      });
       let manualResolution: string;
       const details = [...exact, ...candidates];
 
-      if (exact.length + candidates.length > 1) {
-        status = "AMBIGUOUS_MAPPING";
+      if (status === "AMBIGUOUS_MAPPING") {
         manualResolution = "Keep exactly one authoritative menu item for this key in the outlet; manually reconcile duplicate or candidate records before activation.";
-      } else if (candidates.length === 1) {
-        status = "KEY_MISMATCH";
+      } else if (status === "KEY_MISMATCH") {
         manualResolution = `Review menu item ${String(candidates[0]!._id)} (${candidates[0]!.name}); it normalizes to this key but currently stores ${String(candidates[0]!.globalProductKey ?? "no key")}. Assign the canonical key only after confirming product identity.`;
-      } else if (exact.length === 1 && notSold) {
-        status = "MAPPING_CONFLICT";
-        manualResolution = "The outlet is marked not sold but a menu item also carries this key. Review the record and explicitly reopen or remove the not-sold confirmation.";
-      } else if (exact.length === 1 && exact[0]!.active !== false) {
-        status = "MAPPED";
+      } else if (status === "MAPPING_CONFLICT") {
+        manualResolution = reactivationReviewRequired
+          ? "This MenuItem was reactivated after an explicit Not Offered confirmation. The old confirmation is invalidated; the Owner must review and Reopen the confirmation before this outlet can use the mapping."
+          : "The outlet is marked not sold but a MenuItem is active with this key. Review the record and explicitly Reopen the old Not Offered confirmation before activation.";
+      } else if (status === "MAPPED") {
         manualResolution = "No action required; one active menu item is mapped to this key.";
         activeMappingsForKey += 1;
-      } else if (exact.length === 1) {
-        status = "INACTIVE_MAPPING";
-        manualResolution = "Reactivate the intended menu item or explicitly resolve its mapping before activating the coupon.";
-      } else if (notSold) {
-        status = "CONFIRMED_NOT_SOLD";
-        manualResolution = "No action required; the owner explicitly confirmed this product is not sold at this outlet.";
+      } else if (status === "CONFIRMED_NOT_SOLD") {
+        manualResolution = exact.length === 1
+          ? "The Owner explicitly confirmed this mapped MenuItem is not offered here. The MenuItem remains inactive and is not orderable or coupon-eligible at this outlet."
+          : "No action required; the Owner explicitly confirmed this product is not sold at this outlet.";
+      } else if (status === "INACTIVE_MAPPING") {
+        manualResolution = "This mapped MenuItem is inactive. It is not automatically considered Not Offered. The Owner may explicitly confirm Not Offered while keeping it inactive, or manage it through the existing Menu controls.";
       } else {
-        status = "MISSING_MAPPING";
         manualResolution = "Assign this exact globalProductKey to the equivalent menu item, or explicitly confirm that the product is not sold at this outlet.";
       }
 
@@ -227,16 +241,7 @@ export const getGlobalProductCoverageReport = async (
     }
   }
 
-  const issueStatuses = new Set<GlobalProductCoverageIssueStatus>([
-    "MISSING_MAPPING",
-    "KEY_MISMATCH",
-    "AMBIGUOUS_MAPPING",
-    "INACTIVE_MAPPING",
-    "MAPPING_CONFLICT",
-    "STALE_TARGET_KEY",
-    "NO_ACTIVE_OUTLETS",
-  ]);
-  const issues = entries.filter((entry) => issueStatuses.has(entry.status as GlobalProductCoverageIssueStatus));
+  const issues = collectGlobalProductCoverageIssues(entries);
   return {
     code: String(code).trim().toUpperCase(),
     scope: "all_outlets",
@@ -290,8 +295,8 @@ export const assertGlobalProductCoverageForOutlet = async (
   const confirmationQuery = GlobalProductOutletCoverage.find({
     outletId: outletObjectId,
     globalProductKey: { $in: keys },
-    status: "not_sold",
-  }).select("globalProductKey");
+    status: { $in: ["not_sold", "reactivation_review_required"] },
+  }).select("globalProductKey status");
   const remappedAwayQuery = GlobalProductMappingAudit.find({
     outletId: outletObjectId,
     previousGlobalProductKey: { $in: keys },
@@ -315,7 +320,8 @@ export const assertGlobalProductCoverageForOutlet = async (
   const confirmations = await confirmationQuery;
   const remappedAwayRecords = await remappedAwayQuery;
   const activeMappings = await activeMappingQuery;
-  const confirmedNotSold = new Set(confirmations.map((entry) => entry.globalProductKey));
+  const confirmedNotSold = new Set(confirmations.filter((entry) => entry.status === "not_sold").map((entry) => entry.globalProductKey));
+  const reactivationReviewRequired = new Set(confirmations.filter((entry) => entry.status === "reactivation_review_required").map((entry) => entry.globalProductKey));
 
   for (const key of keys) {
     if (!activeMappings.some((item) => String(item.globalProductKey ?? "").trim().toLowerCase() === key)) {
@@ -331,18 +337,19 @@ export const assertGlobalProductCoverageForOutlet = async (
       item.globalProductKey !== key &&
       !remappedAwayIds.has(item._id.toString()),
     );
-    if (exact.length > 1 || candidates.length > 1) {
+    if (exact.length > 1 || candidates.length > 1 || (exact.length === 1 && candidates.length > 0)) {
       throw new Error(`Coupon ${coupon.code} cannot be validated: global product key "${key}" has ambiguous mappings at the selected outlet`);
+    }
+    if (reactivationReviewRequired.has(key)) {
+      throw new Error(`Coupon ${coupon.code} cannot be validated: global product key "${key}" was reactivated after a Not Offered confirmation and requires Owner review at the selected outlet`);
     }
     if (exact.length === 1) {
       if (exact[0]!.active === false) {
-        throw new Error(`Coupon ${coupon.code} cannot be validated: global product key "${key}" is mapped only to an inactive product at the selected outlet`);
+        if (confirmedNotSold.has(key)) continue;
+        throw new Error(`Coupon ${coupon.code} cannot be validated: global product key "${key}" is mapped only to an inactive product and has not been explicitly confirmed as Not Offered at the selected outlet`);
       }
       if (confirmedNotSold.has(key)) {
-        throw new Error(`Coupon ${coupon.code} cannot be validated: global product key "${key}" is both mapped and marked not sold at the selected outlet`);
-      }
-      if (candidates.length) {
-        throw new Error(`Coupon ${coupon.code} cannot be validated: another menu item may be mismatched with global product key "${key}" at the selected outlet`);
+        throw new Error(`Coupon ${coupon.code} cannot be validated: global product key "${key}" is both actively mapped and marked not sold at the selected outlet`);
       }
       continue;
     }
@@ -359,9 +366,12 @@ export const assertGlobalProductKeyNotConfirmedNotSold = async (
   globalProductKey: string,
 ): Promise<void> => {
   const id = coverageId(outletId, globalProductKey);
-  const record = await GlobalProductOutletCoverage.findOne({ _id: id, status: "not_sold" }).select("_id").lean();
+  const record = await GlobalProductOutletCoverage.findOne({
+    _id: id,
+    status: { $in: ["not_sold", "reactivation_review_required"] },
+  }).select("_id status").lean();
   if (record) {
-    throw new Error(`Global product key "${globalProductKey}" is explicitly confirmed as not sold at this outlet. Reopen the mapping confirmation before assigning the key.`);
+    throw new Error(`Global product key "${globalProductKey}" has an active Not Offered confirmation or pending Owner review at this outlet. Reopen the mapping confirmation before assigning the key.`);
   }
 };
 
@@ -374,15 +384,35 @@ export const confirmGlobalProductNotSold = async (input: {
   if (!mongoose.isValidObjectId(input.outletId)) throw new Error("Valid outlet ID is required");
   const key = normalizeGlobalProductKey(input.globalProductKey);
   if (!key) throw new Error("Global product key is required");
-  const reason = input.reason.trim();
-  if (reason.length < 8 || reason.length > 500) throw new Error("Provide a reason between 8 and 500 characters");
+  const reason = validateGlobalProductCoverageReason(input.reason);
 
   const outletId = new mongoose.Types.ObjectId(input.outletId);
   const outlet = await Outlet.findOne({ _id: outletId, active: true }).select("_id").lean();
   if (!outlet) throw new Error("An active outlet is required to confirm product coverage");
-  const existingMenuItem = await MenuItem.findOne({ outletId, globalProductKey: key }).select("_id name active").lean();
-  if (existingMenuItem) {
-    throw new Error(`Cannot confirm not sold: menu item "${existingMenuItem.name}" already carries this global product key at the selected outlet`);
+  const [menuItems, remappedAwayRecords] = await Promise.all([
+    MenuItem.find({ outletId }).select("_id name category globalProductKey active").lean(),
+    GlobalProductMappingAudit.find({ outletId, previousGlobalProductKey: key })
+      .select("menuItemId previousGlobalProductKey newGlobalProductKey")
+      .lean(),
+  ]);
+  const exact = menuItems.filter((item) => item.globalProductKey === key);
+  const remappedAwayIds = new Set(remappedAwayRecords
+    .filter((entry) => entry.previousGlobalProductKey === key && entry.newGlobalProductKey !== key)
+    .map((entry) => entry.menuItemId.toString()));
+  const candidates = menuItems.filter((item) =>
+    isGlobalProductRemapCandidate(item, key, remappedAwayIds),
+  );
+  assertNotOfferedConfirmationTarget({
+    exactCount: exact.length,
+    candidateCount: candidates.length,
+    exactIsActive: exact.length === 1 ? exact[0]!.active !== false : undefined,
+  });
+  const priorReactivationReview = await GlobalProductOutletCoverage.findOne({
+    _id: coverageId(outletId, key),
+    status: "reactivation_review_required",
+  }).select("_id").lean();
+  if (priorReactivationReview) {
+    throw new Error("This confirmation was invalidated by MenuItem reactivation. Reopen and review the mapping before making a new Not Offered confirmation.");
   }
 
   const now = new Date();
@@ -413,26 +443,48 @@ export const reopenGlobalProductCoverage = async (input: {
   if (!mongoose.isValidObjectId(input.outletId)) throw new Error("Valid outlet ID is required");
   const key = normalizeGlobalProductKey(input.globalProductKey);
   if (!key) throw new Error("Global product key is required");
-  const reason = input.reason.trim();
-  if (reason.length < 8 || reason.length > 500) throw new Error("Provide a reason between 8 and 500 characters");
+  const reason = validateGlobalProductCoverageReason(input.reason);
   const outletId = new mongoose.Types.ObjectId(input.outletId);
   const now = new Date();
   const id = coverageId(outletId, key);
   const reopened = await GlobalProductOutletCoverage.findOneAndUpdate(
-    { _id: id, status: "not_sold" },
-    {
-      $set: {
-        status: "review_required",
-        reason,
-        confirmedBy: input.adminId,
-        confirmedAt: now,
-      },
-      $push: { history: { action: "reopened_for_mapping", reason, adminId: input.adminId, at: now } },
-    },
+    { _id: id, status: { $in: ["not_sold", "reactivation_review_required"] } },
+    buildReopenCoverageUpdate({ reason, adminId: input.adminId, at: now }),
     { new: true, runValidators: true },
   );
-  if (!reopened) throw new Error("No active not-sold confirmation exists for this outlet/product key");
+  if (!reopened) throw new Error("No active Not Offered confirmation or pending reactivation review exists for this outlet/product key");
   return reopened;
+};
+
+/**
+ * When a previously confirmed inactive/not-offered MenuItem is reactivated,
+ * invalidate that declaration in the existing coverage history. The menu item
+ * itself is not modified by this operation. Coverage remains blocked until the
+ * Owner explicitly Reopens/reviews the record.
+ */
+export const invalidateNotOfferedConfirmationOnReactivation = async (input: {
+  outletId: string | mongoose.Types.ObjectId;
+  menuItemId: string;
+  globalProductKey: string;
+  menuItemName: string;
+  adminId: string;
+}) => {
+  const key = normalizeGlobalProductKey(input.globalProductKey);
+  if (!key) return null;
+  const outletId = typeof input.outletId === "string"
+    ? new mongoose.Types.ObjectId(input.outletId)
+    : input.outletId;
+  const now = new Date();
+  return GlobalProductOutletCoverage.findOneAndUpdate(
+    { _id: coverageId(outletId, key), status: "not_sold" },
+    buildReactivationReviewUpdate({
+      adminId: input.adminId,
+      menuItemId: input.menuItemId,
+      menuItemName: input.menuItemName,
+      at: now,
+    }),
+    { new: true, runValidators: true },
+  );
 };
 
 /**
@@ -454,8 +506,7 @@ export const remapGlobalProductKey = async (input: {
   }
   const newKey = normalizeGlobalProductKey(input.newGlobalProductKey);
   if (!newKey) throw new Error("New global product key is required");
-  const reason = input.reason.trim();
-  if (reason.length < 8 || reason.length > 500) throw new Error("Provide a reason between 8 and 500 characters");
+  const reason = validateGlobalProductCoverageReason(input.reason);
   if (input.confirmPreviousKeyNotSold !== true) {
     throw new Error("Explicitly confirm that the previous product key will no longer be sold at this outlet");
   }
@@ -519,10 +570,10 @@ export const remapGlobalProductKey = async (input: {
 
       const newKeyConfirmation = await GlobalProductOutletCoverage.findOne({
         _id: coverageId(outletId, newKey),
-        status: "not_sold",
+        status: { $in: ["not_sold", "reactivation_review_required"] },
       }).session(session).lean();
       if (newKeyConfirmation) {
-        throw new Error(`Global product key "${newKey}" is confirmed as not sold at this outlet. Reopen that confirmation before remapping.`);
+        throw new Error(`Global product key "${newKey}" has an active Not Offered confirmation or pending Owner review at this outlet. Reopen that confirmation before remapping.`);
       }
 
       const otherOldKeyItem = await MenuItem.findOne({

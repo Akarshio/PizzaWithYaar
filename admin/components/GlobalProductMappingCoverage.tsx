@@ -220,7 +220,11 @@ export default function GlobalProductMappingCoverage() {
           reason: trimmedReason,
         });
       } else if (mode === "not_sold") {
-        if (!catalogChecked) throw new Error("Confirm that you inspected the outlet catalog, including inactive MenuItems, and found no equivalent product.");
+        if (!catalogChecked) {
+          throw new Error(entry.status === "INACTIVE_MAPPING"
+            ? "Confirm that this mapped MenuItem is intentionally Not Offered and must remain inactive."
+            : "Confirm that you inspected the outlet catalog, including inactive MenuItems, and found no equivalent product.");
+        }
         await confirmGlobalProductNotSold({
           outletId: entry.outletId,
           globalProductKey: entry.globalProductKey,
@@ -237,7 +241,9 @@ export default function GlobalProductMappingCoverage() {
       const successMessage = mode === "remap"
         ? `Mapping for ${entry.globalProductKey} at ${entry.outletName} was remapped. The backend audit record was retained.`
         : mode === "not_sold"
-          ? `${entry.globalProductKey} was confirmed as Not Offered at ${entry.outletName}. The catalog and availability settings were not changed.`
+          ? entry.status === "INACTIVE_MAPPING"
+            ? `${entry.globalProductKey} was confirmed Not Offered at ${entry.outletName}. Its MenuItem remains inactive; no product or availability fields were changed.`
+            : `${entry.globalProductKey} was confirmed as Not Offered at ${entry.outletName}. The catalog and availability settings were not changed.`
           : `The Not Offered confirmation for ${entry.globalProductKey} at ${entry.outletName} was reopened. Audit history was retained.`;
 
       setActionTarget(null);
@@ -401,6 +407,7 @@ export default function GlobalProductMappingCoverage() {
                   const canRemap = entry.outletId && entry.status === "KEY_MISMATCH" && (entry.remappableCandidateMenuItemIds?.length ?? 0) > 0;
                   const hasUnassignedCandidate = (entry.candidateMenuItemIds?.length ?? 0) > (entry.remappableCandidateMenuItemIds?.length ?? 0);
                   const canConfirmNotSold = entry.outletId && entry.status === "MISSING_MAPPING";
+                  const canConfirmInactiveNotSold = entry.outletId && entry.status === "INACTIVE_MAPPING";
                   const canReopen = entry.outletId && isReopenable(entry.status);
                   return (
                     <article key={`${entry.outletId || "global"}:${entry.globalProductKey}:${index}`} className="p-5">
@@ -442,6 +449,9 @@ export default function GlobalProductMappingCoverage() {
                           {canConfirmNotSold ? (
                             <button type="button" onClick={() => void openAction("not_sold", entry)} className="rounded-xl border border-sky-200 px-3 py-2 text-xs font-bold text-sky-800 hover:bg-sky-50">Not Offered at This Outlet</button>
                           ) : null}
+                          {canConfirmInactiveNotSold ? (
+                            <button type="button" onClick={() => void openAction("not_sold", entry)} className="rounded-xl border border-sky-200 px-3 py-2 text-xs font-bold text-sky-800 hover:bg-sky-50">Confirm Not Offered (Keep Inactive)</button>
+                          ) : null}
                           {canReopen ? (
                             <button type="button" onClick={() => void openAction("reopen", entry)} className="rounded-xl border border-amber-200 px-3 py-2 text-xs font-bold text-amber-900 hover:bg-amber-50">Reopen</button>
                           ) : null}
@@ -470,7 +480,7 @@ export default function GlobalProductMappingCoverage() {
               <div>
                 <p className="text-xs font-extrabold uppercase tracking-wide text-pink-700">Owner-only catalog mapping action</p>
                 <h3 id="mapping-action-title" className="mt-1 text-lg font-bold text-zinc-950">
-                  {actionTarget.mode === "remap" ? "Remap existing MenuItem" : actionTarget.mode === "not_sold" ? "Confirm Not Offered at This Outlet" : "Reopen mapping confirmation"}
+                  {actionTarget.mode === "remap" ? "Remap existing MenuItem" : actionTarget.mode === "not_sold" ? actionTarget.entry.status === "INACTIVE_MAPPING" ? "Confirm Not Offered (Keep Inactive)" : "Confirm Not Offered at This Outlet" : "Reopen mapping confirmation"}
                 </h3>
                 <p className="mt-1 text-sm text-zinc-600">{actionTarget.entry.globalProductKey} · {actionTarget.entry.outletName}</p>
               </div>
@@ -518,7 +528,13 @@ export default function GlobalProductMappingCoverage() {
               {actionTarget.mode === "not_sold" ? (
                 <>
                   <div className="rounded-xl border border-sky-100 bg-sky-50 p-3 text-sm leading-6 text-sky-900">
-                    Use this only when no equivalent MenuItem exists in this outlet's catalog. This is a product catalog mapping declaration, not an availability toggle. It will not activate/deactivate any MenuItem or change price, stock or menu state.
+                    {actionTarget.entry.status === "INACTIVE_MAPPING" ? (
+                      <>
+                        Confirm only if the mapped MenuItem ({actionTarget.entry.menuItemNames?.join(", ") || actionTarget.entry.menuItemIds?.join(", ")}) is intentionally not offered at this outlet. The MenuItem must remain <strong>inactive</strong>. This action only records an Owner confirmation and audit history; it does not modify active status, availability, stock, price, variants or any product data. The inactive item remains unavailable to customers and cannot receive a coupon discount at this outlet.
+                      </>
+                    ) : (
+                      <>Use this only when no equivalent MenuItem exists in this outlet's catalog. This is a product catalog mapping declaration, not an availability toggle. It will not activate/deactivate any MenuItem or change price, stock or menu state.</>
+                    )}
                   </div>
                   {menuItemsLoading ? <p className="text-sm text-zinc-500">Loading the complete outlet catalog for your review...</p> : null}
                   {menuItemsError ? <p className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{menuItemsError}</p> : null}
@@ -541,7 +557,9 @@ export default function GlobalProductMappingCoverage() {
                   ) : null}
                   <label className="flex items-start gap-3 rounded-xl border border-sky-200 p-3 text-sm text-zinc-700">
                     <input type="checkbox" checked={catalogChecked} onChange={(event) => setCatalogChecked(event.target.checked)} disabled={menuItemsLoading || Boolean(menuItemsError)} className="mt-0.5 h-4 w-4 accent-pink-600" />
-                    <span>I inspected this outlet's catalog, including inactive MenuItems, and confirm that no equivalent MenuItem exists here. An inactive item is not automatically considered Not Offered.</span>
+                    <span>{actionTarget.entry.status === "INACTIVE_MAPPING"
+                      ? `I confirm that ${actionTarget.entry.menuItemNames?.join(", ") || "the mapped MenuItem"} is intentionally Not Offered at this outlet and must remain inactive. I understand this action does not change its product or availability data.`
+                      : "I inspected this outlet's catalog, including inactive MenuItems, and confirm that no equivalent MenuItem exists here. An inactive item is not automatically considered Not Offered."}</span>
                   </label>
                 </>
               ) : null}
@@ -572,7 +590,7 @@ export default function GlobalProductMappingCoverage() {
                   disabled={savingAction || reason.trim().length < 8 || reason.trim().length > 500 || (actionTarget.mode === "remap" && (!selectedMenuItemId || !previousKeyNotSold || menuItemsLoading || Boolean(menuItemsError))) || (actionTarget.mode === "not_sold" && (!catalogChecked || menuItemsLoading || Boolean(menuItemsError)))}
                   className="rounded-xl bg-[#cf1f68] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#b91b5d] disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  {savingAction ? "Saving audit action..." : actionTarget.mode === "remap" ? "Confirm Remap" : actionTarget.mode === "not_sold" ? "Confirm Not Offered at This Outlet" : "Reopen Mapping"}
+                  {savingAction ? "Saving audit action..." : actionTarget.mode === "remap" ? "Confirm Remap" : actionTarget.mode === "not_sold" ? actionTarget.entry.status === "INACTIVE_MAPPING" ? "Confirm Not Offered (Keep Inactive)" : "Confirm Not Offered at This Outlet" : "Reopen Mapping"}
                 </button>
               </div>
             </div>
