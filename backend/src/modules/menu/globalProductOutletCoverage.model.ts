@@ -1,7 +1,7 @@
 import mongoose, { Document, Model, Schema } from "mongoose";
 
-export type GlobalProductOutletCoverageStatus = "not_sold" | "review_required";
-export type GlobalProductOutletCoverageAction = "confirmed_not_sold" | "reopened_for_mapping";
+export type GlobalProductOutletCoverageStatus = "not_sold" | "review_required" | "reactivation_review_required";
+export type GlobalProductOutletCoverageAction = "confirmed_not_sold" | "reopened_for_mapping" | "invalidated_on_reactivation";
 
 export interface IGlobalProductOutletCoverageHistoryEntry {
   action: GlobalProductOutletCoverageAction;
@@ -25,7 +25,7 @@ export interface IGlobalProductOutletCoverage extends Document<string> {
 
 const historySchema = new Schema<IGlobalProductOutletCoverageHistoryEntry>(
   {
-    action: { type: String, enum: ["confirmed_not_sold", "reopened_for_mapping"], required: true },
+    action: { type: String, enum: ["confirmed_not_sold", "reopened_for_mapping", "invalidated_on_reactivation"], required: true },
     reason: { type: String, required: true, trim: true, maxlength: 500 },
     adminId: { type: String, required: true, trim: true },
     at: { type: Date, required: true },
@@ -40,7 +40,7 @@ const globalProductOutletCoverageSchema = new Schema<IGlobalProductOutletCoverag
     _id: { type: String, required: true },
     outletId: { type: Schema.Types.ObjectId, ref: "Outlet", required: true },
     globalProductKey: { type: String, required: true, lowercase: true, trim: true, maxlength: 80 },
-    status: { type: String, enum: ["not_sold", "review_required"], required: true },
+    status: { type: String, enum: ["not_sold", "review_required", "reactivation_review_required"], required: true },
     reason: { type: String, required: true, trim: true, maxlength: 500 },
     confirmedBy: { type: String, required: true, trim: true },
     confirmedAt: { type: Date, required: true },

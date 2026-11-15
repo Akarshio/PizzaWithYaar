@@ -5,7 +5,14 @@ import { AddOn } from "./addon.model.js";
 import { MenuCategory } from "./category.model.js";
 import { Order } from "../orders/order.model.js";
 import { buildInitialGlobalProductKey, normalizeGlobalProductKey } from "./globalProductIdentity.js";
-import { assertGlobalProductKeyNotConfirmedNotSold } from "./globalProductCoverage.service.js";
+import {
+  assertGlobalProductKeyNotConfirmedNotSold,
+  invalidateNotOfferedConfirmationOnReactivation,
+} from "./globalProductCoverage.service.js";
+import {
+  buildCustomerMenuAvailabilityFilter,
+  shouldInvalidateNotOfferedOnReactivation,
+} from "./globalProductCoverage.rules.js";
 
 const toObjectId = (
   outletId: string | mongoose.Types.ObjectId
@@ -40,10 +47,9 @@ const outletFilter = (
 export const getAllMenuItems = async (
   outletId: string | mongoose.Types.ObjectId
 ) => {
-  return await MenuItem.find({
-    ...outletFilter(outletId),
-    active: true,
-  }).select("-globalProductKey").sort({
+  return await MenuItem.find(
+    buildCustomerMenuAvailabilityFilter(toObjectId(outletId)),
+  ).select("-globalProductKey").sort({
     category: 1,
     name: 1,
   });
@@ -304,7 +310,8 @@ export interface UpdateMenuItemInput {
 export const updateMenuItem = async (
   outletId: string | mongoose.Types.ObjectId,
   id: string,
-  input: UpdateMenuItemInput
+  input: UpdateMenuItemInput,
+  adminId = "system",
 ) => {
 
   const outletObjectId =
@@ -321,7 +328,7 @@ export const updateMenuItem = async (
   }> = {};
 
   const currentItem = await MenuItem.findOne({ _id: id, outletId: outletObjectId })
-    .select("globalProductKey")
+    .select("globalProductKey active")
     .lean();
   if (!currentItem) throw new Error("Menu item not found in this outlet");
   if (input.globalProductKey !== undefined) {
@@ -450,6 +457,26 @@ export const updateMenuItem = async (
     );
   }
 
+  if (shouldInvalidateNotOfferedOnReactivation({
+    previousActive: currentItem.active,
+    nextActive: updateData.active === true,
+    globalProductKey: currentItem.globalProductKey,
+  })) {
+    try {
+      await invalidateNotOfferedConfirmationOnReactivation({
+        outletId: outletObjectId,
+        menuItemId: item._id.toString(),
+        globalProductKey: currentItem.globalProductKey!,
+        menuItemName: item.name,
+        adminId,
+      });
+    } catch (error) {
+      throw new Error(
+        `MenuItem was activated, but its previous Not Offered confirmation could not be invalidated. All Outlets coupon coverage remains blocked until Owner review. ${error instanceof Error ? error.message : ""}`.trim(),
+      );
+    }
+  }
+
   return item;
 };
 
@@ -462,15 +489,21 @@ export const toggleMenuItemActive =
   async (
     outletId: string | mongoose.Types.ObjectId,
     id: string,
-    active: boolean
+    active: boolean,
+    adminId = "system",
   ) => {
+
+    const outletObjectId = toObjectId(outletId);
+    const currentItem = await MenuItem.findOne({ _id: id, outletId: outletObjectId })
+      .select("globalProductKey active")
+      .lean();
+    if (!currentItem) throw new Error("Menu item not found in this outlet");
 
     const item =
       await MenuItem.findOneAndUpdate(
         {
           _id: id,
-          outletId:
-            toObjectId(outletId),
+          outletId: outletObjectId,
         },
         {
           $set: {
@@ -487,6 +520,26 @@ export const toggleMenuItemActive =
       throw new Error(
         "Menu item not found in this outlet"
       );
+    }
+
+    if (shouldInvalidateNotOfferedOnReactivation({
+      previousActive: currentItem.active,
+      nextActive: active,
+      globalProductKey: currentItem.globalProductKey,
+    })) {
+      try {
+        await invalidateNotOfferedConfirmationOnReactivation({
+          outletId: outletObjectId,
+          menuItemId: item._id.toString(),
+          globalProductKey: currentItem.globalProductKey!,
+          menuItemName: item.name,
+          adminId,
+        });
+      } catch (error) {
+        throw new Error(
+          `MenuItem was activated, but its previous Not Offered confirmation could not be invalidated. All Outlets coupon coverage remains blocked until Owner review. ${error instanceof Error ? error.message : ""}`.trim(),
+        );
+      }
     }
 
     return item;

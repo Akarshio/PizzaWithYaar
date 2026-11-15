@@ -27,6 +27,7 @@ import {
   reopenGlobalProductCoverage,
   remapGlobalProductKey,
 } from "./globalProductCoverage.service.js";
+import { isGlobalProductMappingOwner } from "./globalProductCoverage.rules.js";
 
 
 // ============================================================
@@ -546,7 +547,8 @@ export const updateMenuItemController =
         await updateMenuItem(
           outletId,
           id,
-          req.body
+          req.body,
+          req.admin?.id ?? "system",
         );
 
       res.status(200).json({
@@ -659,7 +661,8 @@ export const toggleMenuItemController =
           await toggleMenuItemActive(
             managerOutletId,
             id,
-            active
+            active,
+            req.admin?.id ?? "system",
           );
 
         res.status(200).json({
@@ -685,7 +688,8 @@ export const toggleMenuItemController =
         await toggleMenuItemActive(
           ownerOutletId,
           id,
-          active
+          active,
+          req.admin?.id ?? "system",
         );
 
       res.status(200).json({
@@ -803,7 +807,7 @@ export const getGlobalProductCoverageReportController = async (
   res: Response,
 ): Promise<void> => {
   try {
-    if (!req.admin || req.admin.role !== "owner") {
+    if (!req.admin || !isGlobalProductMappingOwner(req.admin.role)) {
       res.status(403).json({ success: false, message: "Only the owner can view global product mapping coverage" });
       return;
     }
@@ -847,7 +851,7 @@ export const confirmGlobalProductNotSoldController = async (
   res: Response,
 ): Promise<void> => {
   try {
-    if (!req.admin || req.admin.role !== "owner") {
+    if (!req.admin || !isGlobalProductMappingOwner(req.admin.role)) {
       res.status(403).json({ success: false, message: "Only the owner can confirm cross-outlet product coverage" });
       return;
     }
@@ -869,7 +873,7 @@ export const reopenGlobalProductCoverageController = async (
   res: Response,
 ): Promise<void> => {
   try {
-    if (!req.admin || req.admin.role !== "owner") {
+    if (!req.admin || !isGlobalProductMappingOwner(req.admin.role)) {
       res.status(403).json({ success: false, message: "Only the owner can reopen cross-outlet product coverage" });
       return;
     }
@@ -892,7 +896,7 @@ export const remapGlobalProductKeyController = async (
   res: Response,
 ): Promise<void> => {
   try {
-    if (!req.admin || req.admin.role !== "owner") {
+    if (!req.admin || !isGlobalProductMappingOwner(req.admin.role)) {
       res.status(403).json({ success: false, message: "Only the owner can remap global product identities" });
       return;
     }
