@@ -1,6 +1,12 @@
 import mongoose from "mongoose";
 import { MenuCategory } from "./category.model.js";
 import { MenuItem } from "./menu.model.js";
+import {
+  buildActiveMenuItemCategoryCountsPipeline,
+  buildCustomerMenuCategoryResponse,
+  type ActiveMenuItemCategoryCount,
+  type CustomerCategoryRecord,
+} from "./categoryDiscovery.rules.js";
 
 const toObjectId = (value: string | mongoose.Types.ObjectId) => {
   if (value instanceof mongoose.Types.ObjectId) return value;
@@ -65,6 +71,37 @@ export const getAdminCategories = async (outletId: string) => {
     active: category.active !== false,
     itemCount: countMap.get(normalize(category.name)) ?? 0,
   })) satisfies MenuCategorySummary[];
+};
+
+/**
+ * Customer Home discovery categories for one selected outlet.
+ *
+ * 1. Load only categories explicitly marked active=true.
+ * 2. Aggregate only MenuItems explicitly marked active=true for that outlet.
+ * 3. Return only category records with an active product count greater than 0.
+ * 4. Keep the MenuItem category ordering and canonical MenuCategory identity.
+ */
+export const getCustomerMenuCategories = async (outletId: string) => {
+  const outletObjectId = toObjectId(outletId);
+  await ensureCategoriesForLegacyItems(outletObjectId);
+
+  const [categories, activeProductCounts] = await Promise.all([
+    MenuCategory.find({
+      outletId: outletObjectId,
+      active: true,
+    })
+      .select("_id name active thumbnailUrl")
+      .sort({ name: 1 })
+      .lean(),
+    MenuItem.aggregate<ActiveMenuItemCategoryCount>(
+      buildActiveMenuItemCategoryCountsPipeline(outletObjectId),
+    ),
+  ]);
+
+  return buildCustomerMenuCategoryResponse(
+    categories as CustomerCategoryRecord[],
+    activeProductCounts,
+  );
 };
 
 export const createAdminCategory = async (input: {

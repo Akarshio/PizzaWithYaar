@@ -4,6 +4,8 @@ export interface IMenuCategory extends Document {
   outletId: mongoose.Types.ObjectId;
   name: string;
   active: boolean;
+  /** Optional customer-facing thumbnail URL managed directly in the database. */
+  thumbnailUrl?: string | null;
 }
 
 const menuCategorySchema = new Schema<IMenuCategory>(
@@ -22,6 +24,12 @@ const menuCategorySchema = new Schema<IMenuCategory>(
     active: {
       type: Boolean,
       default: true,
+    },
+    // Intentionally has no default or seeded value. Existing categories remain
+    // image-less until an owner populates a Cloudflare URL in MongoDB.
+    thumbnailUrl: {
+      type: String,
+      trim: true,
     },
   },
   { timestamps: true },
