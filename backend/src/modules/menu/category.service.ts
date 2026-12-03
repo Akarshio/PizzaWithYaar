@@ -79,7 +79,9 @@ export const getAdminCategories = async (outletId: string) => {
  * 1. Load only categories explicitly marked active=true.
  * 2. Aggregate only MenuItems explicitly marked active=true for that outlet.
  * 3. Return only category records with an active product count greater than 0.
- * 4. Keep the MenuItem category ordering and canonical MenuCategory identity.
+ * 4. Keep canonical MenuCategory identity and thumbnail metadata.
+ * 5. Apply optional numeric sortOrder ascending, with missing values last and
+ *    category name as the deterministic tie-breaker.
  */
 export const getCustomerMenuCategories = async (outletId: string) => {
   const outletObjectId = toObjectId(outletId);
@@ -90,8 +92,7 @@ export const getCustomerMenuCategories = async (outletId: string) => {
       outletId: outletObjectId,
       active: true,
     })
-      .select("_id name active thumbnailUrl")
-      .sort({ name: 1 })
+      .select("_id name active thumbnailUrl sortOrder")
       .lean(),
     MenuItem.aggregate<ActiveMenuItemCategoryCount>(
       buildActiveMenuItemCategoryCountsPipeline(outletObjectId),

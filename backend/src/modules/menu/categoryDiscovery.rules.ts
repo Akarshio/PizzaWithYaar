@@ -2,8 +2,8 @@ import type { PipelineStage, Types } from "mongoose";
 
 /**
  * Counts only active MenuItems belonging to the requested outlet, grouped by
- * their exact MenuItem.category value. Sorting the group key mirrors the
- * customer Menu endpoint's category ordering.
+ * their exact MenuItem.category value. Group-key order is not used for display;
+ * the final customer response is sorted from canonical MenuCategory.sortOrder.
  */
 export const buildActiveMenuItemCategoryCountsPipeline = (
   outletId: Types.ObjectId,
@@ -28,6 +28,7 @@ export type CustomerCategoryRecord = {
   name: string;
   active: boolean;
   thumbnailUrl?: string | null;
+  sortOrder?: number | null;
 };
 
 export type ActiveMenuItemCategoryCount = {
@@ -99,5 +100,44 @@ export const buildCustomerMenuCategoryResponse = (
     });
   });
 
-  return result;
+  // Sort the final, already-filtered canonical response. Doing this after the
+  // category/count join ensures MenuItem aggregation order cannot override the
+  // manually configured category order. Missing or invalid values always come
+  // after explicit positive integers.
+  const categoryById = new Map(
+    categories.map((category) => [String(category._id), category] as const),
+  );
+
+  const compareCategoryNames = (leftName: string, rightName: string) => {
+    const caseInsensitive = leftName.localeCompare(rightName, "en", {
+      sensitivity: "base",
+    });
+    if (caseInsensitive !== 0) return caseInsensitive;
+    return leftName.localeCompare(rightName, "en", { sensitivity: "variant" });
+  };
+
+  const hasValidSortOrder = (value: unknown): value is number =>
+    typeof value === "number" && Number.isInteger(value) && value > 0;
+
+  return result.sort((left, right) => {
+    const leftCategory = categoryById.get(left._id);
+    const rightCategory = categoryById.get(right._id);
+    const leftSortOrder = leftCategory?.sortOrder;
+    const rightSortOrder = rightCategory?.sortOrder;
+    const leftHasSortOrder = hasValidSortOrder(leftSortOrder);
+    const rightHasSortOrder = hasValidSortOrder(rightSortOrder);
+
+    if (leftHasSortOrder && rightHasSortOrder && leftSortOrder !== rightSortOrder) {
+      return leftSortOrder - rightSortOrder;
+    }
+    if (leftHasSortOrder !== rightHasSortOrder) {
+      return leftHasSortOrder ? -1 : 1;
+    }
+
+    const leftName = leftCategory?.name.trim() || left.name;
+    const rightName = rightCategory?.name.trim() || right.name;
+    const byName = compareCategoryNames(leftName, rightName);
+    if (byName !== 0) return byName;
+    return left._id.localeCompare(right._id);
+  });
 };
