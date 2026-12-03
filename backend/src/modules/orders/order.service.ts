@@ -1459,7 +1459,7 @@ export const getCustomerOrders =
       );
     }
 
-    return await Order.find({
+    const orders = await Order.find({
       customerId,
 
       source:
@@ -1469,6 +1469,51 @@ export const getCustomerOrders =
         createdAt: -1,
       })
       .lean();
+
+    // Keep the existing authenticated bulk orders API as the one polling
+    // source for the customer app. Enrich only active, payment-eligible orders
+    // with the same server ETA calculation used by the order-detail endpoint.
+    const trackableStatuses = new Set([
+      "pending",
+      "confirmed",
+      "preparing",
+      "ready",
+      "delivery",
+    ]);
+
+    return await Promise.all(
+      orders.map(async (order) => {
+        const isActive = trackableStatuses.has(String(order.orderStatus));
+        const isPaidOnlineOrder =
+          String(order.paymentMethod ?? "").toLowerCase() !== "upi" ||
+          String(order.paymentStatus ?? "").toLowerCase() === "paid";
+
+        if (!isActive || !isPaidOnlineOrder) {
+          return {
+            ...order,
+            customerEta: null,
+          };
+        }
+
+        try {
+          const customerEta = await calculateEtaForOrder(order);
+          return {
+            ...order,
+            customerEta,
+          };
+        } catch (error) {
+          console.warn("[ETA] Bulk customer order ETA calculation failed", {
+            orderId: order.orderId,
+            error: error instanceof Error ? error.message : error,
+          });
+
+          return {
+            ...order,
+            customerEta: null,
+          };
+        }
+      }),
+    );
   };
 
 // ============================================================
