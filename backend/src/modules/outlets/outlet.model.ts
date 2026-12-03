@@ -56,6 +56,10 @@ export interface IOutlet
   deliveryEnabled: boolean;
   deliverySchedule: IOutletDeliverySchedule;
 
+  /** Optional outlet-specific customer support contact details. */
+  supportPhone?: string;
+  whatsappNumber?: string;
+
   location?: IOutletLocation;
 
   createdAt: Date;
@@ -192,6 +196,16 @@ const outletSchema =
       deliverySchedule: {
         type: outletDeliveryScheduleSchema,
         default: emptyDeliverySchedule,
+      },
+
+      // Optional customer-facing support contacts; populated per outlet when available.
+      supportPhone: {
+        type: String,
+        trim: true,
+      },
+      whatsappNumber: {
+        type: String,
+        trim: true,
       },
 
       location: {

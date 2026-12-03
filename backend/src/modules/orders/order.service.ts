@@ -16,6 +16,8 @@ import {
 } from "../serviceability/serviceability.service.js";
 import { Order } from "./order.model.js";
 import { Payment } from "../payments/payment.model.js";
+import { Outlet } from "../outlets/outlet.model.js";
+import { buildCustomerOrderDetailsExtras } from "./customerOrderDetails.dto.js";
 import { buildCustomerUpiTransactionReference } from "../payments/payment.service.js";
 import { PaymentAttempt } from "../payments/payment-attempt.model.js";
 import {
@@ -1513,6 +1515,34 @@ export const getCustomerOrderById =
       );
     }
 
+    // Resolve all presentation data from the authenticated order's own
+    // references. The client never supplies an outlet ID for this lookup.
+    const productIds = Array.from(
+      new Set(
+        (order.items ?? [])
+          .map((item) => String(item.itemId ?? ""))
+          .filter((id) => mongoose.isValidObjectId(id)),
+      ),
+    );
+
+    const [outlet, payment, menuImages] = await Promise.all([
+      Outlet.findById(order.outletId)
+        .select("name location supportPhone whatsappNumber")
+        .lean(),
+      Payment.findOne({ orderId: order._id })
+        .sort({ createdAt: -1 })
+        .select("method status amount transactionId upiTransactionReference cashfreeBankReference cashfreePaymentId upiProviderTransactionId paidAt createdAt")
+        .lean(),
+      productIds.length > 0
+        ? MenuItem.find({
+            _id: { $in: productIds },
+            outletId: order.outletId,
+          })
+            .select("_id imageUrl")
+            .lean()
+        : Promise.resolve([]),
+    ]);
+
     let customerEta: CustomerEta | null = null;
 
     try {
@@ -1529,8 +1559,16 @@ export const getCustomerOrderById =
       );
     }
 
+    const detailsExtras = buildCustomerOrderDetailsExtras({
+      order,
+      outlet,
+      payment,
+      menuImages,
+    });
+
     return {
       ...order,
+      ...detailsExtras,
       ...(customerEta
         ? { customerEta }
         : {}),
