@@ -31,7 +31,23 @@ export interface CustomerEta {
   maxMinutes: number;
   status: EtaStatus;
   source: "road" | "fallback";
+  /** Server-authoritative absolute ETA for countdown displays. */
+  etaAt?: string | null;
 }
+
+export const buildOrderEtaTimestamp = (
+  eta: Pick<CustomerEta, "minMinutes">,
+  now = Date.now(),
+): string | null => {
+  // calculateCustomerEta returns the current remaining duration. Convert that
+  // server-side duration into an absolute timestamp at the same calculation
+  // time; the client only counts down to this server-provided value.
+  if (!Number.isFinite(eta.minMinutes) || eta.minMinutes < 0) return null;
+  const etaTimestamp = now + eta.minMinutes * 60000;
+  return Number.isFinite(etaTimestamp)
+    ? new Date(etaTimestamp).toISOString()
+    : null;
+};
 
 type RouteCacheEntry = {
   expiresAt: number;
@@ -411,6 +427,8 @@ export const calculateEtaForOrder =
   async (order: {
     outletId: unknown;
     orderStatus: string;
+    createdAt?: Date | string | null;
+    updatedAt?: Date | string | null;
     acceptedAt?: Date | string | null;
     deliveryAddress?: {
       latitude: number;
@@ -447,7 +465,7 @@ export const calculateEtaForOrder =
       return null;
     }
 
-    return calculateCustomerEta({
+    const eta = await calculateCustomerEta({
       outletId,
       outletLatitude:
         outlet.location.latitude,
@@ -461,4 +479,11 @@ export const calculateEtaForOrder =
         order.orderStatus as EtaStatus,
       acceptedAt: order.acceptedAt,
     });
+
+    if (!eta) return null;
+
+    return {
+      ...eta,
+      etaAt: buildOrderEtaTimestamp(eta),
+    };
   };
