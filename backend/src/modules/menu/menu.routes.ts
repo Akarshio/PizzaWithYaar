@@ -4,6 +4,7 @@ import {
 
 import {
   getMenu,
+  synchronizeCartForOutlet,
   getPopularMenu,
   getRecentMenu,
   getPrice,
@@ -19,6 +20,8 @@ import {
   remapGlobalProductKeyController,
 } from "./menu.controller.js";
 
+import { requireCustomerAuth } from "../customers/customerAuth.middleware.js";
+
 import {
   requireAdminAuth,
   requireAdminRole,
@@ -32,6 +35,9 @@ const router =
 // ============================================================
 // CUSTOMER / AGENT
 // ============================================================
+
+// Authenticated cart synchronization; internal global product identities stay private.
+router.post("/cart-sync", requireCustomerAuth, synchronizeCartForOutlet);
 
 // Public customer/agent menu
 // Only active items are returned by getMenu.
