@@ -3,6 +3,10 @@ import {
   Response,
 } from "express";
 import mongoose from "mongoose";
+import { MenuItem } from "./menu.model.js";
+import { AddOn } from "./addon.model.js";
+import { GlobalProductOutletCoverage } from "./globalProductOutletCoverage.model.js";
+import type { AuthenticatedCustomerRequest } from "../customers/customerAuth.middleware.js";
 
 import type {
   AuthenticatedAdminRequest,
@@ -71,6 +75,118 @@ const requireOutletId = (
 // Outlet ID is intentionally supplied by the caller because
 // customer/agent requests are not admin-authenticated here.
 // ============================================================
+
+
+
+/** Authenticated, outlet-scoped cart remapping. Internal globalProductKey values
+ * are accepted only as lookup identities and are never returned to the app. */
+export const synchronizeCartForOutlet = async (
+  req: AuthenticatedCustomerRequest,
+  res: Response,
+): Promise<void> => {
+  try {
+    const sourceOutletId = requireOutletId(req.body?.sourceOutletId);
+    const targetOutletId = requireOutletId(req.body?.targetOutletId);
+    if (!mongoose.isValidObjectId(sourceOutletId) || !mongoose.isValidObjectId(targetOutletId)) {
+      res.status(400).json({ success: false, message: "Invalid outlet ID" });
+      return;
+    }
+    if (sourceOutletId === targetOutletId) {
+      res.status(200).json({ success: true, data: { items: [] } });
+      return;
+    }
+    const requested = Array.isArray(req.body?.items) ? req.body.items : [];
+    if (requested.length > 100) {
+      res.status(400).json({ success: false, message: "Too many cart items" });
+      return;
+    }
+    const sourceIds = requested.map((item: { itemId?: unknown }) => String(item?.itemId ?? ""));
+    if (sourceIds.some((id: string) => !mongoose.isValidObjectId(id))) {
+      res.status(400).json({ success: false, message: "Invalid cart item identity" });
+      return;
+    }
+    const sourceItems = await MenuItem.find({ _id: { $in: sourceIds }, outletId: sourceOutletId })
+      .select("_id globalProductKey")
+      .lean();
+    const sourceById = new Map(sourceItems.map(item => [String(item._id), item]));
+    const keys: Array<string | null> = requested.map((item: { itemId?: unknown }) => {
+      const globalProductKey = sourceById.get(String(item.itemId))?.globalProductKey;
+      return typeof globalProductKey === "string" && globalProductKey.trim().length > 0
+        ? globalProductKey.trim().toLowerCase()
+        : null;
+    });
+    const uniqueKeys: string[] = Array.from(
+      new Set<string>(keys.filter((key: string | null): key is string => Boolean(key))),
+    );
+    // Use chained predicates here rather than an object literal. This avoids
+    // Mongoose 9's overloaded find() filter inference selecting Query as the
+    // filter type under the project's strict TypeScript settings.
+    const targets = uniqueKeys.length
+      ? await MenuItem.find()
+          .where("outletId").equals(targetOutletId)
+          .where("globalProductKey").in(uniqueKeys)
+          .lean()
+      : [];
+    const coverage = uniqueKeys.length
+      ? await GlobalProductOutletCoverage.find()
+          .where("outletId").equals(targetOutletId)
+          .where("globalProductKey").in(uniqueKeys)
+          .lean()
+      : [];
+    const addons = await AddOn.find({ outletId: targetOutletId, active: true }).select("_id name prices").lean();
+    const targetByKey = new Map<string, typeof targets>();
+    for (const target of targets) {
+      const key = String(target.globalProductKey ?? "").trim().toLowerCase();
+      targetByKey.set(key, [...(targetByKey.get(key) ?? []), target]);
+    }
+    const coverageByKey = new Map(coverage.map(item => [item.globalProductKey, item]));
+    const data = requested.map((request: { itemId: string; lineKey?: string; variant?: string; addonNames?: string[] }, index: number) => {
+      const correlation = {
+        sourceItemId: request.itemId,
+        ...(typeof request.lineKey === "string" ? { lineKey: request.lineKey } : {}),
+      };
+      const key = keys[index];
+      if (!key) return { ...correlation, status: "missing_key" };
+      const matches = targetByKey.get(key) ?? [];
+      if (matches.length > 1) return { ...correlation, status: "ambiguous" };
+      const coverageRecord = coverageByKey.get(key);
+      if (matches.length === 0) {
+        return { ...correlation, status: coverageRecord?.status === "not_sold" ? "not_offered" : "missing" };
+      }
+      const target = matches[0];
+      if (!target.active) {
+        return { ...correlation, status: coverageRecord?.status === "not_sold" ? "not_offered" : "inactive" };
+      }
+      const variantName = String(request.variant ?? "").trim().toLowerCase();
+      const variant = target.variants.find(value => value.active !== false && value.name.trim().toLowerCase() === variantName);
+      if (!variant) return { ...correlation, status: "variant_unavailable" };
+      const selectedAddons = (request.addonNames ?? []).map(name => {
+        const embedded = target.addOns.find(value => value.active !== false && value.name.trim().toLowerCase() === String(name).trim().toLowerCase());
+        const outletAddon = addons.find(value => value.name.trim().toLowerCase() === String(name).trim().toLowerCase());
+        if (!embedded || !outletAddon) return null;
+        const variantKey = variant.name.trim().toLowerCase() as keyof typeof outletAddon.prices;
+        const addonPrice = outletAddon.prices?.[variantKey];
+        if (typeof addonPrice !== "number" || !Number.isFinite(addonPrice)) return null;
+        return { _id: String(outletAddon._id), name: outletAddon.name, prices: outletAddon.prices };
+      });
+      if (selectedAddons.some(value => value === null)) return { ...correlation, status: "addon_unavailable" };
+      const addonTotal = (request.addonNames ?? []).reduce((sum, name) => {
+        const outletAddon = addons.find(value => value.name.trim().toLowerCase() === String(name).trim().toLowerCase());
+        if (!outletAddon) return sum;
+        const variantKey = variant.name.trim().toLowerCase() as keyof typeof outletAddon.prices;
+        return sum + Number(outletAddon.prices?.[variantKey] ?? 0);
+      }, 0);
+      return {
+        ...correlation, status: "available",
+        item: { _id: String(target._id), name: target.name, category: target.category, description: target.description, imageUrl: target.imageUrl, active: target.active, variants: target.variants, addOns: target.addOns },
+        variant: variant.name, addons: selectedAddons, unitPrice: Number(variant.price) + addonTotal,
+      };
+    });
+    res.status(200).json({ success: true, data: { items: data } });
+  } catch (error) {
+    res.status(400).json({ success: false, message: error instanceof Error ? error.message : "Cart synchronization failed" });
+  }
+};
 
 export const getMenu =
   async (
