@@ -1,9 +1,9 @@
 import crypto from "node:crypto";
 import axios from "axios";
 import jwt from "jsonwebtoken";
-import mongoose, { type QueryFilter } from "mongoose";
+import mongoose from "mongoose";
 
-import Customer, { type ICustomer } from "./customer.model.js";
+import Customer from "./customer.model.js";
 import CustomerSession from "./customerSession.model.js";
 import { CustomerDevice } from "./customerDevice.model.js";
 import CustomerAddress from "../addresses/address.model.js";
@@ -15,6 +15,24 @@ import {
   releaseCustomerCodByPhone,
   resolveCustomerCodEligibility,
 } from "./customerCodRestriction.service.js";
+import {
+  claimCustomerOtp,
+  finalizeCustomerOtpClaim,
+  getCustomerOtpClaimLeaseMs,
+  inspectCustomerOtp,
+  markCustomerOtpDelivery,
+  releaseCustomerOtpClaim,
+  reserveCustomerOtpSend,
+  renewCustomerOtpClaim,
+  rollbackCustomerOtpSend,
+} from "./customerOtp.redis.js";
+import {
+  deriveCustomerOtpRefreshToken,
+  generateCustomerOtp,
+  hashCustomerOtp,
+  isDefiniteFast2SmsRejection,
+} from "./customerOtp.utils.js";
+import { RedisOtpUnavailableError } from "../../lib/redisClient.js";
 
 const OTP_TTL_MS =
   Number(
@@ -40,11 +58,24 @@ export class CustomerOtpSendError extends Error {
     message: string,
     readonly statusCode: number,
     readonly retryAfterSeconds?: number,
+    readonly code = "OTP_DELIVERY_UNAVAILABLE",
   ) {
     super(message);
     this.name = "CustomerOtpSendError";
   }
 }
+
+const buildOtpSendResponse = (
+  customer: InstanceType<typeof Customer>,
+  deliveryStatus: "delivered" | "delivery_unknown",
+  deliveryMessage?: string,
+) => ({
+  customerId: customer._id.toString(),
+  expiresInSeconds: Math.floor(OTP_TTL_MS / 1000),
+  resendAfterSeconds: Math.floor(OTP_RESEND_COOLDOWN_MS / 1000),
+  deliveryStatus,
+  ...(deliveryMessage ? { deliveryMessage } : {}),
+});
 
 const REFRESH_TOKEN_TTL_DAYS =
   Number(
@@ -60,10 +91,16 @@ const hashValue = (
     .update(value)
     .digest("hex");
 
-const generateOtp = (): string =>
-  crypto
-    .randomInt(100000, 1000000)
-    .toString();
+const isConfirmedPreSessionWriteFailure = (error: unknown): boolean => {
+  if (!error || typeof error !== "object") return false;
+  const details = error as { name?: unknown; code?: unknown };
+  // These errors are rejected before a MongoDB session document is written.
+  return (
+    details.name === "ValidationError" ||
+    details.name === "CastError" ||
+    details.code === 121
+  );
+};
 
 /**
  * Optional Google Play reviewer access.
@@ -123,6 +160,19 @@ const getPlayReviewOtp = (
 const generateRefreshToken =
   (): string =>
     crypto.randomBytes(48).toString("hex");
+
+// OTP session creation is retriable after a process crash. Deriving the
+// refresh token from the immutable OTP request id makes the Mongo upsert
+// idempotent without storing or logging plaintext credentials in Redis.
+const generateOtpRefreshToken = (
+  otpRequestId: string,
+  customerId: string,
+): string =>
+  deriveCustomerOtpRefreshToken(
+    getJwtSecret(),
+    otpRequestId,
+    customerId,
+  );
 
 const getJwtSecret = (): string => {
   const secret =
@@ -292,6 +342,17 @@ export const getCustomerById = async (
   );
 };
 
+export class CustomerOtpVerificationError extends Error {
+  constructor(
+    message: string,
+    readonly code: string,
+    readonly statusCode = 401,
+  ) {
+    super(message);
+    this.name = "CustomerOtpVerificationError";
+  }
+}
+
 export const sendOtp = async (
   phone: string,
 ) => {
@@ -303,37 +364,36 @@ export const sendOtp = async (
   const apiKey =
     process.env.FAST2SMS_API_KEY?.trim();
 
-  // Fail before changing any persisted OTP state when SMS cannot be sent.
+  // Fail before creating a Customer or reserving Redis state when SMS cannot
+  // be sent. Reviewer access follows its existing environment-gated path.
   if (!playReviewOtp && !apiKey) {
     throw new CustomerOtpSendError(
       "SMS delivery is temporarily unavailable. Please try again later.",
       503,
+      undefined,
+      "OTP_DELIVERY_UNAVAILABLE",
     );
   }
 
-  let customer =
-    await Customer.findOne({
-      phone: normalizedPhone,
-    }).select(
-      "+otpHash +otpExpiresAt +otpLastSentAt +otpAttempts",
-    );
+  // Customer creation/reuse, account activity and COD eligibility remain in
+  // MongoDB exactly as before. Redis stores OTP state only.
+  let customer = await Customer.findOne({
+    phone: normalizedPhone,
+  });
 
   if (!customer) {
-    const restriction =
-      await getCustomerCodRestriction(
-        normalizedPhone,
-      );
+    const restriction = await getCustomerCodRestriction(
+      normalizedPhone,
+    );
 
     try {
       customer = await Customer.create({
         phone: normalizedPhone,
         name: "",
         active: true,
-        cashOnDeliveryEnabled:
-          !restriction,
+        cashOnDeliveryEnabled: !restriction,
       });
     } catch (error) {
-      // A simultaneous first request may have created the unique phone record.
       const isDuplicatePhone =
         typeof error === "object" &&
         error !== null &&
@@ -346,148 +406,104 @@ export const sendOtp = async (
 
       customer = await Customer.findOne({
         phone: normalizedPhone,
-      }).select(
-        "+otpHash +otpExpiresAt +otpLastSentAt +otpAttempts",
-      );
+      });
 
       if (!customer) {
         throw new Error("Unable to prepare OTP request");
       }
     }
   } else {
-    const codEligibility =
-      await resolveCustomerCodEligibility(
-        customer.phone,
-        customer.cashOnDeliveryEnabled,
-      );
+    const codEligibility = await resolveCustomerCodEligibility(
+      customer.phone,
+      customer.cashOnDeliveryEnabled,
+    );
 
-    if (
-      customer.cashOnDeliveryEnabled !==
-      codEligibility.enabled
-    ) {
-      customer.cashOnDeliveryEnabled =
-        codEligibility.enabled;
+    if (customer.cashOnDeliveryEnabled !== codEligibility.enabled) {
+      customer.cashOnDeliveryEnabled = codEligibility.enabled;
       await customer.save();
     }
   }
 
   if (!customer.active) {
-    throw new Error(
-      "Customer account is inactive",
-    );
+    throw new Error("Customer account is inactive");
   }
 
-  const previousOtpState = {
-    otpHash: customer.otpHash,
-    otpExpiresAt: customer.otpExpiresAt,
-    otpLastSentAt: customer.otpLastSentAt,
-    otpAttempts: customer.otpAttempts,
-  };
+  const otp = playReviewOtp ?? generateCustomerOtp();
+  const otpHash = hashCustomerOtp(otp);
+  const requestId = crypto.randomUUID();
+  const lastSentAt = Date.now();
+  const expiresAt = lastSentAt + OTP_TTL_MS;
 
-  const currentLastSentAt =
-    previousOtpState.otpLastSentAt;
-
-  if (
-    currentLastSentAt &&
-    Date.now() - currentLastSentAt.getTime() <
-      OTP_RESEND_COOLDOWN_MS
-  ) {
-    const waitSeconds = Math.max(
-      1,
-      Math.ceil(
-        (OTP_RESEND_COOLDOWN_MS -
-          (Date.now() - currentLastSentAt.getTime())) /
-          1000,
-      ),
-    );
-
-    throw new CustomerOtpSendError(
-      `Please wait ${waitSeconds} seconds before requesting another OTP`,
-      429,
-      waitSeconds,
-    );
-  }
-
-  const otp =
-    playReviewOtp ?? generateOtp();
-  const otpHash = hashValue(otp);
-  const otpLastSentAt = new Date();
-  const otpExpiresAt = new Date(
-    otpLastSentAt.getTime() + OTP_TTL_MS,
-  );
-
-  // Compare against the exact state read above. Only one concurrent request
-  // can reserve a send from the same previous OTP state.
-  const reservationFilter: QueryFilter<ICustomer> = {
-    _id: customer._id,
-  };
-
-  if (currentLastSentAt) {
-    reservationFilter.otpLastSentAt =
-      currentLastSentAt;
-  } else {
-    reservationFilter.$or = [
-      { otpLastSentAt: { $exists: false } },
-      { otpLastSentAt: null },
-    ];
-  }
-
-  const reservation = await Customer.updateOne(
-    reservationFilter,
-    {
-      $set: {
-        otpHash,
-        otpExpiresAt,
-        otpLastSentAt,
-        otpAttempts: 0,
-      },
-    },
-  );
-
-  if (reservation.matchedCount !== 1) {
-    const latestCustomer = await Customer.findById(
-      customer._id,
-    ).select(
-      "+otpHash +otpExpiresAt +otpLastSentAt +otpAttempts",
-    );
-    const latestLastSentAt =
-      latestCustomer?.otpLastSentAt;
-
-    if (
-      latestLastSentAt &&
-      Date.now() - latestLastSentAt.getTime() <
-        OTP_RESEND_COOLDOWN_MS
-    ) {
-      const waitSeconds = Math.max(
-        1,
-        Math.ceil(
-          (OTP_RESEND_COOLDOWN_MS -
-            (Date.now() - latestLastSentAt.getTime())) /
-            1000,
-        ),
-      );
-
+  let reservation;
+  try {
+    reservation = await reserveCustomerOtpSend({
+      normalizedPhone,
+      otpHash,
+      expiresAt,
+      requestId,
+      cooldownMs: OTP_RESEND_COOLDOWN_MS,
+    });
+  } catch (error) {
+    if (error instanceof RedisOtpUnavailableError) {
       throw new CustomerOtpSendError(
-        `Please wait ${waitSeconds} seconds before requesting another OTP`,
-        429,
-        waitSeconds,
+        "OTP service is temporarily unavailable. Please try again shortly.",
+        503,
+        undefined,
+        "OTP_REDIS_UNAVAILABLE",
+      );
+    }
+    throw error;
+  }
+
+  if (reservation.status === "verification_in_progress") {
+    throw new CustomerOtpSendError(
+      "OTP verification is already being processed. Please wait before requesting another OTP.",
+      409,
+      undefined,
+      "OTP_VERIFICATION_IN_PROGRESS",
+    );
+  }
+
+  if (reservation.status === "cooldown") {
+    throw new CustomerOtpSendError(
+      `Please wait ${reservation.retryAfterSeconds} seconds before requesting another OTP`,
+      429,
+      reservation.retryAfterSeconds,
+      "OTP_RESEND_COOLDOWN",
+    );
+  }
+
+  // The Play reviewer credential is reserved and activated in Redis, but is
+  // deliberately not sent through Fast2SMS, matching the existing behaviour.
+  if (playReviewOtp) {
+    let deliveryState: Awaited<ReturnType<typeof markCustomerOtpDelivery>>;
+    try {
+      deliveryState = await markCustomerOtpDelivery(
+        normalizedPhone,
+        requestId,
+        "delivered",
+      );
+    } catch {
+      throw new CustomerOtpSendError(
+        "OTP service is temporarily unavailable. Please try again shortly.",
+        503,
+        undefined,
+        "OTP_REDIS_UNAVAILABLE",
+      );
+    }
+    if (deliveryState === "superseded") {
+      throw new CustomerOtpSendError(
+        "This OTP request was superseded. Please request a new OTP.",
+        503,
+        undefined,
+        "OTP_DELIVERY_UNAVAILABLE",
       );
     }
 
-    throw new CustomerOtpSendError(
-      "Another OTP request is being processed. Please try again shortly.",
-      429,
-      1,
-    );
-  }
-
-  if (playReviewOtp) {
     return {
       customerId: customer._id.toString(),
       expiresInSeconds: Math.floor(OTP_TTL_MS / 1000),
-      resendAfterSeconds: Math.floor(
-        OTP_RESEND_COOLDOWN_MS / 1000,
-      ),
+      resendAfterSeconds: Math.floor(OTP_RESEND_COOLDOWN_MS / 1000),
     };
   }
 
@@ -505,7 +521,7 @@ export const sendOtp = async (
           1,
           Math.floor(OTP_TTL_MS / 60000),
         ),
-        otp_length: otp.length,
+        otp_length: 6,
         otp,
       },
       {
@@ -517,70 +533,84 @@ export const sendOtp = async (
       },
     );
 
-    // Some provider-side rejection responses can arrive with HTTP 200.
+    // Preserve Fast2SMS' existing response contract. A provider-side explicit
+    // rejection is definitive; a timeout/network/5xx result is ambiguous.
     if (response.data?.return === false) {
-      throw new Error("SMS provider rejected the OTP request");
+      const providerError = new Error("Fast2SMS rejected the OTP request");
+      Object.assign(providerError, { providerRejected: true });
+      throw providerError;
     }
-  } catch {
-    // Roll back only if this exact attempt is still current. A failed older
-    // request must never restore over a newer OTP or resurrect a consumed OTP.
-    const rollbackSet: Record<string, unknown> = {};
-    const rollbackUnset: Record<string, 1> = {};
-    const previousFields: Record<string, unknown> = {
-      otpHash: previousOtpState.otpHash,
-      otpExpiresAt: previousOtpState.otpExpiresAt,
-      otpLastSentAt: previousOtpState.otpLastSentAt,
-      otpAttempts: previousOtpState.otpAttempts,
-    };
-
-    for (const [field, value] of Object.entries(previousFields)) {
-      if (value === undefined) {
-        rollbackUnset[field] = 1;
-      } else {
-        rollbackSet[field] = value;
+  } catch (error) {
+    if (isDefiniteFast2SmsRejection(error)) {
+      try {
+        await rollbackCustomerOtpSend(
+          normalizedPhone,
+          requestId,
+        );
+      } catch {
+        throw new CustomerOtpSendError(
+          "OTP service is temporarily unavailable. Please try again shortly.",
+          503,
+          undefined,
+          "OTP_REDIS_UNAVAILABLE",
+        );
       }
+
+      throw new CustomerOtpSendError(
+        "Failed to send OTP. Please try again later.",
+        502,
+        undefined,
+        "OTP_DELIVERY_UNAVAILABLE",
+      );
     }
 
-    const rollbackUpdate = {
-      ...(Object.keys(rollbackSet).length > 0
-        ? { $set: rollbackSet }
-        : {}),
-      ...(Object.keys(rollbackUnset).length > 0
-        ? { $unset: rollbackUnset }
-        : {}),
-    } as Parameters<typeof Customer.updateOne>[1];
-
+    // A timeout or lost/5xx response does not prove that Fast2SMS rejected the
+    // message. Keep the new hash and cooldown, return a successful send flow,
+    // and let the customer enter the OTP if the provider delivered it.
+    let deliveryState: Awaited<ReturnType<typeof markCustomerOtpDelivery>> | null = null;
     try {
-      await Customer.updateOne(
-        {
-          _id: customer._id,
-          otpHash,
-          otpLastSentAt,
-          otpExpiresAt,
-        },
-        rollbackUpdate,
+      deliveryState = await markCustomerOtpDelivery(
+        normalizedPhone,
+        requestId,
+        "delivery_unknown",
       );
     } catch {
-      // Avoid logging provider responses or credentials. The conditional update
-      // prevents a stale rollback; a database failure is kept out of the API.
-      console.error(
-        "[Customer OTP] Failed to restore OTP state after SMS delivery failure.",
-      );
+      // The reservation was persisted before contacting Fast2SMS and remains
+      // verifiable while status is `sending`. Never roll it back here.
     }
 
-    throw new CustomerOtpSendError(
-      "Failed to send OTP. Please try again later.",
-      502,
+    const message = deliveryState === "superseded"
+      ? "We could not confirm delivery for this request. A newer OTP may have replaced it; use the most recently received code."
+      : "Delivery could not be confirmed. Enter the OTP if you received it; otherwise request a resend when the resend timer allows.";
+
+    return buildOtpSendResponse(customer, "delivery_unknown", message);
+  }
+
+  let deliveryState: Awaited<ReturnType<typeof markCustomerOtpDelivery>>;
+  try {
+    deliveryState = await markCustomerOtpDelivery(
+      normalizedPhone,
+      requestId,
+      "delivered",
+    );
+  } catch {
+    // Fast2SMS has acknowledged the SMS. The original Redis reservation/hash
+    // is still present and verification accepts it while status is `sending`.
+    return buildOtpSendResponse(
+      customer,
+      "delivery_unknown",
+      "Fast2SMS accepted the request, but delivery status could not be confirmed. Enter the OTP if received; otherwise request a resend when permitted.",
+    );
+  }
+  if (deliveryState === "superseded") {
+    return buildOtpSendResponse(
+      customer,
+      "delivery_unknown",
+      "A newer OTP request replaced this request. Use the most recently received OTP.",
     );
   }
 
-  return {
-    customerId: customer._id.toString(),
-    expiresInSeconds: Math.floor(OTP_TTL_MS / 1000),
-    resendAfterSeconds: Math.floor(
-      OTP_RESEND_COOLDOWN_MS / 1000,
-    ),
-  };
+  return buildOtpSendResponse(customer, "delivered");
 };
 
 export const verifyOtp = async (
@@ -588,151 +618,288 @@ export const verifyOtp = async (
   otp: string,
   deviceId?: string,
 ) => {
-  const normalizedPhone =
-    normalizePhone(phone);
+  const normalizedPhone = normalizePhone(phone);
 
-  const customer =
-    await Customer.findOne({
-      phone: normalizedPhone,
-    }).select(
-      "+otpHash +otpExpiresAt +otpLastSentAt +otpAttempts",
+  if (!/^\d{6}$/.test(otp.trim())) {
+    throw new CustomerOtpVerificationError(
+      "OTP must be exactly 6 digits.",
+      "OTP_INVALID_FORMAT",
+      400,
     );
+  }
+
+  const customer = await Customer.findOne({
+    phone: normalizedPhone,
+  });
 
   if (!customer) {
-    throw new Error(
-      "Customer account not found",
-    );
+    // Even when the Customer document no longer exists, OTP-specific missing
+    // and expiry responses are derived from Redis, never legacy Mongo fields.
+    let otpState: Awaited<ReturnType<typeof inspectCustomerOtp>>;
+    try {
+      otpState = await inspectCustomerOtp(normalizedPhone);
+    } catch (error) {
+      if (error instanceof RedisOtpUnavailableError) {
+        throw new CustomerOtpVerificationError(
+          "OTP service is temporarily unavailable. Please try again shortly.",
+          "OTP_REDIS_UNAVAILABLE",
+          503,
+        );
+      }
+      throw error;
+    }
+
+    if (otpState === "missing") {
+      throw new CustomerOtpVerificationError(
+        "OTP not requested",
+        "OTP_NOT_REQUESTED",
+      );
+    }
+    if (otpState === "expired") {
+      throw new CustomerOtpVerificationError(
+        "OTP expired. Please request a new OTP.",
+        "OTP_EXPIRED",
+      );
+    }
+
+    throw new Error("Customer account not found");
   }
 
   if (!customer.active) {
-    throw new Error(
-      "Customer account is inactive",
-    );
+    throw new Error("Customer account is inactive");
   }
 
-  if (
-    !customer.otpHash ||
-    !customer.otpExpiresAt
-  ) {
-    throw new Error(
-      "OTP not requested",
-    );
-  }
+  const claimId = crypto.randomUUID();
+  let claim: Awaited<ReturnType<typeof claimCustomerOtp>>;
 
-  if (
-    customer.otpExpiresAt.getTime() <=
-    Date.now()
-  ) {
-    throw new Error(
-      "OTP expired. Please request a new OTP",
-    );
-  }
-
-  const currentAttempts =
-    customer.otpAttempts ?? 0;
-
-  if (
-    currentAttempts >=
-    OTP_MAX_ATTEMPTS
-  ) {
-    throw new Error(
-      "Too many invalid OTP attempts. Please request a new OTP",
-    );
-  }
-
-  if (
-    hashValue(otp.trim()) !==
-    customer.otpHash
-  ) {
-    customer.otpAttempts =
-      currentAttempts + 1;
-
-    await customer.save();
-
-    const remaining =
-      Math.max(
-        0,
-        OTP_MAX_ATTEMPTS -
-          customer.otpAttempts,
+  try {
+    claim = await claimCustomerOtp({
+      normalizedPhone,
+      otpHash: hashCustomerOtp(otp.trim()),
+      claimId,
+      maxAttempts: OTP_MAX_ATTEMPTS,
+    });
+  } catch (error) {
+    if (error instanceof RedisOtpUnavailableError) {
+      throw new CustomerOtpVerificationError(
+        "OTP service is temporarily unavailable. Please try again shortly.",
+        "OTP_REDIS_UNAVAILABLE",
+        503,
       );
-
-    throw new Error(
-      `Invalid OTP. ${remaining} attempt(s) remaining`,
-    );
+    }
+    throw error;
   }
 
-  /*
-   * OTP is single-use.
-   */
-  customer.otpHash =
-    undefined;
+  switch (claim.status) {
+    case "missing":
+      throw new CustomerOtpVerificationError(
+        "OTP not requested",
+        "OTP_NOT_REQUESTED",
+      );
+    case "expired":
+      throw new CustomerOtpVerificationError(
+        "OTP expired. Please request a new OTP.",
+        "OTP_EXPIRED",
+      );
+    case "invalid":
+      throw new CustomerOtpVerificationError(
+        `Invalid OTP. ${claim.remainingAttempts} attempt(s) remaining`,
+        "OTP_INVALID",
+      );
+    case "max_attempts":
+      throw new CustomerOtpVerificationError(
+        "Too many invalid OTP attempts. Please request a new OTP",
+        "OTP_MAX_ATTEMPTS_EXCEEDED",
+      );
+    case "already_claimed":
+      throw new CustomerOtpVerificationError(
+        "OTP verification is already being processed. Please request a new OTP if you do not get signed in.",
+        "OTP_VERIFICATION_IN_PROGRESS",
+      );
+    case "consumed":
+      throw new CustomerOtpVerificationError(
+        "This OTP has already been used. Please request a new OTP.",
+        "OTP_ALREADY_CONSUMED",
+      );
+    case "claimed":
+      break;
+  }
 
-  customer.otpExpiresAt =
-    undefined;
+  const claimLeaseMs = getCustomerOtpClaimLeaseMs();
+  // Fence session revocation to sessions that existed when this verifier
+  // obtained its claim. A paused/stale worker must never revoke a session
+  // created by a later verification after its lease has been recovered.
+  const sessionRevocationCutoff = new Date();
+  let sessionWriteStarted = false;
+  let claimHeartbeatBusy = false;
+  const heartbeat = setInterval(() => {
+    if (claimHeartbeatBusy) return;
+    claimHeartbeatBusy = true;
+    void renewCustomerOtpClaim(
+      normalizedPhone,
+      claim.requestId,
+      claimId,
+      claimLeaseMs,
+    )
+      .catch(() => undefined)
+      .finally(() => {
+        claimHeartbeatBusy = false;
+      });
+  }, Math.max(1_000, Math.floor(claimLeaseMs / 3)));
 
-  customer.otpLastSentAt =
-    undefined;
-
-  customer.otpAttempts =
-    0;
-
-  await customer.save();
-
-  /*
-   * Revoke previously active customer
-   * sessions before creating a fresh session.
-   */
-  await CustomerSession.updateMany(
-    {
-      customerId:
-        customer._id,
-      revokedAt: null,
-    },
-    {
-      $set: {
-        revokedAt:
-          new Date(),
-      },
-    },
-  );
-
-  const refreshToken =
-    generateRefreshToken();
-
-  await CustomerSession.create({
-    customerId:
-      customer._id,
-
-    refreshTokenHash:
-      hashValue(refreshToken),
-
-    deviceId:
-      deviceId?.trim() ||
-      undefined,
-
-    expiresAt:
-      getRefreshExpiry(),
-
-    revokedAt:
-      null,
-
-    lastUsedAt:
-      new Date(),
-  });
-
-  return {
-    accessToken:
-      createAccessToken(
-        customer._id.toString(),
-      ),
-
-    refreshToken,
-
-    customer:
-      getCustomerResponse(
-        customer,
-      ),
+  const assertClaimOwnership = async (): Promise<void> => {
+    // A direct renewal proves this claim is still live and has not been
+    // atomically recovered by another verifier.
+    const renewed = await renewCustomerOtpClaim(
+      normalizedPhone,
+      claim.requestId,
+      claimId,
+      claimLeaseMs,
+    );
+    if (!renewed) {
+      throw new CustomerOtpVerificationError(
+        "OTP verification is being recovered by another request. Please try again shortly.",
+        "OTP_VERIFICATION_IN_PROGRESS",
+        409,
+      );
+    }
   };
+
+  try {
+    /*
+     * Renew before touching sessions. The update excludes this OTP request's
+     * session so a recovered verifier cannot revoke an already-created,
+     * idempotent session from a previous interrupted attempt.
+     */
+    await assertClaimOwnership();
+    await CustomerSession.updateMany(
+      {
+        customerId: customer._id,
+        revokedAt: null,
+        otpRequestId: { $ne: claim.requestId },
+        createdAt: { $lte: sessionRevocationCutoff },
+      },
+      {
+        $set: {
+          revokedAt: new Date(),
+        },
+      },
+    );
+
+    await assertClaimOwnership();
+    const refreshToken = generateOtpRefreshToken(
+      claim.requestId,
+      customer._id.toString(),
+    );
+    const sessionFields = {
+      customerId: customer._id,
+      refreshTokenHash: hashValue(refreshToken),
+      deviceId: deviceId?.trim() || undefined,
+      expiresAt: getRefreshExpiry(),
+      revokedAt: null,
+      lastUsedAt: new Date(),
+      otpRequestId: claim.requestId,
+    };
+
+    // Unique sparse otpRequestId plus a deterministic refresh token makes
+    // retries after an uncertain Mongo write find the same session.
+    sessionWriteStarted = true;
+    let otpSession: InstanceType<typeof CustomerSession> | null = null;
+    try {
+      otpSession = await CustomerSession.findOneAndUpdate(
+        { otpRequestId: claim.requestId },
+        { $setOnInsert: sessionFields },
+        { upsert: true, new: true, setDefaultsOnInsert: true },
+      );
+    } catch (error) {
+      const duplicateKey =
+        typeof error === "object" &&
+        error !== null &&
+        "code" in error &&
+        (error as { code?: unknown }).code === 11000;
+      if (!duplicateKey) throw error;
+      otpSession = await CustomerSession.findOne({
+        otpRequestId: claim.requestId,
+      });
+      if (!otpSession) throw error;
+    }
+
+    if (
+      !otpSession ||
+      String(otpSession.customerId) !== customer._id.toString() ||
+      otpSession.refreshTokenHash !== hashValue(refreshToken)
+    ) {
+      throw new Error("Unable to recover the OTP authentication session");
+    }
+
+    // Revalidate ownership immediately before finalization. A delayed worker
+    // cannot return tokens after its lease has expired or another verifier has
+    // atomically recovered the claim.
+    await assertClaimOwnership();
+
+    // Create the access credential before consuming the OTP. If JWT signing
+    // fails, the claim remains recoverable rather than consuming the code.
+    const accessToken = createAccessToken(customer._id.toString());
+    let finalized = false;
+    try {
+      finalized = await finalizeCustomerOtpClaim(
+        normalizedPhone,
+        claim.requestId,
+        claimId,
+      );
+    } catch (error) {
+      if (!(error instanceof RedisOtpUnavailableError)) throw error;
+      // Finalization is idempotent for the exact same claimId. If Redis ran
+      // the script but its response was lost, a retry observes the consumed
+      // marker; if it did not run, the same live claim can still finalize.
+      finalized = await finalizeCustomerOtpClaim(
+        normalizedPhone,
+        claim.requestId,
+        claimId,
+      );
+    }
+
+    if (!finalized) {
+      throw new CustomerOtpVerificationError(
+        "OTP verification is being recovered. Please retry verification shortly.",
+        "OTP_VERIFICATION_IN_PROGRESS",
+        503,
+      );
+    }
+
+    return {
+      accessToken,
+      refreshToken,
+      customer: getCustomerResponse(customer),
+    };
+  } catch (error) {
+    // Failures before the Mongo session upsert are confirmed pre-session
+    // failures: release only this exact claim. Once an upsert was attempted,
+    // its commit may be ambiguous; let the bounded lease recover it.
+    if (!sessionWriteStarted || isConfirmedPreSessionWriteFailure(error)) {
+      try {
+        await releaseCustomerOtpClaim(
+          normalizedPhone,
+          claim.requestId,
+          claimId,
+        );
+      } catch {
+        // The lease provides bounded recovery if Redis cannot be reached.
+      }
+    }
+
+    if (error instanceof RedisOtpUnavailableError) {
+      throw new CustomerOtpVerificationError(
+        "OTP service is temporarily unavailable. Please try again shortly.",
+        "OTP_REDIS_UNAVAILABLE",
+        503,
+      );
+    }
+
+    throw error;
+  } finally {
+    clearInterval(heartbeat);
+  }
 };
 
 export const refreshSession =
