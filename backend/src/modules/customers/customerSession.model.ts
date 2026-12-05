@@ -10,6 +10,8 @@ export interface ICustomerSession
   extends Document {
   customerId: Types.ObjectId;
   refreshTokenHash: string;
+  /** Stable OTP request identity for retry-safe session creation. */
+  otpRequestId?: string;
   deviceId?: string;
   expiresAt: Date;
   revokedAt?: Date | null;
@@ -33,6 +35,12 @@ const customerSessionSchema =
         required: true,
         unique: true,
         index: true,
+      },
+
+      otpRequestId: {
+        type: String,
+        unique: true,
+        sparse: true,
       },
 
       deviceId: {
@@ -70,3 +78,14 @@ const CustomerSession: Model<ICustomerSession> =
   );
 
 export default CustomerSession;
+/** Ensure the OTP idempotency constraint exists even when Mongoose autoIndex is disabled. */
+export const ensureOtpRequestSessionIndex = async (): Promise<void> => {
+  await CustomerSession.collection.createIndex(
+    { otpRequestId: 1 },
+    {
+      unique: true,
+      sparse: true,
+      name: "otpRequestId_1",
+    },
+  );
+};
