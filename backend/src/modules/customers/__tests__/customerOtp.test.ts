@@ -24,32 +24,32 @@ import {
   getCustomerOtpRedisRetentionSeconds,
 } from "../customerOtp.redis.js";
 import {
-  formatFourDigitOtp,
+  formatSixDigitOtp,
   generateCustomerOtp,
   hashCustomerOtp,
   deriveCustomerOtpRefreshToken,
   isDefiniteFast2SmsRejection,
 } from "../customerOtp.utils.js";
 
-test("four-digit OTP formatting preserves leading zeroes", () => {
-  assert.equal(formatFourDigitOtp(0), "0000");
-  assert.equal(formatFourDigitOtp(46), "0046");
-  assert.equal(formatFourDigitOtp(382), "0382");
-  assert.equal(formatFourDigitOtp(9_999), "9999");
-  assert.throws(() => formatFourDigitOtp(10_000), RangeError);
+test("six-digit OTP formatting preserves leading zeroes", () => {
+  assert.equal(formatSixDigitOtp(0), "000000");
+  assert.equal(formatSixDigitOtp(46), "000046");
+  assert.equal(formatSixDigitOtp(382), "000382");
+  assert.equal(formatSixDigitOtp(999_999), "999999");
+  assert.throws(() => formatSixDigitOtp(1_000_000), RangeError);
 });
 
-test("secure OTP generator always returns exactly four numeric digits", () => {
+test("secure OTP generator always returns exactly six numeric digits", () => {
   for (let index = 0; index < 1_000; index += 1) {
-    assert.match(generateCustomerOtp(), /^\d{4}$/);
+    assert.match(generateCustomerOtp(), /^\d{6}$/);
   }
 });
 
 test("OTP hash is SHA-256 and does not store the plaintext code", () => {
-  const hash = hashCustomerOtp("0046");
+  const hash = hashCustomerOtp("000046");
   assert.match(hash, /^[a-f0-9]{64}$/);
-  assert.notEqual(hash, "0046");
-  assert.equal(hash, crypto.createHash("sha256").update("0046").digest("hex"));
+  assert.notEqual(hash, "000046");
+  assert.equal(hash, crypto.createHash("sha256").update("000046").digest("hex"));
 });
 
 test("Indian phone variants normalize to the same canonical Redis suffix", () => {
@@ -181,7 +181,7 @@ test(
       const sends = await Promise.all([
         reserveCustomerOtpSend({
           normalizedPhone: phones[0],
-          otpHash: hashCustomerOtp("0382"),
+          otpHash: hashCustomerOtp("000382"),
           expiresAt: Date.now() + 300_000,
           requestId: firstSendRequestId,
           cooldownMs: 30_000,
@@ -214,7 +214,7 @@ test(
         Array.from({ length: 5 }, () =>
           claimCustomerOtp({
             normalizedPhone: phones[0],
-            otpHash: hashCustomerOtp("0000"),
+            otpHash: hashCustomerOtp("000000"),
             claimId: randomUUID(),
             maxAttempts: 5,
           }),
@@ -237,7 +237,7 @@ test(
       const claimRequestId = randomUUID();
       await reserveCustomerOtpSend({
         normalizedPhone: phones[1],
-        otpHash: hashCustomerOtp("0046"),
+        otpHash: hashCustomerOtp("000046"),
         expiresAt: Date.now() + 300_000,
         requestId: claimRequestId,
         cooldownMs: 0,
@@ -246,13 +246,13 @@ test(
       const concurrentClaims = await Promise.all([
         claimCustomerOtp({
           normalizedPhone: phones[1],
-          otpHash: hashCustomerOtp("0046"),
+          otpHash: hashCustomerOtp("000046"),
           claimId: randomUUID(),
           maxAttempts: 5,
         }),
         claimCustomerOtp({
           normalizedPhone: phones[1],
-          otpHash: hashCustomerOtp("0046"),
+          otpHash: hashCustomerOtp("000046"),
           claimId: randomUUID(),
           maxAttempts: 5,
         }),
@@ -279,7 +279,7 @@ test(
       assert.equal(
         (await claimCustomerOtp({
           normalizedPhone: phones[1],
-          otpHash: hashCustomerOtp("0046"),
+          otpHash: hashCustomerOtp("000046"),
           claimId: randomUUID(),
           maxAttempts: 5,
         })).status,
@@ -322,7 +322,7 @@ test(
       assert.equal(
         (await claimCustomerOtp({
           normalizedPhone: phones[3],
-          otpHash: hashCustomerOtp("0000"),
+          otpHash: hashCustomerOtp("000000"),
           claimId: randomUUID(),
           maxAttempts: 5,
         })).status,
@@ -332,7 +332,7 @@ test(
       // A delayed failure from an old send cannot roll back a newer request.
       await reserveCustomerOtpSend({
         normalizedPhone: phones[4],
-        otpHash: hashCustomerOtp("0382"),
+        otpHash: hashCustomerOtp("000382"),
         expiresAt: Date.now() + 300_000,
         requestId: "older-request",
         cooldownMs: 0,
@@ -358,7 +358,7 @@ test(
       const leaseRequestId = randomUUID();
       await reserveCustomerOtpSend({
         normalizedPhone: phones[5],
-        otpHash: hashCustomerOtp("0046"),
+        otpHash: hashCustomerOtp("000046"),
         expiresAt: Date.now() + 300_000,
         requestId: leaseRequestId,
         cooldownMs: 0,
@@ -368,7 +368,7 @@ test(
       const firstClaimAt = Date.now();
       const firstClaim = await claimCustomerOtp({
         normalizedPhone: phones[5],
-        otpHash: hashCustomerOtp("0046"),
+        otpHash: hashCustomerOtp("000046"),
         claimId: firstClaimId,
         now: firstClaimAt,
         maxAttempts: 5,
@@ -379,7 +379,7 @@ test(
       assert.equal(
         (await claimCustomerOtp({
           normalizedPhone: phones[5],
-          otpHash: hashCustomerOtp("0046"),
+          otpHash: hashCustomerOtp("000046"),
           claimId: randomUUID(),
           now: Date.now(),
           maxAttempts: 5,
@@ -390,7 +390,7 @@ test(
       const secondClaimId = randomUUID();
       const recoveredClaim = await claimCustomerOtp({
         normalizedPhone: phones[5],
-        otpHash: hashCustomerOtp("0046"),
+        otpHash: hashCustomerOtp("000046"),
         claimId: secondClaimId,
         now: Date.now() + 2_000,
         maxAttempts: 5,
@@ -406,7 +406,7 @@ test(
       const unknownDeliveryRequestId = randomUUID();
       await reserveCustomerOtpSend({
         normalizedPhone: phones[7],
-        otpHash: hashCustomerOtp("0382"),
+        otpHash: hashCustomerOtp("000382"),
         expiresAt: Date.now() + 300_000,
         requestId: unknownDeliveryRequestId,
         cooldownMs: 0,
@@ -417,12 +417,12 @@ test(
       );
       const unknownDeliveryRecord = JSON.parse((await redis.get(keys[7])) ?? "{}");
       assert.equal(unknownDeliveryRecord.status, "delivery_unknown");
-      assert.equal(unknownDeliveryRecord.otpHash, hashCustomerOtp("0382"));
+      assert.equal(unknownDeliveryRecord.otpHash, hashCustomerOtp("000382"));
       assert.equal(Object.hasOwn(unknownDeliveryRecord, "otp"), false);
       assert.equal(
         (await claimCustomerOtp({
           normalizedPhone: phones[7],
-          otpHash: hashCustomerOtp("0382"),
+          otpHash: hashCustomerOtp("000382"),
           claimId: randomUUID(),
           maxAttempts: 5,
         })).status,
@@ -473,7 +473,7 @@ test(
       // Redis EX retention removes the key after its independent retention period.
       await reserveCustomerOtpSend({
         normalizedPhone: phones[6],
-        otpHash: hashCustomerOtp("0382"),
+        otpHash: hashCustomerOtp("000382"),
         expiresAt: Date.now() + 300_000,
         requestId: randomUUID(),
         cooldownMs: 0,

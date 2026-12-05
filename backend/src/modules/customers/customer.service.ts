@@ -148,9 +148,9 @@ const getPlayReviewOtp = (
     return null;
   }
 
-  if (!/^\d{4}$/.test(configuredOtp)) {
+  if (!/^\d{6}$/.test(configuredOtp)) {
     throw new Error(
-      "PLAY_REVIEW_OTP must be exactly 4 digits.",
+      "PLAY_REVIEW_OTP must be exactly 6 digits.",
     );
   }
 
@@ -521,7 +521,7 @@ export const sendOtp = async (
           1,
           Math.floor(OTP_TTL_MS / 60000),
         ),
-        otp_length: 4,
+        otp_length: 6,
         otp,
       },
       {
@@ -620,9 +620,9 @@ export const verifyOtp = async (
 ) => {
   const normalizedPhone = normalizePhone(phone);
 
-  if (!/^\d{4}$/.test(otp.trim())) {
+  if (!/^\d{6}$/.test(otp.trim())) {
     throw new CustomerOtpVerificationError(
-      "OTP must be exactly 4 digits.",
+      "OTP must be exactly 6 digits.",
       "OTP_INVALID_FORMAT",
       400,
     );

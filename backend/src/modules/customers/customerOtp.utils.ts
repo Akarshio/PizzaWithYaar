@@ -1,15 +1,15 @@
 import crypto from "node:crypto";
 
-export const formatFourDigitOtp = (value: number): string => {
-  if (!Number.isInteger(value) || value < 0 || value > 9_999) {
-    throw new RangeError("OTP random value must be between 0 and 9999");
+export const formatSixDigitOtp = (value: number): string => {
+  if (!Number.isInteger(value) || value < 0 || value > 999_999) {
+    throw new RangeError("OTP random value must be between 0 and 999999");
   }
 
-  return value.toString().padStart(4, "0");
+  return value.toString().padStart(6, "0");
 };
 
 export const generateCustomerOtp = (): string =>
-  formatFourDigitOtp(crypto.randomInt(0, 10_000));
+  formatSixDigitOtp(crypto.randomInt(0, 1_000_000));
 
 export const hashCustomerOtp = (otp: string): string =>
   crypto.createHash("sha256").update(otp).digest("hex");
