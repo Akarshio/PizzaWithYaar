@@ -2,7 +2,7 @@ import mongoose from 'mongoose';
 import type {Response} from 'express';
 import type {AuthenticatedAdminRequest} from '../admin/adminAuth.middleware.js';
 import {buildMyFeedDatePeriods, MyFeedDateRangeError, type MyFeedPreset} from '../my-feed/myFeedDateRange.js';
-import {getKitchenEfficiencyReport} from './kitchenEfficiency.service.js';
+import {getKitchenEfficiencyReport, KitchenEfficiencyDisabledError} from './kitchenEfficiency.service.js';
 
 const ALLOWED_PRESETS: MyFeedPreset[] = [
   'today_so_far',
@@ -78,6 +78,10 @@ export const getKitchenEfficiencyReportController = async (
 
     res.status(200).json({success: true, data: report});
   } catch (error) {
+    if (error instanceof KitchenEfficiencyDisabledError) {
+      res.status(503).json({success: false, code: error.code, message: error.message});
+      return;
+    }
     if (error instanceof MyFeedDateRangeError) {
       res.status(error.statusCode).json({success: false, message: error.message});
       return;

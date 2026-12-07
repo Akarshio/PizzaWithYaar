@@ -1,6 +1,6 @@
-import mongoose from 'mongoose';
+import mongoose, {type QueryFilter} from 'mongoose';
 import type {IOrder} from '../orders/order.model.js';
-import {KitchenOrderLifecycle} from './kitchenOrderLifecycle.model.js';
+import {KitchenOrderLifecycle, type IKitchenOrderLifecycle} from './kitchenOrderLifecycle.model.js';
 import {KitchenOrderStatusHistory, type KitchenOrderAction, type KitchenOrderStatus} from './kitchenOrderStatusHistory.model.js';
 import {
   buildMyFeedDatePeriods,
@@ -50,6 +50,16 @@ const isEligibleOrder = (
 
 const isKitchenEfficiencyEnabled = () =>
   String(process.env.KITCHEN_EFFICIENCY_ENABLED ?? 'true').trim().toLowerCase() !== 'false';
+const isAnalyticsDiagnosticsEnabled = () =>
+  String(process.env.ANALYTICS_DIAGNOSTICS_ENABLED ?? '').trim().toLowerCase() === 'true';
+
+export class KitchenEfficiencyDisabledError extends Error {
+  statusCode = 503;
+  code = 'KITCHEN_EFFICIENCY_DISABLED';
+  constructor() {
+    super('Kitchen Efficiency lifecycle recording is disabled by KITCHEN_EFFICIENCY_ENABLED=false');
+  }
+}
 
 const validDate = (value: unknown): Date | null => {
   const date = value instanceof Date ? value : value ? new Date(value as string) : null;
@@ -89,7 +99,10 @@ export const observeKitchenOrderLifecycle = (
           source: typeof order?.source === 'string' ? order.source : 'missing',
           fulfillmentType: typeof order?.fulfillmentType === 'string' ? order.fulfillmentType : 'missing',
           hasOrderIdentity: Boolean(order?._id),
+          orderIdSuffix: order?._id ? String(order._id).slice(-4) : null,
           hasOutlet: Boolean(order?.outletId),
+          outletSuffix: order?.outletId ? String(order.outletId).slice(-4) : null,
+          orderCreatedAt: validDate(order?.createdAt)?.toISOString() ?? null,
         });
         return;
       }
@@ -120,28 +133,34 @@ export const observeKitchenOrderLifecycle = (
         fulfillmentType: order.fulfillmentType as 'delivery' | 'takeaway',
       };
 
-      try {
-        await KitchenOrderLifecycle.updateOne(
-          {orderObjectId},
-          {$setOnInsert: identity},
-          {upsert: true},
-        );
-      } catch (error) {
-        if (!error || typeof error !== 'object' || (error as {code?: number}).code !== 11000) {
-          throw error;
-        }
-      }
-
       // Never invent an operational timestamp here. Every caller supplies the
-      // timestamp captured by the successful server-side operation. acceptOrder
-      // passes acceptedAt because that same atomic write changes status to preparing;
-      // direct status updates pass their own transitionAt instead.
+      // timestamp captured by the successful server-side operation. Validate
+      // it before creating the lifecycle identity to avoid empty placeholder rows.
       const eventDate = validDate(
         occurredAt ?? (event === 'completed' ? order.completedAt : null),
       );
       if (!eventDate) {
-        console.warn('[KITCHEN_EFFICIENCY] observer_skipped', {event, reason: 'missing_or_invalid_server_transition_timestamp'});
+        console.warn('[KITCHEN_EFFICIENCY] observer_skipped', {
+          event,
+          reason: 'missing_or_invalid_server_transition_timestamp',
+          orderIdSuffix: String(order._id).slice(-4),
+          outletSuffix: String(order.outletId).slice(-4),
+        });
         return;
+      }
+
+      let lifecycleIdentityInserted = false;
+      try {
+        const lifecycleIdentityWrite = await KitchenOrderLifecycle.updateOne(
+          {orderObjectId},
+          {$setOnInsert: identity},
+          {upsert: true},
+        );
+        lifecycleIdentityInserted = Number(lifecycleIdentityWrite.upsertedCount ?? 0) > 0;
+      } catch (error) {
+        if (!error || typeof error !== 'object' || (error as {code?: number}).code !== 11000) {
+          throw error;
+        }
       }
 
       const derivedAction: KitchenOrderAction | undefined =
@@ -223,7 +242,11 @@ export const observeKitchenOrderLifecycle = (
         event,
         action: derivedAction ?? transition?.action ?? 'unknown',
         status: transition?.newStatus ?? 'unknown',
-        outletVerified: true,
+        orderIdSuffix: String(order._id).slice(-4),
+        outletSuffix: String(order.outletId).slice(-4),
+        orderCreatedAt: order.createdAt.toISOString(),
+        lifecycleIdentityInserted,
+        outletIdValid: true,
         source: 'customer_app',
         featureFlagEnabled: true,
         fulfillmentType: order.fulfillmentType,
@@ -236,8 +259,12 @@ export const observeKitchenOrderLifecycle = (
     } catch (error) {
       console.warn('[KITCHEN_EFFICIENCY] observer_persistence_failed', {
         event,
+        orderIdSuffix: order?._id ? String(order._id).slice(-4) : null,
+        outletSuffix: order?.outletId ? String(order.outletId).slice(-4) : null,
         reason: error instanceof Error ? error.message.slice(0, 240) : 'Unknown persistence failure',
         databaseName: mongoose.connection.name || 'unknown',
+        lifecycleCollection: KitchenOrderLifecycle.collection.name,
+        historyCollection: KitchenOrderStatusHistory.collection.name,
       });
     }
   })();
@@ -285,6 +312,12 @@ export interface KitchenEfficiencyReport {
   };
   current: KitchenEfficiencyAggregate;
   previous: KitchenEfficiencyAggregate;
+  diagnostics: {
+    recordingEnabled: boolean;
+    diagnosticsEnabled: boolean;
+    current: KitchenFilterDiagnostics | null;
+    previous: KitchenFilterDiagnostics | null;
+  };
 }
 
 type AggregateRow = {
@@ -347,18 +380,110 @@ const groupStage = (groupByMode: boolean) => ({
   },
 });
 
+type KitchenFilterDiagnostics = {
+  totalLifecycleDocuments: number;
+  documentsMatchingOutlet: number;
+  documentsMatchingCustomerAppSource: number;
+  documentsMatchingDeliveryOrTakeaway: number;
+  documentsWithValidOrderCreatedAt: number;
+  documentsInsideSelectedPeriod: number;
+  documentsWithValidPreparingAt: number;
+  documentsWithValidReadyAt: number;
+  documentsWithValidHandedOverAt: number;
+  documentsWithValidCustomerHandoverAt: number;
+};
+
+type KitchenAggregateRangeResult = {
+  summary: AggregateRow | null;
+  byMode: AggregateRow[];
+  diagnostics: KitchenFilterDiagnostics | null;
+};
+
 const aggregateRange = async (
   startAt: Date,
   endAt: Date,
   outletId: string | null,
-): Promise<{summary: AggregateRow | null; byMode: AggregateRow[]}> => {
-  const match: Record<string, unknown> = {
-    source: 'customer_app',
+  includeDiagnostics = true,
+): Promise<KitchenAggregateRangeResult> => {
+  const outletMatch: QueryFilter<IKitchenOrderLifecycle> = outletId
+    ? {outletId: new mongoose.Types.ObjectId(outletId)}
+    : {};
+  const customerSourceMatch: QueryFilter<IKitchenOrderLifecycle> = {...outletMatch, source: 'customer_app'};
+  const supportedModeMatch: QueryFilter<IKitchenOrderLifecycle> = {
+    ...customerSourceMatch,
     fulfillmentType: {$in: ['delivery', 'takeaway']},
+  };
+  const validCreatedAtMatch: QueryFilter<IKitchenOrderLifecycle> = {
+    ...supportedModeMatch,
+    orderCreatedAt: {$type: 'date'},
+  };
+  const selectedPeriodMatch: QueryFilter<IKitchenOrderLifecycle> = {
+    ...supportedModeMatch,
     orderCreatedAt: {$gte: startAt, $lt: endAt},
+  };
+
+  // Progressive, count-only diagnostics isolate the first filter that drops
+  // records. They run for the active report period only; previous-period
+  // comparison does not issue another full set of collection counts.
+  let diagnostics: KitchenFilterDiagnostics | null = null;
+  if (includeDiagnostics) {
+    const preparingAtMatch: QueryFilter<IKitchenOrderLifecycle> = {
+      ...selectedPeriodMatch,
+      preparingAt: {$type: 'date'},
+    };
+    const readyAtMatch: QueryFilter<IKitchenOrderLifecycle> = {
+      ...preparingAtMatch,
+      readyAt: {$type: 'date'},
+    };
+    const handedOverAtMatch: QueryFilter<IKitchenOrderLifecycle> = {
+      ...preparingAtMatch,
+      handedOverAt: {$type: 'date'},
+    };
+    const customerHandoverAtMatch: QueryFilter<IKitchenOrderLifecycle> = {
+      ...preparingAtMatch,
+      customerHandoverAt: {$type: 'date'},
+    };
+    const [
+      totalLifecycleDocuments,
+      documentsMatchingOutlet,
+      documentsMatchingCustomerAppSource,
+      documentsMatchingDeliveryOrTakeaway,
+      documentsWithValidOrderCreatedAt,
+      documentsInsideSelectedPeriod,
+      documentsWithValidPreparingAt,
+      documentsWithValidReadyAt,
+      documentsWithValidHandedOverAt,
+      documentsWithValidCustomerHandoverAt,
+    ] = await Promise.all([
+      KitchenOrderLifecycle.countDocuments({}),
+      KitchenOrderLifecycle.countDocuments(outletMatch),
+      KitchenOrderLifecycle.countDocuments(customerSourceMatch),
+      KitchenOrderLifecycle.countDocuments(supportedModeMatch),
+      KitchenOrderLifecycle.countDocuments(validCreatedAtMatch),
+      KitchenOrderLifecycle.countDocuments(selectedPeriodMatch),
+      KitchenOrderLifecycle.countDocuments(preparingAtMatch),
+      KitchenOrderLifecycle.countDocuments(readyAtMatch),
+      KitchenOrderLifecycle.countDocuments(handedOverAtMatch),
+      KitchenOrderLifecycle.countDocuments(customerHandoverAtMatch),
+    ]);
+    diagnostics = {
+      totalLifecycleDocuments,
+      documentsMatchingOutlet,
+      documentsMatchingCustomerAppSource,
+      documentsMatchingDeliveryOrTakeaway,
+      documentsWithValidOrderCreatedAt,
+      documentsInsideSelectedPeriod,
+      documentsWithValidPreparingAt,
+      documentsWithValidReadyAt,
+      documentsWithValidHandedOverAt,
+      documentsWithValidCustomerHandoverAt,
+    };
+  }
+
+  const match: Record<string, unknown> = {
+    ...selectedPeriodMatch,
     preparingAt: {$type: 'date'},
   };
-  if (outletId) match.outletId = new mongoose.Types.ObjectId(outletId);
 
   const pipeline: any[] = [
     {$match: match},
@@ -389,6 +514,12 @@ const aggregateRange = async (
   const [result] = await KitchenOrderLifecycle.aggregate<FacetResult>(pipeline).allowDiskUse(true);
   const summary = result?.summary?.[0] ?? null;
   const byMode = result?.byMode ?? [];
+  if (!includeDiagnostics) {
+    console.info('[KITCHEN_EFFICIENCY] report_diagnostics_disabled', {
+      flag: 'ANALYTICS_DIAGNOSTICS_ENABLED',
+      diagnosticsEnabled: false,
+    });
+  }
   console.info('[KITCHEN_EFFICIENCY] report_aggregate_completed', {
     databaseName: mongoose.connection.name || 'unknown',
     lifecycleCollection: KitchenOrderLifecycle.collection.name,
@@ -400,8 +531,9 @@ const aggregateRange = async (
     eligibleOrders: Number(summary?.ordersStarted ?? 0),
     deliveryOrders: Number(byMode.find((row) => row._id === 'delivery')?.ordersStarted ?? 0),
     takeawayOrders: Number(byMode.find((row) => row._id === 'takeaway')?.ordersStarted ?? 0),
+    filterCounts: diagnostics,
   });
-  return {summary, byMode};
+  return {summary, byMode, diagnostics};
 };
 
 const emptyRow = (mode: 'delivery' | 'takeaway' | null): AggregateRow => ({
@@ -455,6 +587,7 @@ export const getKitchenEfficiencyReport = async (input: {
   customEndDate?: string;
   now?: Date;
 }): Promise<KitchenEfficiencyReport> => {
+  if (!isKitchenEfficiencyEnabled()) throw new KitchenEfficiencyDisabledError();
   const periods = buildMyFeedDatePeriods(
     input.preset,
     input.now ?? new Date(),
@@ -462,9 +595,12 @@ export const getKitchenEfficiencyReport = async (input: {
     input.customEndDate,
   );
 
+  const diagnosticsEnabled = isAnalyticsDiagnosticsEnabled();
   const [currentResult, previousResult] = await Promise.all([
-    aggregateRange(periods.current.startAt, periods.current.endAt, input.outletId),
-    aggregateRange(periods.comparison.startAt, periods.comparison.endAt, input.outletId),
+    aggregateRange(periods.current.startAt, periods.current.endAt, input.outletId, diagnosticsEnabled),
+    // Previous-period business metrics remain available, but progressive
+    // collection counts run only for the current reporting period.
+    aggregateRange(periods.comparison.startAt, periods.comparison.endAt, input.outletId, false),
   ]);
 
   return {
@@ -492,5 +628,11 @@ export const getKitchenEfficiencyReport = async (input: {
       summary: previousResult.summary,
       byMode: previousResult.byMode,
     }),
+    diagnostics: {
+      recordingEnabled: isKitchenEfficiencyEnabled(),
+      diagnosticsEnabled,
+      current: currentResult.diagnostics,
+      previous: previousResult.diagnostics,
+    },
   };
 };

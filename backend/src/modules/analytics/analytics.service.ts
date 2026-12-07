@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
-import mongoose from 'mongoose';
-import AnalyticsSession from './analyticsSession.model.js';
-import AnalyticsEvent, {type AnalyticsEventName} from './analyticsEvent.model.js';
+import mongoose, {type QueryFilter, type UpdateQuery} from 'mongoose';
+import AnalyticsSession, {type IAnalyticsSession} from './analyticsSession.model.js';
+import AnalyticsEvent, {type AnalyticsEventName, type IAnalyticsEvent} from './analyticsEvent.model.js';
 import OrderAnalyticsAttribution from './orderAnalyticsAttribution.model.js';
 import {Order} from '../orders/order.model.js';
 import {Outlet} from '../outlets/outlet.model.js';
@@ -12,6 +12,7 @@ import {PhoneNumberOffer} from '../phone-number-offers/phone-number-offer.model.
 import {buildMyFeedDatePeriods, type MyFeedPreset} from '../my-feed/myFeedDateRange.js';
 
 const isAnalyticsEnabled = () => String(process.env.ANALYTICS_ENABLED ?? 'true').trim().toLowerCase() !== 'false';
+const isAnalyticsDiagnosticsEnabled = () => String(process.env.ANALYTICS_DIAGNOSTICS_ENABLED ?? '').trim().toLowerCase() === 'true';
 const SESSION_INACTIVITY_TIMEOUT_MS = 30 * 60 * 1000;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const STAGE_EVENTS: AnalyticsEventName[] = [
@@ -143,39 +144,68 @@ const upsertSessionForActivity = async (
   if (!platform) throw new AnalyticsInputError('platform is invalid');
   const appVersion = requiredString(sessionInput.appVersion, 'appVersion', 80);
   const now = new Date();
+  const cutoff = new Date(now.getTime() - SESSION_INACTIVITY_TIMEOUT_MS);
   const verifiedCustomerId = customerId && mongoose.isValidObjectId(customerId)
     ? new mongoose.Types.ObjectId(customerId)
     : null;
 
-  const existing = await AnalyticsSession.findOne({analyticsSessionId});
-  if (existing && existing.anonymousId !== anonymousId) {
-    throw new AnalyticsInputError('Analytics session identity mismatch', 409);
-  }
-
-  if (existing) {
-    if (now.getTime() - new Date(existing.lastActivityAt).getTime() >= SESSION_INACTIVITY_TIMEOUT_MS) {
-      throw new AnalyticsInputError('Analytics session expired; create a new analytics session', 409);
-    }
-    existing.lastActivityAt = now;
-    existing.platform = platform;
-    existing.appVersion = appVersion;
-    existing.outletId = outletId;
-    if (verifiedCustomerId) existing.customerId = verifiedCustomerId;
-    await existing.save();
-    return;
-  }
-
-  await AnalyticsSession.create({
+  // One atomic conditional upsert prevents simultaneous app_open/home_impression
+  // requests for a brand-new session from racing through findOne + create.
+  // An expired or identity-mismatched record intentionally fails the filter;
+  // the unique analyticsSessionId index then lets us return the right 409.
+  const activeFilter = {
     analyticsSessionId,
     anonymousId,
-    customerId: verifiedCustomerId,
-    startedAt,
-    lastActivityAt: now,
-    source: 'customer_app',
-    platform,
-    appVersion,
-    outletId,
-  });
+    lastActivityAt: {$gt: cutoff},
+  };
+  const update: UpdateQuery<IAnalyticsSession> = {
+    $set: {
+      lastActivityAt: now,
+      platform,
+      appVersion,
+      outletId,
+      ...(verifiedCustomerId ? {customerId: verifiedCustomerId} : {}),
+    },
+    $setOnInsert: {
+      analyticsSessionId,
+      anonymousId,
+      startedAt,
+      source: 'customer_app' as const,
+    },
+  };
+  const options = {upsert: true, new: true, setDefaultsOnInsert: true, runValidators: true};
+
+  try {
+    const session = await AnalyticsSession.findOneAndUpdate(activeFilter, update, options);
+    if (session) return;
+    throw new AnalyticsInputError('Analytics session could not be created or updated', 409, 'ANALYTICS_SESSION_UPSERT_FAILED');
+  } catch (error: any) {
+    if (error?.code !== 11000) throw error;
+
+    // A concurrent first request may have inserted the unique session after
+    // this request evaluated the upsert filter. Re-read only to distinguish
+    // that legitimate race from an expired or mismatched session.
+    const existing = await AnalyticsSession.findOne({analyticsSessionId}).lean();
+    if (!existing) throw error;
+    if (existing.anonymousId !== anonymousId) {
+      throw new AnalyticsInputError('Analytics session identity mismatch', 409, 'ANALYTICS_SESSION_IDENTITY_MISMATCH');
+    }
+    if (now.getTime() - new Date(existing.lastActivityAt).getTime() >= SESSION_INACTIVITY_TIMEOUT_MS) {
+      throw new AnalyticsInputError('Analytics session expired; create a new analytics session', 409, 'ANALYTICS_SESSION_EXPIRED');
+    }
+
+    const racedUpdate = await AnalyticsSession.findOneAndUpdate(activeFilter, update, {
+      ...options,
+      upsert: false,
+    });
+    if (!racedUpdate) {
+      const latest = await AnalyticsSession.findOne({analyticsSessionId}).select({lastActivityAt: 1, anonymousId: 1}).lean();
+      if (latest?.anonymousId !== anonymousId) {
+        throw new AnalyticsInputError('Analytics session identity mismatch', 409, 'ANALYTICS_SESSION_IDENTITY_MISMATCH');
+      }
+      throw new AnalyticsInputError('Analytics session expired; create a new analytics session', 409, 'ANALYTICS_SESSION_EXPIRED');
+    }
+  }
 };
 
 export const ingestCustomerAnalyticsEvents = async (
@@ -652,9 +682,111 @@ export const getFunnelReport = async (query: FunnelReportQuery) => {
   const analyticsEventCollection = AnalyticsEvent.collection.name;
   const analyticsSessionCollection = AnalyticsSession.collection.name;
   const orderAttributionCollection = OrderAnalyticsAttribution.collection.name;
-  const eventMatch: Record<string, unknown> = wantedOutlet
+  const eventMatch: QueryFilter<IAnalyticsEvent> = wantedOutlet
     ? {outletId: wantedOutlet}
     : {};
+
+  // Progressive count/diagnostic aggregations are opt-in because they scan
+  // supporting collections beyond the normal report rollups. Missing env
+  // configuration is deliberately treated as disabled.
+  const diagnosticsEnabled = isAnalyticsDiagnosticsEnabled();
+  const funnelDiagnostics: {
+    diagnosticsEnabled: boolean;
+    databaseName: string | null;
+    sessionCollection: string | null;
+    eventCollection: string | null;
+    outletFiltered: boolean;
+    outletSuffix: string | null;
+    periodStartAt: string;
+    periodEndAt: string;
+    totalStoredEvents: number | null;
+    eventsInSelectedPeriod: number | null;
+    eventsInSelectedPeriodAndOutlet: number | null;
+    distinctSessionsInSelectedPeriodAndOutlet: number | null;
+    validFunnelStageEventsInSelectedPeriodAndOutlet: number | null;
+    sessionsStartedInSelectedPeriod: number | null;
+    sessionsStartedInSelectedPeriodWithOutlet: number | null;
+    sessionsReachingStagesInSelectedStartCohort: number | null;
+    eventNameCounts: Array<{eventName: string; count: number}> | null;
+  } = {
+    diagnosticsEnabled,
+    databaseName: diagnosticsEnabled ? (mongoose.connection.name || 'unknown') : null,
+    sessionCollection: diagnosticsEnabled ? AnalyticsSession.collection.name : null,
+    eventCollection: diagnosticsEnabled ? AnalyticsEvent.collection.name : null,
+    outletFiltered: Boolean(wantedOutlet),
+    outletSuffix: query.outletId ? query.outletId.slice(-4) : null,
+    periodStartAt: startAt.toISOString(),
+    periodEndAt: endAt.toISOString(),
+    totalStoredEvents: null,
+    eventsInSelectedPeriod: null,
+    eventsInSelectedPeriodAndOutlet: null,
+    distinctSessionsInSelectedPeriodAndOutlet: null,
+    validFunnelStageEventsInSelectedPeriodAndOutlet: null,
+    sessionsStartedInSelectedPeriod: null,
+    sessionsStartedInSelectedPeriodWithOutlet: null,
+    sessionsReachingStagesInSelectedStartCohort: null,
+    eventNameCounts: null,
+  };
+
+  if (diagnosticsEnabled) {
+    const customerEventDateMatch: QueryFilter<IAnalyticsEvent> = {
+      source: 'customer_app',
+      occurredAt: {$gte: startAt, $lt: endAt},
+    };
+    const customerEventOutletMatch: QueryFilter<IAnalyticsEvent> = {...customerEventDateMatch, ...eventMatch};
+    const funnelStageEventMatch: QueryFilter<IAnalyticsEvent> = {
+      ...customerEventOutletMatch,
+      eventName: {$in: STAGE_EVENTS},
+    };
+    const [
+      totalStoredEvents,
+      eventsInSelectedPeriod,
+      eventsInSelectedPeriodAndOutlet,
+      distinctSessionsInSelectedPeriodAndOutlet,
+      validFunnelStageEventsInSelectedPeriodAndOutlet,
+      sessionsStartedInSelectedPeriod,
+      sessionsStartedInSelectedPeriodWithOutlet,
+      eventNameCounts,
+    ] = await Promise.all([
+      AnalyticsEvent.countDocuments({source: 'customer_app'}),
+      AnalyticsEvent.countDocuments(customerEventDateMatch),
+      AnalyticsEvent.countDocuments(customerEventOutletMatch),
+      AnalyticsEvent.aggregate([
+        {$match: customerEventOutletMatch},
+        {$group: {_id: '$analyticsSessionId'}},
+        {$count: 'count'},
+      ]),
+      AnalyticsEvent.countDocuments(funnelStageEventMatch),
+      AnalyticsSession.countDocuments({startedAt: {$gte: startAt, $lt: endAt}}),
+      AnalyticsSession.countDocuments({
+        startedAt: {$gte: startAt, $lt: endAt},
+        ...(wantedOutlet ? {outletId: wantedOutlet} : {}),
+      }),
+      AnalyticsEvent.aggregate([
+        {$match: customerEventOutletMatch},
+        {$group: {_id: '$eventName', count: {$sum: 1}}},
+        {$sort: {_id: 1}},
+      ]),
+    ]);
+    Object.assign(funnelDiagnostics, {
+      databaseName: mongoose.connection.name || 'unknown',
+      sessionCollection: AnalyticsSession.collection.name,
+      eventCollection: AnalyticsEvent.collection.name,
+      totalStoredEvents,
+      eventsInSelectedPeriod,
+      eventsInSelectedPeriodAndOutlet,
+      distinctSessionsInSelectedPeriodAndOutlet: Number(distinctSessionsInSelectedPeriodAndOutlet[0]?.count ?? 0),
+      validFunnelStageEventsInSelectedPeriodAndOutlet,
+      sessionsStartedInSelectedPeriod,
+      sessionsStartedInSelectedPeriodWithOutlet,
+      eventNameCounts: eventNameCounts.map((row: { _id: string; count: number }) => ({eventName: row._id, count: row.count})),
+    });
+  } else {
+    console.info('[ANALYTICS] funnel_diagnostics_disabled', {
+      flag: 'ANALYTICS_DIAGNOSTICS_ENABLED',
+      diagnosticsEnabled: false,
+    });
+  }
 
   const cohortRollup = await AnalyticsSession.aggregate([
     {$match: {startedAt: {$gte: startAt, $lt: endAt}}},
@@ -1077,6 +1209,11 @@ export const getFunnelReport = async (query: FunnelReportQuery) => {
     stageSessionTotals: [0, 0, 0, 0, 0, 0],
   };
 
+  if (diagnosticsEnabled) {
+    funnelDiagnostics.sessionsReachingStagesInSelectedStartCohort = Number(summary.funnelSessions) || 0;
+    console.info('[ANALYTICS] funnel_filter_diagnostics', funnelDiagnostics);
+  }
+
   // DAU uses event-date boundaries (Asia/Kolkata), including sessions that
   // started before the selected cohort window. Aggregation returns only one
   // visitor count per day rather than transferring raw events to Node.
@@ -1205,6 +1342,7 @@ export const getFunnelReport = async (query: FunnelReportQuery) => {
     outletId: query.outletId,
     generatedAt: new Date().toISOString(),
     period: {preset: query.preset, startAt: startAt.toISOString(), endAt: endAt.toISOString(), label},
+    diagnostics: funnelDiagnostics,
     summary: {
       funnelSessions: Number(summary.funnelSessions) || 0,
       uniqueReach: Number(summary.uniqueReach) || 0,
