@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import type { Response } from "express";
 
 import type { AuthenticatedAdminRequest } from "../admin/adminAuth.middleware.js";
+import { getOrSetInsightsCache } from "../../lib/insightsCache.js";
 import {
   MyFeedDateRangeError,
   type MyFeedPreset,
@@ -91,15 +92,30 @@ export const getCustomersAnalyticsReportController = async (
       return;
     }
 
-    const report = await getCustomersAnalyticsReport({
-      preset: presetValue as MyFeedPreset,
-      outletId: effectiveOutletId,
-      customStartDate: queryString(req.query.startDate),
-      customEndDate: queryString(req.query.endDate),
-      segment: segmentValue as CustomerSegmentFilter,
-      page,
-      pageSize,
-    });
+    const customStartDate = queryString(req.query.startDate);
+    const customEndDate = queryString(req.query.endDate);
+    const report = await getOrSetInsightsCache(
+      "customers",
+      {
+        preset: presetValue,
+        outletId: effectiveOutletId,
+        startDate: customStartDate,
+        endDate: customEndDate,
+        segment: segmentValue,
+        page,
+        pageSize,
+      },
+      () =>
+        getCustomersAnalyticsReport({
+          preset: presetValue as MyFeedPreset,
+          outletId: effectiveOutletId,
+          customStartDate,
+          customEndDate,
+          segment: segmentValue as CustomerSegmentFilter,
+          page,
+          pageSize,
+        }),
+    );
 
     res.status(200).json({ success: true, data: report });
   } catch (error) {

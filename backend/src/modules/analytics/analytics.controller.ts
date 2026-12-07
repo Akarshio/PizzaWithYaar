@@ -12,6 +12,7 @@ import {
   type IncomingAnalyticsSession,
 } from './analytics.service.js';
 import {MyFeedDateRangeError, type MyFeedPreset} from '../my-feed/myFeedDateRange.js';
+import {getOrSetInsightsCache} from '../../lib/insightsCache.js';
 
 const ALLOWED_PRESETS: MyFeedPreset[] = [
   'today_so_far', 'yesterday', 'week_so_far', 'last_week', 'month_so_far', 'last_month', 'custom',
@@ -181,12 +182,24 @@ export const getFunnelReportController = async (
       return;
     }
 
-    const report = await getFunnelReport({
-      preset: presetValue as MyFeedPreset,
-      outletId: effectiveOutletId,
-      customStartDate: queryString(req.query.startDate),
-      customEndDate: queryString(req.query.endDate),
-    });
+    const customStartDate = queryString(req.query.startDate);
+    const customEndDate = queryString(req.query.endDate);
+    const report = await getOrSetInsightsCache(
+      'funnel',
+      {
+        preset: presetValue,
+        outletId: effectiveOutletId,
+        startDate: customStartDate,
+        endDate: customEndDate,
+      },
+      () =>
+        getFunnelReport({
+          preset: presetValue as MyFeedPreset,
+          outletId: effectiveOutletId,
+          customStartDate,
+          customEndDate,
+        }),
+    );
     console.info('[ANALYTICS] funnel_report_generated', {
       url: req.originalUrl.split('?')[0],
       outletFiltered: Boolean(effectiveOutletId),

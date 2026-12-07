@@ -4,6 +4,7 @@ import type { Response } from "express";
 import type { AuthenticatedAdminRequest } from "../admin/adminAuth.middleware.js";
 import { Outlet } from "../outlets/outlet.model.js";
 import { MyFeedDateRangeError, type MyFeedPreset } from "../my-feed/myFeedDateRange.js";
+import { getOrSetInsightsCache } from "../../lib/insightsCache.js";
 import { getOffersAnalyticsReport } from "./offersAnalytics.service.js";
 
 const ALLOWED_PRESETS: MyFeedPreset[] = [
@@ -58,12 +59,24 @@ export const getOffersAnalyticsReportController = async (
       return;
     }
 
-    const report = await getOffersAnalyticsReport({
-      preset: presetValue as MyFeedPreset,
-      outletId: effectiveOutletId,
-      customStartDate: queryString(req.query.startDate),
-      customEndDate: queryString(req.query.endDate),
-    });
+    const customStartDate = queryString(req.query.startDate);
+    const customEndDate = queryString(req.query.endDate);
+    const report = await getOrSetInsightsCache(
+      "offers",
+      {
+        preset: presetValue,
+        outletId: effectiveOutletId,
+        startDate: customStartDate,
+        endDate: customEndDate,
+      },
+      () =>
+        getOffersAnalyticsReport({
+          preset: presetValue as MyFeedPreset,
+          outletId: effectiveOutletId,
+          customStartDate,
+          customEndDate,
+        }),
+    );
 
     res.status(200).json({ success: true, data: report });
   } catch (error) {

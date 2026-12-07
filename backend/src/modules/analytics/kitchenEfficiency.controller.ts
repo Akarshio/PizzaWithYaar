@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import type {Response} from 'express';
 import type {AuthenticatedAdminRequest} from '../admin/adminAuth.middleware.js';
 import {buildMyFeedDatePeriods, MyFeedDateRangeError, type MyFeedPreset} from '../my-feed/myFeedDateRange.js';
+import {getOrSetInsightsCache} from '../../lib/insightsCache.js';
 import {getKitchenEfficiencyReport, KitchenEfficiencyDisabledError} from './kitchenEfficiency.service.js';
 
 const ALLOWED_PRESETS: MyFeedPreset[] = [
@@ -68,13 +69,23 @@ export const getKitchenEfficiencyReportController = async (
       throw new MyFeedDateRangeError('Custom date range cannot exceed 366 days');
     }
 
-    const report = await getKitchenEfficiencyReport({
-      preset: presetValue as MyFeedPreset,
-      outletId: effectiveOutletId,
-      customStartDate,
-      customEndDate,
-      now,
-    });
+    const report = await getOrSetInsightsCache(
+      'kitchen-efficiency',
+      {
+        preset: presetValue,
+        outletId: effectiveOutletId,
+        startDate: customStartDate,
+        endDate: customEndDate,
+      },
+      () =>
+        getKitchenEfficiencyReport({
+          preset: presetValue as MyFeedPreset,
+          outletId: effectiveOutletId,
+          customStartDate,
+          customEndDate,
+          now,
+        }),
+    );
 
     res.status(200).json({success: true, data: report});
   } catch (error) {

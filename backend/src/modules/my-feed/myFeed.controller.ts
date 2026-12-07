@@ -3,6 +3,7 @@ import type { Response } from "express";
 
 import type { AuthenticatedAdminRequest } from "../admin/adminAuth.middleware.js";
 import { getMyFeedReport } from "./myFeed.service.js";
+import { getOrSetInsightsCache } from "../../lib/insightsCache.js";
 import {
   MyFeedDateRangeError,
   type MyFeedPreset,
@@ -64,12 +65,24 @@ export const getMyFeedController = async (
       return;
     }
 
-    const report = await getMyFeedReport({
-      preset: presetValue as MyFeedPreset,
-      outletId: effectiveOutletId,
-      customStartDate: readQueryString(req.query.startDate),
-      customEndDate: readQueryString(req.query.endDate),
-    });
+    const customStartDate = readQueryString(req.query.startDate);
+    const customEndDate = readQueryString(req.query.endDate);
+    const report = await getOrSetInsightsCache(
+      "my-feed",
+      {
+        preset: presetValue,
+        outletId: effectiveOutletId,
+        startDate: customStartDate,
+        endDate: customEndDate,
+      },
+      () =>
+        getMyFeedReport({
+          preset: presetValue as MyFeedPreset,
+          outletId: effectiveOutletId,
+          customStartDate,
+          customEndDate,
+        }),
+    );
 
     res.status(200).json({ success: true, data: report });
   } catch (error) {
