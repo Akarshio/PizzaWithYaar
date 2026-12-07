@@ -1,4 +1,4 @@
-﻿import express from "express";
+import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 
@@ -24,6 +24,7 @@ import appConfigRoutes from "./modules/app-config/app-config.routes.js";
 import couponRoutes from "./modules/coupons/coupon.routes.js";
 import phoneNumberOfferRoutes from "./modules/phone-number-offers/phone-number-offer.routes.js";
 import customerHomeRoutes from "./modules/customerHome/customerHome.routes.js";
+import customerAnalyticsRoutes from "./modules/analytics/analytics.routes.js";
 import appConfigAdminRoutes from "./modules/admin/app-config.admin.routes.js";
 import addonAdminRoutes from "./modules/addon/addon.admin.routes.js";
 import menuCategoryRoutes from "./modules/menu/category.routes.js";
@@ -99,6 +100,10 @@ app.get(
     });
   }
 );
+
+// Dedicated customer analytics ingestion and order attribution.
+// This router is isolated from authentication, cart, order and payment routes.
+app.use("/api/customer/analytics", customerAnalyticsRoutes);
 
 // ============================================================
 // CUSTOMER / COUNTER / AGENT

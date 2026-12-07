@@ -19,7 +19,13 @@
     "audit:global-coupon-product-coverage": "tsx src/scripts/auditGlobalCouponProductCoverage.ts",
     "test:global-product-identity": "tsx --test src/modules/menu/__tests__/*.test.ts",
     "test:phone-number-offer-rules": "tsx --test src/modules/phone-number-offers/__tests__/*.test.ts",
-    "migrate:phone-number-offer-indexes": "tsx src/scripts/migratePhoneNumberOfferIndexes.ts"
+    "migrate:phone-number-offer-indexes": "tsx src/scripts/migratePhoneNumberOfferIndexes.ts",
+    "migrate:my-feed-indexes": "tsx src/scripts/ensureMyFeedIndexes.ts",
+    "test:my-feed-date-range": "tsx --test src/modules/my-feed/__tests__/*.test.ts",
+    "migrate:analytics-indexes": "tsx src/scripts/ensureAnalyticsIndexes.ts",
+    "migrate:kitchen-lifecycle-indexes": "tsx src/scripts/ensureKitchenLifecycleIndexes.ts",
+    "migrate:customers-analytics-indexes": "tsx src/scripts/ensureCustomersAnalyticsIndexes.ts",
+    "migrate:offers-analytics-indexes": "tsx src/scripts/ensureOffersAnalyticsIndexes.ts"
   },
   "keywords": [],
   "author": "",

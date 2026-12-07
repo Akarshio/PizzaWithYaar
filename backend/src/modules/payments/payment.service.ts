@@ -38,6 +38,7 @@ import {
 import {
   sendCustomerOrderPush,
 } from "../customers/customerOrderPush.service.js";
+import { observeKitchenOrderLifecycle } from "../analytics/kitchenEfficiency.service.js";
 
 import {
   appendPaymentAttemptTransitionInPlace,
@@ -1021,6 +1022,18 @@ export const markCustomerCodAsPaid =
       },
     });
 
+    // Post-success observer for this legacy Cash Collect service path too.
+    // The analytics write is isolated and cannot change the payment result.
+    void observeKitchenOrderLifecycle(
+      order,
+      "customer_handover",
+      payment.paidAt ?? order.completedAt,
+      {
+        action: "cash_collect",
+        previousStatus: "delivery",
+        newStatus: "completed",
+      },
+    );
 
     return {
       order,

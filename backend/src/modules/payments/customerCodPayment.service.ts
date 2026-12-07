@@ -1,6 +1,8 @@
 import mongoose from "mongoose";
 
 import { sendCustomerOrderPush } from "../customers/customerOrderPush.service.js";
+import { observeCustomerOrderFulfillment } from "../analytics/analytics.service.js";
+import { observeKitchenOrderLifecycle } from "../analytics/kitchenEfficiency.service.js";
 
 import {
   Order,
@@ -379,6 +381,22 @@ export const markCustomerCodAsPaid =
             };
           },
         );
+
+      // Analytics observes only after the COD transaction has committed.
+      // Observer failures are swallowed internally and never roll back cash collection.
+      void observeCustomerOrderFulfillment(result.order);
+      if (!result.alreadyPaid) {
+        void observeKitchenOrderLifecycle(
+          result.order,
+          "customer_handover",
+          result.payment?.paidAt ?? result.order.completedAt,
+          {
+            action: "cash_collect",
+            previousStatus: "delivery",
+            newStatus: "completed",
+          },
+        );
+      }
 
       // Customer order notification: send only after the COD transaction
       // has successfully committed.

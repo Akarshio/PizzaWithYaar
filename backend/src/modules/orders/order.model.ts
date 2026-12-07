@@ -774,6 +774,16 @@ orderSchema.index({
   createdAt: -1,
 });
 
+// Read-only My Feed reporting indexes (order creation-time counters).
+orderSchema.index(
+  { createdAt: -1 },
+  { name: "my_feed_created_at_idx" },
+);
+orderSchema.index(
+  { outletId: 1, createdAt: -1 },
+  { name: "my_feed_outlet_created_at_idx" },
+);
+
 // ============================================================
 // MODEL
 // ============================================================
