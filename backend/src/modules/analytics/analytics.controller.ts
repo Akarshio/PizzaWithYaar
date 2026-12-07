@@ -22,7 +22,8 @@ const queryString = (value: unknown): string | undefined =>
 
 const reportInputError = (res: Response, error: unknown, fallback: string): void => {
   if (error instanceof AnalyticsInputError || error instanceof MyFeedDateRangeError) {
-    res.status(error.statusCode).json({success: false, message: error.message});
+    const code = error instanceof AnalyticsInputError ? error.code : 'ANALYTICS_DATE_RANGE_INVALID';
+    res.status(error.statusCode).json({success: false, code, message: error.message});
     return;
   }
   console.error('[ANALYTICS] Request failed:', error);
@@ -33,10 +34,40 @@ export const ingestCustomerAnalyticsEventsController = async (
   req: AuthenticatedCustomerRequest,
   res: Response,
 ): Promise<void> => {
+  const body = req.body as {session?: IncomingAnalyticsSession; events?: IncomingAnalyticsEvent[]} | undefined;
+  const safeEventNames = Array.isArray(body?.events)
+    ? [...new Set(body.events.map((event) => String(event?.eventName ?? '')).filter((name) => /^[a-z_]{1,40}$/.test(name)))].slice(0, 12)
+    : [];
+  const safeIdSuffix = (value: unknown): string | null =>
+    typeof value === 'string' && value.trim() ? value.trim().slice(-4) : null;
+  const eventTimes = Array.isArray(body?.events)
+    ? body.events.map((event) => new Date(String(event?.occurredAt ?? ''))).filter((date) => Number.isFinite(date.getTime()))
+    : [];
+  const diagnosticContext = {
+    method: req.method,
+    url: req.originalUrl.split('?')[0],
+    eventCount: Array.isArray(body?.events) ? body.events.length : 0,
+    eventNames: safeEventNames,
+    analyticsEnabled: String(process.env.ANALYTICS_ENABLED ?? 'true').trim().toLowerCase() !== 'false',
+    sessionOutletProvided: Boolean(body?.session?.outletId),
+    sessionOutletSuffix: safeIdSuffix(body?.session?.outletId),
+    eventOutletSuffixes: Array.isArray(body?.events)
+      ? [...new Set(body.events.map((event) => safeIdSuffix(event?.outletId)).filter(Boolean))].slice(0, 8)
+      : [],
+    sessionStartedAt: typeof body?.session?.startedAt === 'string' ? body.session.startedAt : null,
+    eventOccurredAtMin: eventTimes.length ? new Date(Math.min(...eventTimes.map((date) => date.getTime()))).toISOString() : null,
+    eventOccurredAtMax: eventTimes.length ? new Date(Math.max(...eventTimes.map((date) => date.getTime()))).toISOString() : null,
+  };
+
   try {
-    const body = req.body as {session?: IncomingAnalyticsSession; events?: IncomingAnalyticsEvent[]} | undefined;
     if (!body?.session || !Array.isArray(body.events)) {
-      res.status(400).json({success: false, message: 'A session and events array are required'});
+      console.warn('[ANALYTICS] ingestion_rejected', {
+        ...diagnosticContext,
+        statusCode: 400,
+        reasonCode: 'ANALYTICS_INVALID_INPUT',
+        reason: 'A session and events array are required',
+      });
+      res.status(400).json({success: false, code: 'ANALYTICS_INVALID_INPUT', message: 'A session and events array are required'});
       return;
     }
     const result = await ingestCustomerAnalyticsEvents(
@@ -44,9 +75,35 @@ export const ingestCustomerAnalyticsEventsController = async (
       body.events,
       req.customer?.id ?? null,
     );
+    console.info('[ANALYTICS] ingestion_accepted', {
+      ...diagnosticContext,
+      statusCode: 202,
+      ...result,
+      databaseName: mongoose.connection.name || 'unknown',
+      sessionCollection: 'analyticssessions',
+      eventCollection: 'analyticsevents',
+    });
     res.status(202).json({success: true, data: result});
   } catch (error) {
-    reportInputError(res, error, 'Unable to accept customer analytics events');
+    if (error instanceof AnalyticsInputError) {
+      console.warn('[ANALYTICS] ingestion_rejected', {
+        ...diagnosticContext,
+        statusCode: error.statusCode,
+        reasonCode: error.code,
+        reason: error.message,
+        databaseName: mongoose.connection.name || 'unknown',
+      });
+      res.status(error.statusCode).json({success: false, code: error.code, message: error.message});
+      return;
+    }
+    console.error('[ANALYTICS] ingestion_persistence_failed', {
+      ...diagnosticContext,
+      statusCode: 500,
+      reasonCode: 'ANALYTICS_PERSISTENCE_FAILED',
+      errorName: error instanceof Error ? error.name : 'UnknownError',
+      databaseName: mongoose.connection.name || 'unknown',
+    });
+    res.status(500).json({success: false, code: 'ANALYTICS_PERSISTENCE_FAILED', message: 'Unable to persist customer analytics events'});
   }
 };
 
@@ -129,6 +186,17 @@ export const getFunnelReportController = async (
       outletId: effectiveOutletId,
       customStartDate: queryString(req.query.startDate),
       customEndDate: queryString(req.query.endDate),
+    });
+    console.info('[ANALYTICS] funnel_report_generated', {
+      url: req.originalUrl.split('?')[0],
+      outletFiltered: Boolean(effectiveOutletId),
+      periodStartAt: report.period.startAt,
+      periodEndAt: report.period.endAt,
+      sessionCollection: 'analyticssessions',
+      eventCollection: 'analyticsevents',
+      databaseName: mongoose.connection.name || 'unknown',
+      funnelSessions: report.summary.funnelSessions,
+      totalTrackedEvents: report.summary.totalTrackedEvents,
     });
     res.status(200).json({success: true, data: report});
   } catch (error) {

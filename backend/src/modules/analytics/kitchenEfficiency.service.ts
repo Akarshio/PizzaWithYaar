@@ -31,21 +31,25 @@ type KitchenEligibleOrder = IOrder & {
   completedAt?: Date | null;
 };
 
+const eligibilitySkipReason = (
+  order: Partial<KitchenEligibleOrder> | null | undefined,
+): string | null => {
+  if (!order) return 'missing_order';
+  if (order.source !== 'customer_app') return 'source_not_customer_app';
+  if (order.fulfillmentType !== 'delivery' && order.fulfillmentType !== 'takeaway') return 'unsupported_fulfillment_type';
+  if (!order._id || !mongoose.isValidObjectId(String(order._id))) return 'invalid_order_identity';
+  if (!order.orderId) return 'missing_order_number';
+  if (!order.outletId || !mongoose.isValidObjectId(String(order.outletId))) return 'missing_or_invalid_outlet';
+  if (!(order.createdAt instanceof Date) || !Number.isFinite(order.createdAt.getTime())) return 'missing_or_invalid_order_created_at';
+  return null;
+};
+
 const isEligibleOrder = (
   order: Partial<KitchenEligibleOrder> | null | undefined,
-): order is KitchenEligibleOrder =>
-  Boolean(
-    order &&
-    order.source === 'customer_app' &&
-    (order.fulfillmentType === 'delivery' || order.fulfillmentType === 'takeaway') &&
-    order._id &&
-    mongoose.isValidObjectId(String(order._id)) &&
-    order.orderId &&
-    order.outletId &&
-    mongoose.isValidObjectId(String(order.outletId)) &&
-    order.createdAt instanceof Date &&
-    Number.isFinite(order.createdAt.getTime()),
-  );
+): order is KitchenEligibleOrder => eligibilitySkipReason(order) === null;
+
+const isKitchenEfficiencyEnabled = () =>
+  String(process.env.KITCHEN_EFFICIENCY_ENABLED ?? 'true').trim().toLowerCase() !== 'false';
 
 const validDate = (value: unknown): Date | null => {
   const date = value instanceof Date ? value : value ? new Date(value as string) : null;
@@ -73,9 +77,30 @@ export const observeKitchenOrderLifecycle = (
 ): void => {
   void (async () => {
     try {
-      if (process.env.KITCHEN_EFFICIENCY_ENABLED === 'false' || !isEligibleOrder(order)) return;
-      if (event === 'handed_over' && order.fulfillmentType !== 'delivery') return;
-      if (event === 'customer_handover' && !transition) return;
+      if (!isKitchenEfficiencyEnabled()) {
+        console.warn('[KITCHEN_EFFICIENCY] observer_skipped', {event, reason: 'feature_flag_disabled', flag: 'KITCHEN_EFFICIENCY_ENABLED'});
+        return;
+      }
+      const eligibilityReason = eligibilitySkipReason(order);
+      if (eligibilityReason || !isEligibleOrder(order)) {
+        console.info('[KITCHEN_EFFICIENCY] observer_skipped', {
+          event,
+          reason: eligibilityReason,
+          source: typeof order?.source === 'string' ? order.source : 'missing',
+          fulfillmentType: typeof order?.fulfillmentType === 'string' ? order.fulfillmentType : 'missing',
+          hasOrderIdentity: Boolean(order?._id),
+          hasOutlet: Boolean(order?.outletId),
+        });
+        return;
+      }
+      if (event === 'handed_over' && order.fulfillmentType !== 'delivery') {
+        console.info('[KITCHEN_EFFICIENCY] observer_skipped', {event, reason: 'rider_dispatch_is_delivery_only'});
+        return;
+      }
+      if (event === 'customer_handover' && !transition) {
+        console.warn('[KITCHEN_EFFICIENCY] observer_skipped', {event, reason: 'missing_successful_transition_metadata'});
+        return;
+      }
 
       const orderObjectId = new mongoose.Types.ObjectId(String(order._id));
       const outletObjectId = new mongoose.Types.ObjectId(String(order.outletId));
@@ -114,7 +139,10 @@ export const observeKitchenOrderLifecycle = (
       const eventDate = validDate(
         occurredAt ?? (event === 'completed' ? order.completedAt : null),
       );
-      if (!eventDate) return;
+      if (!eventDate) {
+        console.warn('[KITCHEN_EFFICIENCY] observer_skipped', {event, reason: 'missing_or_invalid_server_transition_timestamp'});
+        return;
+      }
 
       const derivedAction: KitchenOrderAction | undefined =
         event === 'preparing' ? 'preparing_started' :
@@ -180,20 +208,36 @@ export const observeKitchenOrderLifecycle = (
         }
       }
 
+      const milestoneWrites: string[] = [];
       for (const [field, timestamp] of Object.entries(set)) {
-        await KitchenOrderLifecycle.updateOne(
+        const writeResult = await KitchenOrderLifecycle.updateOne(
           {
             orderObjectId,
             $or: [{[field]: {$exists: false}}, {[field]: null}],
           },
           {$set: {[field]: timestamp}},
         );
+        if (writeResult.modifiedCount > 0) milestoneWrites.push(field);
       }
-    } catch (error) {
-      console.warn('[KITCHEN_EFFICIENCY] Lifecycle observer failed', {
-        orderId: order?.orderId,
+      console.info('[KITCHEN_EFFICIENCY] lifecycle_observed', {
         event,
-        error: error instanceof Error ? error.message : error,
+        action: derivedAction ?? transition?.action ?? 'unknown',
+        status: transition?.newStatus ?? 'unknown',
+        outletVerified: true,
+        source: 'customer_app',
+        featureFlagEnabled: true,
+        fulfillmentType: order.fulfillmentType,
+        occurredAt: eventDate.toISOString(),
+        milestoneWrites,
+        databaseName: mongoose.connection.name || 'unknown',
+        lifecycleCollection: KitchenOrderLifecycle.collection.name,
+        historyCollection: KitchenOrderStatusHistory.collection.name,
+      });
+    } catch (error) {
+      console.warn('[KITCHEN_EFFICIENCY] observer_persistence_failed', {
+        event,
+        reason: error instanceof Error ? error.message.slice(0, 240) : 'Unknown persistence failure',
+        databaseName: mongoose.connection.name || 'unknown',
       });
     }
   })();
@@ -343,10 +387,21 @@ const aggregateRange = async (
   ];
 
   const [result] = await KitchenOrderLifecycle.aggregate<FacetResult>(pipeline).allowDiskUse(true);
-  return {
-    summary: result?.summary?.[0] ?? null,
-    byMode: result?.byMode ?? [],
-  };
+  const summary = result?.summary?.[0] ?? null;
+  const byMode = result?.byMode ?? [];
+  console.info('[KITCHEN_EFFICIENCY] report_aggregate_completed', {
+    databaseName: mongoose.connection.name || 'unknown',
+    lifecycleCollection: KitchenOrderLifecycle.collection.name,
+    outletFiltered: Boolean(outletId),
+    outletSuffix: outletId ? outletId.slice(-4) : null,
+    startAt: startAt.toISOString(),
+    endAt: endAt.toISOString(),
+    featureFlagEnabled: isKitchenEfficiencyEnabled(),
+    eligibleOrders: Number(summary?.ordersStarted ?? 0),
+    deliveryOrders: Number(byMode.find((row) => row._id === 'delivery')?.ordersStarted ?? 0),
+    takeawayOrders: Number(byMode.find((row) => row._id === 'takeaway')?.ordersStarted ?? 0),
+  });
+  return {summary, byMode};
 };
 
 const emptyRow = (mode: 'delivery' | 'takeaway' | null): AggregateRow => ({

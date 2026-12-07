@@ -11,7 +11,7 @@ import {couponAppliesToOutlet} from '../coupons/coupon.rules.js';
 import {PhoneNumberOffer} from '../phone-number-offers/phone-number-offer.model.js';
 import {buildMyFeedDatePeriods, type MyFeedPreset} from '../my-feed/myFeedDateRange.js';
 
-const isAnalyticsEnabled = () => process.env.ANALYTICS_ENABLED !== 'false';
+const isAnalyticsEnabled = () => String(process.env.ANALYTICS_ENABLED ?? 'true').trim().toLowerCase() !== 'false';
 const SESSION_INACTIVITY_TIMEOUT_MS = 30 * 60 * 1000;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const STAGE_EVENTS: AnalyticsEventName[] = [
@@ -21,9 +21,11 @@ const STAGE_LABELS = ['App Opens', 'Menu Opens', 'Add to Cart', 'Checkout Starte
 
 export class AnalyticsInputError extends Error {
   statusCode: number;
-  constructor(message: string, statusCode = 400) {
+  code: string;
+  constructor(message: string, statusCode = 400, code = 'ANALYTICS_INVALID_INPUT') {
     super(message);
     this.statusCode = statusCode;
+    this.code = code;
   }
 }
 
@@ -181,7 +183,13 @@ export const ingestCustomerAnalyticsEvents = async (
   incomingEvents: IncomingAnalyticsEvent[],
   authenticatedCustomerId: string | null,
 ): Promise<{accepted: number; duplicates: number}> => {
-  if (!isAnalyticsEnabled()) return {accepted: 0, duplicates: incomingEvents.length};
+  if (!isAnalyticsEnabled()) {
+    throw new AnalyticsInputError(
+      'Customer analytics ingestion is disabled by ANALYTICS_ENABLED=false',
+      503,
+      'ANALYTICS_DISABLED',
+    );
+  }
   if (!Array.isArray(incomingEvents) || incomingEvents.length < 1 || incomingEvents.length > 50) {
     throw new AnalyticsInputError('Submit between 1 and 50 analytics events');
   }
