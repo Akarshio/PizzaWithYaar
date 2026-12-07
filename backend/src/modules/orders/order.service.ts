@@ -27,6 +27,8 @@ import {
 } from "../payments/payment-attempt.service.js";
 import { assertOrderStatusTransition } from "./orderStatus.service.js";
 import { sendCustomerOrderPush } from "../customers/customerOrderPush.service.js";
+import { observeCustomerOrderFulfillment } from "../analytics/analytics.service.js";
+import { observeKitchenOrderLifecycle } from "../analytics/kitchenEfficiency.service.js";
 import {
   sendRestaurantNewOrderFcm,
   sendRestaurantOrderAcceptedFcm,
@@ -2027,6 +2029,14 @@ export const acceptOrder =
     // ----------------------------------------------------------
 
     if (order) {
+      // Kitchen lifecycle analytics observes the committed Preparing transition only.
+      // The same atomic claim writes acceptedAt and orderStatus=preparing.
+      void observeKitchenOrderLifecycle(order, "preparing", order.acceptedAt, {
+        action: "preparing_started",
+        previousStatus: currentOrder.orderStatus,
+        newStatus: "preparing",
+      });
+
       // Notify every active restaurant device in this outlet that this
       // specific order has been accepted. The Restaurant App uses this
       // data-only event to stop the native background/lock-screen alert
@@ -2305,6 +2315,9 @@ export const updateOrderStatus =
       );
     }
 
+    const previousStatus = order.orderStatus;
+    const transitionAt = new Date();
+
     order.orderStatus = status;
 
     if (status === "completed" && !order.completedAt) {
@@ -2312,6 +2325,44 @@ export const updateOrderStatus =
     }
 
     await order.save();
+
+    // Kitchen lifecycle is observed only after the existing operational write succeeds.
+    // Dedicated analytics persistence is fire-and-forget and never changes the response.
+    if (previousStatus !== status) {
+      if (status === "preparing") {
+        void observeKitchenOrderLifecycle(order, "preparing", transitionAt, {
+          action: "preparing_started",
+          previousStatus,
+          newStatus: "preparing",
+        });
+      } else if (status === "ready") {
+        void observeKitchenOrderLifecycle(order, "ready", transitionAt, {
+          action: "ready",
+          previousStatus,
+          newStatus: "ready",
+        });
+      } else if (status === "delivery") {
+        void observeKitchenOrderLifecycle(order, "handed_over", transitionAt, {
+          action: "out_for_delivery",
+          previousStatus,
+          newStatus: "delivery",
+        });
+      } else if (status === "completed") {
+        void observeKitchenOrderLifecycle(
+          order,
+          "customer_handover",
+          order.completedAt ?? transitionAt,
+          {
+            action: "mark_complete",
+            previousStatus,
+            newStatus: "completed",
+          },
+        );
+      }
+    }
+
+    // Post-success analytics observer is fire-and-forget and cannot affect the order write.
+    if (status === "completed") void observeCustomerOrderFulfillment(order);
 
     if (order.source === "customer_app" && order.customerId) {
       if (

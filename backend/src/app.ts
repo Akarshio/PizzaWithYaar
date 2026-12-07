@@ -1,4 +1,4 @@
-﻿import express from "express";
+import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 
@@ -24,6 +24,7 @@ import appConfigRoutes from "./modules/app-config/app-config.routes.js";
 import couponRoutes from "./modules/coupons/coupon.routes.js";
 import phoneNumberOfferRoutes from "./modules/phone-number-offers/phone-number-offer.routes.js";
 import customerHomeRoutes from "./modules/customerHome/customerHome.routes.js";
+import customerAnalyticsRoutes from "./modules/analytics/analytics.routes.js";
 import appConfigAdminRoutes from "./modules/admin/app-config.admin.routes.js";
 import addonAdminRoutes from "./modules/addon/addon.admin.routes.js";
 import menuCategoryRoutes from "./modules/menu/category.routes.js";
@@ -55,6 +56,19 @@ app.use(
   }),
 );
 app.use(cookieParser());
+
+// Dedicated customer analytics ingestion and order attribution.
+// Mounted before the global /api throttle with its own higher limit so high-volume
+// impression traffic never starves checkout, cart, or order APIs.
+app.use(
+  "/api/customer/analytics",
+  createRateLimiter({
+    windowMs: Number(process.env.ANALYTICS_RATE_WINDOW_MS ?? 60_000),
+    max: Number(process.env.ANALYTICS_RATE_MAX ?? 1200),
+    message: "Too many analytics requests. Please try again later.",
+  }),
+  customerAnalyticsRoutes,
+);
 
 // Global API throttle: protects all /api endpoints from accidental or abusive
 // request floods. Route-specific limiters add tighter controls for OTP and
@@ -99,6 +113,8 @@ app.get(
     });
   }
 );
+
+
 
 // ============================================================
 // CUSTOMER / COUNTER / AGENT

@@ -318,6 +318,16 @@ const paymentSchema =
   );
 
 
+// Read-only My Feed reporting indexes (paidAt-based financial sales).
+paymentSchema.index(
+  { status: 1, paidAt: -1 },
+  { name: "my_feed_status_paid_at_idx" },
+);
+paymentSchema.index(
+  { status: 1, outletId: 1, paidAt: -1 },
+  { name: "my_feed_status_outlet_paid_at_idx" },
+);
+
 paymentSchema.index(
   { customerId: 1, idempotencyKey: 1 },
   {
