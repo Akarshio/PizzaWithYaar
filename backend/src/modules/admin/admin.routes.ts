@@ -23,6 +23,12 @@ import {
 import appConfigAdminRoutes from "./app-config.admin.routes.js";
 import couponAdminRoutes from "../coupons/coupon.admin.routes.js";
 import phoneNumberOfferAdminRoutes from "../phone-number-offers/phone-number-offer.admin.routes.js";
+import myFeedRoutes from "../my-feed/myFeed.routes.js";
+import analyticsAdminRoutes from "../analytics/analytics.admin.routes.js";
+import kitchenEfficiencyAdminRoutes from "../analytics/kitchenEfficiency.admin.routes.js";
+import serviceQualityAdminRoutes from "../analytics/serviceQuality.admin.routes.js";
+import customersAnalyticsAdminRoutes from "../analytics/customersAnalytics.admin.routes.js";
+import offersAnalyticsAdminRoutes from "../analytics/offersAnalytics.admin.routes.js";
 
 import {
   changeCounterPasswordController,
@@ -52,6 +58,43 @@ router.use(
 router.use(
   "/phone-number-offers",
   phoneNumberOfferAdminRoutes,
+);
+
+// Additive, read-only Business Insights reporting. Existing /sales remains unchanged.
+router.use(
+  "/business-insights",
+  myFeedRoutes,
+);
+
+// Dedicated Funnel reporting endpoint; Sales and My Feed APIs remain unchanged.
+router.use(
+  "/business-insights",
+  analyticsAdminRoutes,
+);
+
+// Additive Kitchen Efficiency reporting; operational order and Sales APIs remain unchanged.
+router.use(
+  "/business-insights",
+  kitchenEfficiencyAdminRoutes,
+);
+
+// Additive, read-only Service Quality reporting; unavailable rates are returned
+// until immutable customer-communicated deadline history is available.
+router.use(
+  "/business-insights",
+  serviceQualityAdminRoutes,
+);
+
+// Additive, read-only Customers Analytics reporting; operational customer/order APIs remain unchanged.
+router.use(
+  "/business-insights",
+  customersAnalyticsAdminRoutes,
+);
+
+// Additive, read-only Offers Analytics; offer redemption and payment flows are untouched.
+router.use(
+  "/business-insights",
+  offersAnalyticsAdminRoutes,
 );
 
 
