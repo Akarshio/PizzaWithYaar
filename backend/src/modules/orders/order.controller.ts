@@ -15,6 +15,10 @@ import type {
 } from "../customers/customerAuth.middleware.js";
 
 import {
+  OutletCodUnavailableError,
+} from "../outlets/outletCodRestriction.service.js";
+
+import {
   calculateOrder,
   createOrder,
   createCustomerOrder,
@@ -1073,8 +1077,12 @@ export const createCustomerOrderController =
         error,
       );
 
-      res.status(400).json({
+      const outletCodUnavailable = error instanceof OutletCodUnavailableError;
+      res.status(outletCodUnavailable ? 409 : 400).json({
         success: false,
+        ...(outletCodUnavailable
+          ? { code: "OUTLET_COD_TEMPORARILY_UNAVAILABLE" }
+          : {}),
         message:
           error instanceof Error
             ? error.message

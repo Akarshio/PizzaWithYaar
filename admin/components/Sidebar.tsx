@@ -121,6 +121,12 @@ const navigation: NavigationGroup[] = [
         ownerOnly: true,
       },
       {
+        label: "Outlet COD Control",
+        href: "/admin/outlet-cod-control",
+        icon: "₹",
+        ownerOnly: true,
+      },
+      {
         label: "Users",
         href: "/admin/users",
         icon: "◎",
