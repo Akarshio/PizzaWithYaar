@@ -35,6 +35,7 @@ import {
 } from "../devices/restaurantOrderNotification.service.js";
 import { calculateEtaForOrder, type CustomerEta } from "../eta/eta.service.js";
 import { resolveCustomerCodEligibility } from "../customers/customerCodRestriction.service.js";
+import { assertOutletCodAvailable } from "../outlets/outletCodRestriction.service.js";
 import {
   applyFeaturedCollectionPricing,
 } from "../featured-collections/collection-order.service.js";
@@ -883,6 +884,11 @@ export const createCustomerOrder =
           "Cash on Delivery is disabled for this customer",
         );
       }
+
+      // The outlet-level rule is separate from the existing identity-level
+      // customer restriction and is evaluated against the outlet resolved
+      // above (serviceability for delivery, validated pickup choice for takeaway).
+      await assertOutletCodAvailable(resolvedOutletId);
     }
 
     // ========================================================
@@ -1136,6 +1142,13 @@ export const createCustomerOrder =
       let createdPaymentAttempt: InstanceType<typeof PaymentAttempt> | null = null;
 
       await session.withTransaction(async () => {
+        // Recheck immediately before creating a new COD order. The earlier
+        // checkout-time check is only an optimization; this server-side check
+        // remains authoritative if an Admin schedule changed during pricing.
+        if (input.paymentMethod === "cash") {
+          await assertOutletCodAvailable(resolvedOutletId);
+        }
+
         createdOrder = new Order(
             {
               orderId,

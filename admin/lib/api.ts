@@ -277,6 +277,123 @@ export const createOutlet =
   };
 
 
+export type OutletCodRestrictionStatus =
+  | "scheduled"
+  | "active"
+  | "expired"
+  | "manually_deactivated";
+
+export interface OutletCodRestrictionRecord {
+  id: string;
+  outletId: string;
+  outletName: string;
+  outletCode: string;
+  outletActive: boolean;
+  enabled: boolean;
+  status: OutletCodRestrictionStatus;
+  startAt: string;
+  endAt: string;
+  reason: string;
+  createdBy: string | null;
+  updatedBy: string | null;
+  manuallyDeactivatedAt: string | null;
+  manuallyDeactivatedBy: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface OutletCodRestrictionInput {
+  startAt: string;
+  endAt: string;
+  reason?: string;
+}
+
+const OUTLET_COD_RESTRICTIONS_URL =
+  `${API_BASE_URL}/api/admin/outlet-cod-restrictions`;
+
+export const getOutletCodRestrictions = async (
+  outletId?: string,
+): Promise<OutletCodRestrictionRecord[]> => {
+  const response = await fetch(
+    `${OUTLET_COD_RESTRICTIONS_URL}${buildQuery({ outletId })}`,
+    {
+      method: "GET",
+      headers: getAdminSessionHeaders(),
+      cache: "no-store",
+    },
+  );
+  const result = await parseJson(response);
+  requireSuccess(result, "Failed to fetch outlet COD restrictions");
+  if (!Array.isArray(result.data)) {
+    throw new Error("Invalid outlet COD restrictions response");
+  }
+  return result.data as OutletCodRestrictionRecord[];
+};
+
+export const createOutletCodRestriction = async (
+  outletId: string,
+  data: OutletCodRestrictionInput,
+): Promise<OutletCodRestrictionRecord> => {
+  const response = await fetch(
+    `${OUTLET_COD_RESTRICTIONS_URL}/${encodeURIComponent(outletId)}`,
+    {
+      method: "POST",
+      headers: {
+        ...getAdminSessionHeaders(),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(data),
+      cache: "no-store",
+    },
+  );
+  const result = await parseJson(response);
+  requireSuccess(result, "Failed to create outlet COD restriction");
+  if (!result.data) throw new Error("Invalid outlet COD restriction response");
+  return result.data as OutletCodRestrictionRecord;
+};
+
+export const updateOutletCodRestriction = async (
+  outletId: string,
+  restrictionId: string,
+  data: OutletCodRestrictionInput,
+): Promise<OutletCodRestrictionRecord> => {
+  const response = await fetch(
+    `${OUTLET_COD_RESTRICTIONS_URL}/${encodeURIComponent(outletId)}/${encodeURIComponent(restrictionId)}`,
+    {
+      method: "PATCH",
+      headers: {
+        ...getAdminSessionHeaders(),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(data),
+      cache: "no-store",
+    },
+  );
+  const result = await parseJson(response);
+  requireSuccess(result, "Failed to update outlet COD restriction");
+  if (!result.data) throw new Error("Invalid outlet COD restriction response");
+  return result.data as OutletCodRestrictionRecord;
+};
+
+export const deactivateOutletCodRestriction = async (
+  outletId: string,
+  restrictionId: string,
+): Promise<OutletCodRestrictionRecord> => {
+  const response = await fetch(
+    `${OUTLET_COD_RESTRICTIONS_URL}/${encodeURIComponent(outletId)}/${encodeURIComponent(restrictionId)}/deactivate`,
+    {
+      method: "PATCH",
+      headers: getAdminSessionHeaders(),
+      cache: "no-store",
+    },
+  );
+  const result = await parseJson(response);
+  requireSuccess(result, "Failed to deactivate outlet COD restriction");
+  if (!result.data) throw new Error("Invalid outlet COD restriction response");
+  return result.data as OutletCodRestrictionRecord;
+};
+
+
 export const updateOutletStatus =
   async (
     id: string,

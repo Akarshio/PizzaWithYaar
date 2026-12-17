@@ -22,6 +22,9 @@ import {
   registerCustomerDeviceController,
   unregisterCustomerDeviceController,
 } from "./customerDevice.controller.js";
+import {
+  getCustomerCodAvailabilityController,
+} from "./customerCodAvailability.controller.js";
 
 
 const router =
@@ -62,6 +65,13 @@ router.post(
 router.post(
   "/auth/logout",
   logoutController,
+);
+
+
+router.get(
+  "/cod-availability/:outletId",
+  requireCustomerAuth,
+  getCustomerCodAvailabilityController,
 );
 
 

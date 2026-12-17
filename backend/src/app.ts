@@ -14,6 +14,7 @@ import counterRoutes from "./modules/counter/counter.routes.js";
 import cookieParser from "cookie-parser";
 import { createRateLimiter } from "./middleware/rateLimit.middleware.js";
 import outletRoutes from "./modules/outlets/outlet.routes.js";
+import outletCodRestrictionRoutes from "./modules/outlets/outletCodRestriction.routes.js";
 import auditRoutes from "./modules/audit/audit.routes.js";
 import deviceRoutes from "./modules/devices/device.routes.js";
 import customerRoutes from "./modules/customers/customer.routes.js";
@@ -247,6 +248,11 @@ app.use(
 app.use(
   "/api/admin/outlets",
   outletRoutes
+);
+
+app.use(
+  "/api/admin/outlet-cod-restrictions",
+  outletCodRestrictionRoutes,
 );
 
 app.use(
