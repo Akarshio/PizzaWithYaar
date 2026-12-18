@@ -52,44 +52,28 @@ export const getCustomerDeliveryCharge = (
 
   }
 
-  // 0–2 km
-
-  // Below ₹99  -> ₹30
-
-  // ₹99+       -> FREE
-
-  if (distanceKm <= 2) {
-
-    return cartSubtotal >= 99 ? 0 : 30;
-
-  }
-
-  // 2–5 km
-
-  // Below ₹199 -> ₹40
-
-  // ₹199+      -> FREE
-
-  if (distanceKm <= 5) {
-
-    return cartSubtotal >= 199 ? 0 : 40;
-
-  }
-
-  // 5–7 km
-
-  // Below ₹499 -> ₹60
-
-  // ₹499+      -> FREE
-
+  // Range A: 0–7 km (inclusive).
+  // Below ₹499 -> ₹90; ₹499+ -> FREE.
   if (distanceKm <= 7) {
-
-    return cartSubtotal >= 499 ? 0 : 60;
-
+    return cartSubtotal >= 499 ? 0 : 90;
   }
 
-  // Existing out-of-range handling remains unchanged.
+  // Range B: >7–10 km (inclusive at 10 km).
+  // Below ₹300 -> ₹150; ₹300–₹599 -> ₹110; ₹600+ -> FREE.
+  if (distanceKm <= 10) {
+    if (cartSubtotal < 300) {
+      return 150;
+    }
 
+    if (cartSubtotal <= 599) {
+      return 110;
+    }
+
+    return 0;
+  }
+
+  // Preserve existing charge behavior beyond 10 km. Serviceability is
+  // independently enforced by the configured overall and delivery-slot radii.
   return 0;
 
 };
