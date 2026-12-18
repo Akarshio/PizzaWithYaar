@@ -1,4 +1,4 @@
-import express from "express";
+﻿import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 
@@ -83,7 +83,7 @@ app.use(
     ),
     max: Number(
       process.env.GLOBAL_API_RATE_MAX ??
-        240,
+        1000,
     ),
     message:
       "Too many API requests. Please try again later.",
