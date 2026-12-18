@@ -108,6 +108,86 @@ export interface CreateCustomerOrderInput {
 const CUSTOMER_ORDER_CANCELLATION_WINDOW_MS =
   60 * 1000;
 
+// The Restaurant App places both confirmed (paid incoming) and preparing
+// orders in its active Preparing tab. Queue ranking intentionally spans all
+// order sources and is isolated by the backend-owned outletId.
+type PreparationQueueOrder = {
+  _id: mongoose.Types.ObjectId | string;
+  outletId: mongoose.Types.ObjectId | string;
+  orderStatus: "confirmed" | "preparing";
+  preparingAt?: Date | string | null;
+  acceptedAt?: Date | string | null;
+  createdAt?: Date | string | null;
+};
+
+const getValidTimestamp = (value: Date | string | null | undefined): number | null => {
+  if (!value) return null;
+  const timestamp = value instanceof Date ? value.getTime() : new Date(value).getTime();
+  return Number.isFinite(timestamp) ? timestamp : null;
+};
+
+const getPreparationQueueSortTime = (order: PreparationQueueOrder): number =>
+  getValidTimestamp(order.preparingAt) ??
+  (order.orderStatus === "preparing" ? getValidTimestamp(order.acceptedAt) : null) ??
+  getValidTimestamp(order.createdAt) ??
+  0;
+
+const comparePreparationQueueOrders = (
+  left: PreparationQueueOrder,
+  right: PreparationQueueOrder,
+): number => {
+  const queueTimeDifference = getPreparationQueueSortTime(left) - getPreparationQueueSortTime(right);
+  if (queueTimeDifference !== 0) return queueTimeDifference;
+
+  const leftCreatedAt = getValidTimestamp(left.createdAt) ?? 0;
+  const rightCreatedAt = getValidTimestamp(right.createdAt) ?? 0;
+  if (leftCreatedAt !== rightCreatedAt) return leftCreatedAt - rightCreatedAt;
+
+  return String(left._id).localeCompare(String(right._id));
+};
+
+/**
+ * Returns current 1-based positions for active customer order IDs. The queried
+ * queue includes every order source so counter/agent work also consumes the
+ * same outlet preparation capacity.
+ */
+const getPreparationQueuePositionMap = async (
+  outletIds: Array<mongoose.Types.ObjectId | string | null | undefined>,
+): Promise<Map<string, number>> => {
+  const uniqueOutletIds = Array.from(
+    new Set(outletIds.map((id) => String(id ?? "").trim()).filter(Boolean)),
+  );
+  const positions = new Map<string, number>();
+  if (uniqueOutletIds.length === 0) return positions;
+
+  const queueOrders = await Order.find({
+    outletId: { $in: uniqueOutletIds },
+    orderStatus: { $in: ["confirmed", "preparing"] },
+  })
+    .select("_id outletId orderStatus preparingAt acceptedAt createdAt")
+    .lean();
+
+  const byOutlet = new Map<string, PreparationQueueOrder[]>();
+  for (const order of queueOrders) {
+    const outletKey = String(order.outletId);
+    const current = byOutlet.get(outletKey) ?? [];
+    current.push(order as PreparationQueueOrder);
+    byOutlet.set(outletKey, current);
+  }
+
+  for (const outletOrders of byOutlet.values()) {
+    outletOrders.sort(comparePreparationQueueOrders);
+    outletOrders.forEach((order, index) => {
+      positions.set(String(order._id), index + 1);
+    });
+  }
+
+  return positions;
+};
+
+const isInActivePreparationQueue = (orderStatus: unknown): boolean =>
+  orderStatus === "confirmed" || orderStatus === "preparing";
+
 // ============================================================
 // CALCULATE ORDER
 // ============================================================
@@ -1486,8 +1566,15 @@ export const getCustomerOrders =
       .lean();
 
     // Keep the existing authenticated bulk orders API as the one polling
-    // source for the customer app. Enrich only active, payment-eligible orders
-    // with the same server ETA calculation used by the order-detail endpoint.
+    // source for the customer app. The preparation rank is calculated from
+    // every active order in the same outlet, not just this customer's orders.
+    const queueOutletIds = orders
+      .filter((order) => isInActivePreparationQueue(order.orderStatus))
+      .map((order) => order.outletId);
+    const preparationQueuePositions = await getPreparationQueuePositionMap(queueOutletIds);
+
+    // Enrich active, payment-eligible orders with the same server ETA
+    // calculation used by the order-detail endpoint.
     const trackableStatuses = new Set([
       "pending",
       "confirmed",
@@ -1503,9 +1590,14 @@ export const getCustomerOrders =
           String(order.paymentMethod ?? "").toLowerCase() !== "upi" ||
           String(order.paymentStatus ?? "").toLowerCase() === "paid";
 
+        const preparationQueuePosition = isInActivePreparationQueue(order.orderStatus)
+          ? preparationQueuePositions.get(String(order._id)) ?? null
+          : null;
+
         if (!isActive || !isPaidOnlineOrder) {
           return {
             ...order,
+            preparationQueuePosition,
             customerEta: null,
           };
         }
@@ -1514,6 +1606,7 @@ export const getCustomerOrders =
           const customerEta = await calculateEtaForOrder(order);
           return {
             ...order,
+            preparationQueuePosition,
             customerEta,
           };
         } catch (error) {
@@ -1524,6 +1617,7 @@ export const getCustomerOrders =
 
           return {
             ...order,
+            preparationQueuePosition,
             customerEta: null,
           };
         }
@@ -1625,10 +1719,14 @@ export const getCustomerOrderById =
       payment,
       menuImages,
     });
+    const preparationQueuePositions = isInActivePreparationQueue(order.orderStatus)
+      ? await getPreparationQueuePositionMap([order.outletId])
+      : new Map<string, number>();
 
     return {
       ...order,
       ...detailsExtras,
+      preparationQueuePosition: preparationQueuePositions.get(String(order._id)) ?? null,
       ...(customerEta
         ? { customerEta }
         : {}),
@@ -1945,6 +2043,7 @@ export const acceptOrder =
       }
     }
 
+    const acceptedAt = new Date();
     const order =
       await Order.findOneAndUpdate(
         {
@@ -2020,8 +2119,15 @@ export const acceptOrder =
             acceptedBy:
               acceptedBy.trim(),
 
-            acceptedAt:
-              new Date(),
+            acceptedAt,
+
+            // A paid order may already have entered the Preparing tab as
+            // confirmed. Preserve that first-entry time; COD begins here.
+            preparingAt:
+              currentOrder.preparingAt ??
+              (currentOrder.orderStatus === "confirmed"
+                ? currentOrder.createdAt ?? acceptedAt
+                : acceptedAt),
 
             orderStatus:
               "preparing",
@@ -2332,6 +2438,17 @@ export const updateOrderStatus =
     const transitionAt = new Date();
 
     order.orderStatus = status;
+    if (
+      previousStatus !== status &&
+      (status === "confirmed" || status === "preparing") &&
+      !order.preparingAt
+    ) {
+      // Old confirmed/preparing records have no historical preparingAt;
+      // keep their createdAt fallback stable instead of re-ranking them now.
+      order.preparingAt = previousStatus === "confirmed"
+        ? order.createdAt ?? transitionAt
+        : transitionAt;
+    }
 
     if (status === "completed" && !order.completedAt) {
       order.completedAt = new Date();

@@ -216,6 +216,8 @@ export interface IOrder
   acceptedBy?: string | null;
 
   acceptedAt?: Date | null;
+  /** Server timestamp when the order first entered the Restaurant App Preparing queue. */
+  preparingAt?: Date | null;
   completedAt?: Date | null;
 
   // ----------------------------------------------------------
@@ -743,6 +745,10 @@ const orderSchema =
         type: Date,
         default: null,
       },
+      preparingAt: {
+        type: Date,
+        default: null,
+      },
       completedAt: {
         type: Date,
         default: null,
@@ -773,6 +779,12 @@ orderSchema.index({
   source: 1,
   createdAt: -1,
 });
+
+// Supports outlet-scoped live preparation queue lookups across all order sources.
+orderSchema.index(
+  { outletId: 1, orderStatus: 1, preparingAt: 1, createdAt: 1, _id: 1 },
+  { name: "outlet_preparation_queue_idx" },
+);
 
 // Read-only My Feed reporting indexes (order creation-time counters).
 orderSchema.index(
