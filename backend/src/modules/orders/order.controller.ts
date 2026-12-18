@@ -936,6 +936,7 @@ export const createCustomerOrderController =
         addressId,
         paymentMethod,
         couponCode,
+        phoneNumberOfferId,
         fulfillmentType,
         latitude,
         longitude,
@@ -1045,6 +1046,9 @@ export const createCustomerOrderController =
             typeof couponCode === "string"
               ? couponCode.trim()
               : undefined,
+          ...(typeof phoneNumberOfferId === "string" && phoneNumberOfferId.trim()
+            ? { phoneNumberOfferId: phoneNumberOfferId.trim() }
+            : {}),
           ...(rawIdempotencyKey
             ? { idempotencyKey: rawIdempotencyKey }
             : {}),
