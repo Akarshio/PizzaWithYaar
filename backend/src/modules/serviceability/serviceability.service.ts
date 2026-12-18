@@ -52,28 +52,40 @@ export const getCustomerDeliveryCharge = (
 
   }
 
-  // Range A: 0–7 km (inclusive).
-  // Below ₹499 -> ₹90; ₹499+ -> FREE.
-  if (distanceKm <= 7) {
-    return cartSubtotal >= 499 ? 0 : 90;
+  // Existing 0–2 km slab.
+  // Below ₹99 -> ₹30; ₹99+ -> FREE.
+  if (distanceKm <= 2) {
+    return cartSubtotal >= 99 ? 0 : 30;
   }
 
-  // Range B: >7–10 km (inclusive at 10 km).
-  // Below ₹300 -> ₹150; ₹300–₹599 -> ₹110; ₹600+ -> FREE.
+  // Existing above 2–5 km slab.
+  // Below ₹199 -> ₹40; ₹199+ -> FREE.
+  if (distanceKm <= 5) {
+    return cartSubtotal >= 199 ? 0 : 40;
+  }
+
+  // Existing above 5–7 km slab.
+  // Below ₹499 -> ₹60; ₹499+ -> FREE.
+  if (distanceKm <= 7) {
+    return cartSubtotal >= 499 ? 0 : 60;
+  }
+
+  // New above 7–10 km slab.
+  // Below ₹300 -> ₹150; ₹300–below ₹600 -> ₹110; ₹600+ -> FREE.
   if (distanceKm <= 10) {
     if (cartSubtotal < 300) {
       return 150;
     }
 
-    if (cartSubtotal <= 599) {
+    if (cartSubtotal < 600) {
       return 110;
     }
 
     return 0;
   }
 
-  // Preserve existing charge behavior beyond 10 km. Serviceability is
-  // independently enforced by the configured overall and delivery-slot radii.
+  // Preserve the existing charge behavior beyond 10 km.
+  // Serviceability is independently enforced by the configured radii.
   return 0;
 
 };
