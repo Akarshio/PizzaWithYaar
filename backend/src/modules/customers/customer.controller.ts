@@ -1,4 +1,4 @@
-﻿import type {
+import type {
   Request,
   Response,
 } from "express";
@@ -6,8 +6,12 @@
 import {
   logout,
   refreshSession,
+  registerCustomerDeviceIdentityForSession,
+  CustomerDeviceIdentityBindingError,
+  CustomerSessionRefreshError,
   sendOtp,
   CustomerOtpSendError,
+  CustomerOtpVerificationError,
   verifyOtp,
   getCustomerById,
   updateCustomerProfile,
@@ -98,7 +102,7 @@ export const verifyOtpController =
       const {
         phone,
         otp,
-        deviceId,
+        androidId,
       } = req.body ?? {};
 
       if (
@@ -131,8 +135,8 @@ export const verifyOtpController =
         await verifyOtp(
           phone,
           otp,
-          typeof deviceId === "string"
-            ? deviceId
+          typeof androidId === "string"
+            ? androidId
             : undefined,
         );
 
@@ -141,8 +145,10 @@ export const verifyOtpController =
         data,
       });
     } catch (error) {
-      res.status(401).json({
+      const verificationError = error instanceof CustomerOtpVerificationError;
+      res.status(verificationError ? error.statusCode : 401).json({
         success: false,
+        ...(verificationError ? { code: error.code } : {}),
         message:
           error instanceof Error
             ? error.message
@@ -160,6 +166,7 @@ export const refreshController =
     try {
       const {
         refreshToken,
+        androidId,
       } = req.body ?? {};
 
       if (
@@ -178,6 +185,7 @@ export const refreshController =
       const data =
         await refreshSession(
           refreshToken,
+          typeof androidId === "string" ? androidId : undefined,
         );
 
       res.status(200).json({
@@ -185,12 +193,77 @@ export const refreshController =
         data,
       });
     } catch (error) {
-      res.status(401).json({
+      const bindingError = error instanceof CustomerDeviceIdentityBindingError;
+      const refreshError = error instanceof CustomerSessionRefreshError;
+      const statusCode = bindingError
+        ? error.statusCode
+        : refreshError
+          ? error.statusCode
+          : 500;
+      res.status(statusCode).json({
         success: false,
+        ...(bindingError
+          ? { code: error.code }
+          : refreshError
+            ? { code: error.code }
+            : {}),
         message:
           error instanceof Error
             ? error.message
             : "Session refresh failed",
+      });
+    }
+  };
+
+
+export const registerCustomerDeviceIdentityController =
+  async (
+    req: AuthenticatedCustomerRequest,
+    res: Response,
+  ): Promise<void> => {
+    try {
+      const authenticatedCustomerId = req.customer?.id;
+      if (!authenticatedCustomerId) {
+        res.status(401).json({
+          success: false,
+          code: "CUSTOMER_AUTH_REQUIRED",
+          message: "Customer authentication required.",
+        });
+        return;
+      }
+      const { refreshToken, androidId } = req.body ?? {};
+      if (typeof refreshToken !== "string" || !refreshToken.trim()) {
+        res.status(401).json({
+          success: false,
+          code: "CUSTOMER_DEVICE_SESSION_INVALID",
+          message: "A valid customer refresh session is required.",
+        });
+        return;
+      }
+      if (androidId != null && typeof androidId !== "string") {
+        res.status(400).json({
+          success: false,
+          code: "ANDROID_DEVICE_ID_INVALID",
+          message: "Android device identity is invalid.",
+        });
+        return;
+      }
+
+      const data = await registerCustomerDeviceIdentityForSession(
+        refreshToken,
+        typeof androidId === "string" ? androidId : null,
+        authenticatedCustomerId,
+        req.customer?.sessionId,
+      );
+      res.status(200).json({ success: true, data });
+    } catch (error) {
+      const bindingError = error instanceof CustomerDeviceIdentityBindingError;
+      res.status(bindingError ? error.statusCode : 503).json({
+        success: false,
+        ...(bindingError ? { code: error.code } : {}),
+        message: error instanceof Error
+          ? error.message
+          : "Unable to verify this Android device right now.",
       });
     }
   };

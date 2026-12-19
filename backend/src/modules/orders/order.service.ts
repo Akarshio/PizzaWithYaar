@@ -49,6 +49,8 @@ import {
 import {
   claimPhoneNumberOfferForOrder,
   getBestPhoneNumberOfferForCart,
+  assertPhoneNumberOfferDeviceRedemptionAllowed,
+  releasePhoneNumberOfferReservationForFailedOrder,
 } from "../phone-number-offers/phone-number-offer.service.js";
 
 const roundMoney = (value: number) => Math.round(Math.max(0, value) * 100) / 100;
@@ -97,6 +99,8 @@ export interface CreateCustomerOrderInput {
 
   couponCode?: string;
   phoneNumberOfferId?: string;
+  /** Resolved from the authenticated CustomerSession; never accepted from the request body. */
+  deviceIdentityHash?: string | null;
   paymentAttemptFingerprint?: string;
   idempotencyKey?: string;
 }
@@ -1107,6 +1111,7 @@ export const createCustomerOrder =
           fulfillmentType,
           subtotal: baseCalculation.subtotal,
           items: baseCalculation.couponTargetItems,
+          deviceIdentityHash: input.deviceIdentityHash ?? null,
         })
       : null;
     if (phoneNumberOfferCalculation && !input.phoneNumberOfferId) {
@@ -1114,6 +1119,10 @@ export const createCustomerOrder =
     }
     if (input.phoneNumberOfferId &&
       (!phoneNumberOfferCalculation || phoneNumberOfferCalculation.offer._id.toString() !== input.phoneNumberOfferId)) {
+      await assertPhoneNumberOfferDeviceRedemptionAllowed(
+        input.phoneNumberOfferId,
+        input.deviceIdentityHash,
+      );
       throw new Error("Phone Number Offer eligibility changed during checkout; please refresh your cart");
     }
 
@@ -1333,6 +1342,7 @@ export const createCustomerOrder =
             expectedDiscount: calculated.phoneNumberOffer.discount,
             expectedDiscountPercent: calculated.phoneNumberOffer.discountPercent,
             expectedEligibleSubtotal: calculated.phoneNumberOffer.eligibleSubtotal,
+            deviceIdentityHash: input.deviceIdentityHash ?? null,
             orderId: createdOrder._id,
             orderReference: createdOrder.orderId,
           });
@@ -1879,6 +1889,8 @@ export const cancelCustomerOrder = async (
         session,
       });
 
+      await releasePhoneNumberOfferReservationForFailedOrder(session, order);
+
       cancelledOrder = order;
 
       // ========================================================
@@ -2339,6 +2351,11 @@ export const cancelAdminOrder = async (
       }
 
       await order.save({ session });
+      if (order.paymentStatus !== "paid") {
+        // An unpaid/failed customer offer reservation must not permanently
+        // consume the device's one redemption after an Admin/Manager cancel.
+        await releasePhoneNumberOfferReservationForFailedOrder(session, order);
+      }
       cancelledOrder = order;
 
       const payment = await Payment.findOne({
@@ -2422,6 +2439,23 @@ export const updateOrderStatus =
       order.orderStatus as OrderStatus,
       status,
     );
+
+    if (
+      status === "cancelled" &&
+      order.source === "customer_app" &&
+      Boolean(order.phoneNumberOffer?.offerId) &&
+      order.paymentStatus !== "paid"
+    ) {
+      // Route only unpaid customer orders carrying an offer through the
+      // transactional cancellation path so both phone and device reservations
+      // are released together. Other existing status paths remain unchanged.
+      const result = await cancelAdminOrder(
+        orderId,
+        outletId,
+        "Cancelled by staff",
+      );
+      return result.order;
+    }
 
     if (
       status === "completed" &&

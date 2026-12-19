@@ -10,6 +10,7 @@ import {
   updateMeController,
   verifyOtpController,
   deleteMyAccountController,
+  registerCustomerDeviceIdentityController,
 } from "./customer.controller.js";
 
 import {
@@ -60,6 +61,12 @@ router.post(
 router.post(
   "/auth/refresh",
   refreshController,
+);
+
+router.post(
+  "/auth/device-identity",
+  requireCustomerAuth,
+  registerCustomerDeviceIdentityController,
 );
 
 router.post(

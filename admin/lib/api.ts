@@ -3187,6 +3187,7 @@ export interface PhoneNumberOffer {
   totalUsageLimit?: number | null;
   usedCount: number;
   perCustomerLimit?: number | null;
+  deviceRedemptionRestriction: boolean;
   weekdays: PhoneNumberOfferWeekday[];
   startDate: string;
   endDate: string;

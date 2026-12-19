@@ -29,6 +29,7 @@ export interface IPhoneNumberOffer extends Document {
   totalUsageLimit?: number | null;
   usedCount: number;
   perCustomerLimit?: number | null;
+  deviceRedemptionRestriction: boolean;
   weekdays: PhoneNumberOfferWeekday[];
   startDate: string;
   endDate: string;
@@ -65,6 +66,7 @@ const schema = new Schema<IPhoneNumberOffer>({
   totalUsageLimit: { type: Number, min: 1, default: null },
   usedCount: { type: Number, min: 0, default: 0 },
   perCustomerLimit: { type: Number, min: 1, default: null },
+  deviceRedemptionRestriction: { type: Boolean, default: false },
   weekdays: { type: [String], enum: ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"], default: ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"] },
   startDate: { type: String, required: true, match: /^\d{4}-\d{2}-\d{2}$/ },
   endDate: { type: String, required: true, match: /^\d{4}-\d{2}-\d{2}$/ },
