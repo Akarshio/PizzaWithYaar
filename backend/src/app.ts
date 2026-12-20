@@ -1,4 +1,4 @@
-﻿import express from "express";
+import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 
@@ -37,6 +37,7 @@ import {
   featuredCollectionAdminRoutes,
   featuredCollectionRoutes,
 } from "./modules/featured-collections/featured-collection.routes.js";
+import { notificationAdminRoutes, notificationSchedulerRoutes } from "./modules/notifications/notification.routes.js";
 
 const app = express();
 
@@ -83,7 +84,7 @@ app.use(
     ),
     max: Number(
       process.env.GLOBAL_API_RATE_MAX ??
-        1000,
+        240,
     ),
     message:
       "Too many API requests. Please try again later.",
@@ -184,6 +185,11 @@ app.use(
   "/api/admin/featured-collections",
   featuredCollectionAdminRoutes,
 );
+
+// Independent customer-facing marketing/review notification management.
+// Existing ORDER_STATUS / restaurant push routes remain untouched.
+app.use("/api/admin/notifications", notificationAdminRoutes);
+app.use("/api/internal/notifications", notificationSchedulerRoutes);
 
 app.get(
   "/health",
