@@ -106,6 +106,17 @@ const navigation: NavigationGroup[] = [
     ],
   },
   {
+    group: "Notifications",
+    items: [
+      { label: "Notification Overview", href: "/admin/notifications", icon: "◉" },
+      { label: "Campaign Management", href: "/admin/notifications/campaigns", icon: "✉" },
+      { label: "Automations", href: "/admin/notifications/automations", icon: "↻" },
+      { label: "Feedback & Reviews", href: "/admin/notifications/reviews", icon: "☆" },
+      { label: "Notification History", href: "/admin/notifications/history", icon: "◷" },
+      { label: "Message Templates", href: "/admin/notifications/templates", icon: "▤" },
+    ],
+  },
+  {
     group: "Business",
     items: [
       {
