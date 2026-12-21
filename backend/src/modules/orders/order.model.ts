@@ -219,6 +219,8 @@ export interface IOrder
   /** Server timestamp when the order first entered the Restaurant App Preparing queue. */
   preparingAt?: Date | null;
   completedAt?: Date | null;
+  /** Durable outbox marker so a review reminder can be recreated after a process crash. */
+  reviewNotificationPending?: boolean;
 
   // ----------------------------------------------------------
   // TIMESTAMPS
@@ -754,6 +756,12 @@ const orderSchema =
         default: null,
         index: true,
       },
+      reviewNotificationPending: {
+        type: Boolean,
+        default: false,
+        index: true,
+        select: false,
+      },
     },
     {
       timestamps: true,
@@ -779,6 +787,14 @@ orderSchema.index({
   source: 1,
   createdAt: -1,
 });
+
+orderSchema.index(
+  { reviewNotificationPending: 1, completedAt: 1, _id: 1 },
+  {
+    name: "review_notification_pending_outbox_idx",
+    partialFilterExpression: { reviewNotificationPending: true },
+  },
+);
 
 // Supports outlet-scoped live preparation queue lookups across all order sources.
 orderSchema.index(

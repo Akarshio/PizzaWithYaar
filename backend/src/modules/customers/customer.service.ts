@@ -8,6 +8,10 @@ import CustomerSession from "./customerSession.model.js";
 import { CustomerDevice } from "./customerDevice.model.js";
 import CustomerAddress from "../addresses/address.model.js";
 import {
+  compareCustomerSessionDeviceIdentity,
+  hashPhoneNumberOfferAndroidId,
+} from "./phoneNumberOfferDeviceIdentity.js";
+import {
   blockCustomerCodByPhone,
   getCustomerCodRestriction,
   getCustomerIdentityHash,
@@ -62,6 +66,28 @@ export class CustomerOtpSendError extends Error {
   ) {
     super(message);
     this.name = "CustomerOtpSendError";
+  }
+}
+
+export class CustomerDeviceIdentityBindingError extends Error {
+  constructor(
+    message: string,
+    readonly code: string,
+    readonly statusCode: number,
+  ) {
+    super(message);
+    this.name = "CustomerDeviceIdentityBindingError";
+  }
+}
+
+export class CustomerSessionRefreshError extends Error {
+  constructor(
+    message: string,
+    readonly code: string,
+    readonly statusCode: number,
+  ) {
+    super(message);
+    this.name = "CustomerSessionRefreshError";
   }
 }
 
@@ -189,11 +215,13 @@ const getJwtSecret = (): string => {
 
 const createAccessToken = (
   customerId: string,
+  sessionId?: string,
 ): string =>
   jwt.sign(
     {
       sub: customerId,
       type: "customer",
+      ...(sessionId ? { sid: sessionId } : {}),
     },
     getJwtSecret(),
     {
@@ -616,7 +644,7 @@ export const sendOtp = async (
 export const verifyOtp = async (
   phone: string,
   otp: string,
-  deviceId?: string,
+  androidId?: string,
 ) => {
   const normalizedPhone = normalizePhone(phone);
 
@@ -667,6 +695,17 @@ export const verifyOtp = async (
 
   if (!customer.active) {
     throw new Error("Customer account is inactive");
+  }
+
+  let deviceIdentityHash: string | null = null;
+  try {
+    deviceIdentityHash = hashPhoneNumberOfferAndroidId(androidId);
+  } catch {
+    throw new CustomerOtpVerificationError(
+      "Android device identity is invalid. Please update the app and try again.",
+      "ANDROID_DEVICE_ID_INVALID",
+      400,
+    );
   }
 
   const claimId = crypto.randomUUID();
@@ -794,7 +833,9 @@ export const verifyOtp = async (
     const sessionFields = {
       customerId: customer._id,
       refreshTokenHash: hashValue(refreshToken),
-      deviceId: deviceId?.trim() || undefined,
+      ...(deviceIdentityHash
+        ? { deviceIdentityHash, deviceIdentityVerifiedAt: new Date() }
+        : {}),
       expiresAt: getRefreshExpiry(),
       revokedAt: null,
       lastUsedAt: new Date(),
@@ -839,7 +880,10 @@ export const verifyOtp = async (
 
     // Create the access credential before consuming the OTP. If JWT signing
     // fails, the claim remains recoverable rather than consuming the code.
-    const accessToken = createAccessToken(customer._id.toString());
+    const accessToken = createAccessToken(
+      customer._id.toString(),
+      otpSession._id.toString(),
+    );
     let finalized = false;
     try {
       finalized = await finalizeCustomerOtpClaim(
@@ -871,6 +915,7 @@ export const verifyOtp = async (
       accessToken,
       refreshToken,
       customer: getCustomerResponse(customer),
+      deviceIdentityVerified: Boolean(deviceIdentityHash),
     };
   } catch (error) {
     // Failures before the Mongo session upsert are confirmed pre-session
@@ -902,107 +947,390 @@ export const verifyOtp = async (
   }
 };
 
-export const refreshSession =
-  async (
-    refreshToken: string,
-  ) => {
-    if (
-      !refreshToken ||
-      !refreshToken.trim()
-    ) {
-      throw new Error(
-        "Refresh token is required",
+/**
+ * Bind an Android ANDROID_ID to an already-authenticated session without
+ * requiring the customer to log out or repeat OTP. The refresh token is the
+ * session proof: it resolves exactly one active CustomerSession owned by the
+ * existing authenticated credential. The returned access token is upgraded
+ * with that server-resolved session id so offer checks can read the hash.
+ */
+export const registerCustomerDeviceIdentityForSession = async (
+  refreshToken: string,
+  androidId: string | null | undefined,
+  authenticatedCustomerId: string,
+  authenticatedSessionId?: string,
+) => {
+  const normalizedRefreshToken = String(refreshToken ?? "").trim();
+  if (!normalizedRefreshToken) {
+    throw new CustomerDeviceIdentityBindingError(
+      "A valid customer refresh session is required.",
+      "CUSTOMER_DEVICE_SESSION_INVALID",
+      401,
+    );
+  }
+
+  let deviceIdentityHash: string | null = null;
+  if (typeof androidId === "string" && androidId.trim()) {
+    try {
+      deviceIdentityHash = hashPhoneNumberOfferAndroidId(androidId);
+    } catch {
+      throw new CustomerDeviceIdentityBindingError(
+        "Android device identity is invalid.",
+        "ANDROID_DEVICE_ID_INVALID",
+        400,
+      );
+    }
+  }
+
+  const now = new Date();
+  const session = await CustomerSession.findOne({
+    refreshTokenHash: hashValue(normalizedRefreshToken),
+    customerId: authenticatedCustomerId,
+    ...(authenticatedSessionId ? { _id: authenticatedSessionId } : {}),
+    revokedAt: null,
+    expiresAt: { $gt: now },
+  });
+  if (!session) {
+    throw new CustomerDeviceIdentityBindingError(
+      "Customer session expired or does not match the authenticated session.",
+      "CUSTOMER_DEVICE_SESSION_INVALID",
+      401,
+    );
+  }
+
+  const customer = await Customer.findById(session.customerId);
+  if (!customer || !customer.active) {
+    throw new CustomerDeviceIdentityBindingError(
+      "Customer account is unavailable.",
+      "CUSTOMER_ACCOUNT_UNAVAILABLE",
+      401,
+    );
+  }
+
+  const existingHash = session.deviceIdentityHash ?? null;
+
+  if (!deviceIdentityHash) {
+    // Missing native identity or unavailable HMAC configuration is not an
+    // authentication failure. Retain any existing hash for later comparison,
+    // but mark it unverified so restricted Phone Number Offers fail closed.
+    const markedUnverified = await CustomerSession.updateOne(
+      {
+        _id: session._id,
+        customerId: session.customerId,
+        refreshTokenHash: hashValue(normalizedRefreshToken),
+        revokedAt: null,
+        expiresAt: { $gt: now },
+      },
+      { $set: { deviceIdentityVerifiedAt: null, lastUsedAt: now } },
+    );
+    if (markedUnverified.matchedCount === 0) {
+      throw new CustomerDeviceIdentityBindingError(
+        "Customer session changed while device identity was being checked. Please retry.",
+        "CUSTOMER_DEVICE_SESSION_CHANGED",
+        409,
+      );
+    }
+  } else {
+    if (existingHash && existingHash !== deviceIdentityHash) {
+      throw new CustomerDeviceIdentityBindingError(
+        "This session is already bound to another Android device. Verify your phone number again on this device.",
+        "CUSTOMER_DEVICE_IDENTITY_ALREADY_BOUND",
+        409,
       );
     }
 
-    const oldHash =
-      hashValue(
-        refreshToken.trim(),
+    // Compare-and-set: an unbound session can be bound once only. A concurrent
+    // request for the same identity is idempotent; a different identity cannot
+    // overwrite the winner's binding.
+    const updated = await CustomerSession.findOneAndUpdate(
+      {
+        _id: session._id,
+        customerId: session.customerId,
+        refreshTokenHash: hashValue(normalizedRefreshToken),
+        revokedAt: null,
+        expiresAt: { $gt: new Date() },
+        $or: [
+          { deviceIdentityHash: { $exists: false } },
+          { deviceIdentityHash: null },
+          { deviceIdentityHash },
+        ],
+      },
+      {
+        $set: {
+          deviceIdentityHash,
+          deviceIdentityVerifiedAt: now,
+          lastUsedAt: now,
+        },
+      },
+      { new: true, runValidators: true },
+    );
+
+    if (!updated) {
+      const latest = await CustomerSession.findById(session._id)
+        .select("deviceIdentityHash revokedAt expiresAt")
+        .lean();
+      if (latest?.deviceIdentityHash && latest.deviceIdentityHash !== deviceIdentityHash) {
+        throw new CustomerDeviceIdentityBindingError(
+          "This session is already bound to another Android device. Verify your phone number again on this device.",
+          "CUSTOMER_DEVICE_IDENTITY_ALREADY_BOUND",
+          409,
+        );
+      }
+      throw new CustomerDeviceIdentityBindingError(
+        "The customer session changed while device identity was being bound. Please retry.",
+        "CUSTOMER_DEVICE_SESSION_CHANGED",
+        409,
+      );
+    }
+  }
+
+  return {
+    accessToken: createAccessToken(customer._id.toString(), session._id.toString()),
+    refreshToken: normalizedRefreshToken,
+    customer: getCustomerResponse(customer),
+    deviceIdentityVerified: Boolean(deviceIdentityHash),
+  };
+};
+
+export const refreshSession = async (
+  refreshToken: string,
+  androidId?: string,
+) => {
+  const normalizedRefreshToken = String(refreshToken ?? "").trim();
+  if (!normalizedRefreshToken) {
+    throw new CustomerSessionRefreshError(
+      "Refresh token is required.",
+      "CUSTOMER_SESSION_INVALID",
+      401,
+    );
+  }
+
+  const oldHash = hashValue(normalizedRefreshToken);
+  const now = new Date();
+  const mongoSession = await mongoose.startSession();
+  let refreshResult: {
+    accessToken: string;
+    refreshToken: string;
+    customer: ReturnType<typeof getCustomerResponse>;
+    deviceIdentityVerified: boolean;
+  } | null = null;
+
+  try {
+    await mongoSession.withTransaction(async () => {
+      refreshResult = null;
+      const session = await CustomerSession.findOne({
+        refreshTokenHash: oldHash,
+        revokedAt: null,
+        expiresAt: { $gt: now },
+      }).session(mongoSession);
+
+      if (!session) {
+        throw new CustomerSessionRefreshError(
+          "Refresh session expired or revoked.",
+          "CUSTOMER_SESSION_INVALID",
+          401,
+        );
+      }
+
+      const customer = await Customer.findById(session.customerId).session(mongoSession);
+      if (!customer || !customer.active) {
+        throw new CustomerSessionRefreshError(
+          "Customer account is unavailable.",
+          "CUSTOMER_SESSION_INVALID",
+          401,
+        );
+      }
+
+      // A missing, invalid, or temporarily unavailable Android ID must not
+      // block ordinary authenticated refresh. However, only a successfully
+      // calculated HMAC may verify or create the session's device binding.
+      let incomingDeviceIdentityHash: string | null = null;
+      if (typeof androidId === "string" && androidId.trim()) {
+        try {
+          incomingDeviceIdentityHash = hashPhoneNumberOfferAndroidId(androidId);
+        } catch {
+          incomingDeviceIdentityHash = null;
+        }
+      }
+
+      let resolvedDeviceIdentityHash = session.deviceIdentityHash ?? null;
+      let deviceIdentityVerifiedAt: Date | null | undefined;
+
+      const deviceIdentityDecision = compareCustomerSessionDeviceIdentity(
+        resolvedDeviceIdentityHash,
+        incomingDeviceIdentityHash,
       );
 
-    const session =
-      await CustomerSession.findOne(
+      if (deviceIdentityDecision === "match" || deviceIdentityDecision === "mismatch") {
+        if (deviceIdentityDecision === "mismatch") {
+          // This happens before any revocation/rotation write. The original
+          // session remains active and bound to its original device.
+          throw new CustomerDeviceIdentityBindingError(
+            "This customer session is already bound to another Android device. Verify your phone number again on this device.",
+            "CUSTOMER_DEVICE_IDENTITY_ALREADY_BOUND",
+            409,
+          );
+        }
+        deviceIdentityVerifiedAt = now;
+      } else if (deviceIdentityDecision === "bind" && incomingDeviceIdentityHash) {
+        const boundSession = await CustomerSession.findOneAndUpdate(
+          {
+            _id: session._id,
+            refreshTokenHash: oldHash,
+            revokedAt: null,
+            expiresAt: { $gt: now },
+            $or: [
+              { deviceIdentityHash: { $exists: false } },
+              { deviceIdentityHash: null },
+            ],
+          },
+          {
+            $set: {
+              deviceIdentityHash: incomingDeviceIdentityHash,
+              deviceIdentityVerifiedAt: now,
+              lastUsedAt: now,
+            },
+          },
+          { new: true, runValidators: true, session: mongoSession },
+        );
+
+        if (!boundSession) {
+          const latest = await CustomerSession.findById(session._id)
+            .session(mongoSession)
+            .select("deviceIdentityHash")
+            .lean();
+          if (latest?.deviceIdentityHash && latest.deviceIdentityHash !== incomingDeviceIdentityHash) {
+            throw new CustomerDeviceIdentityBindingError(
+              "This customer session is already bound to another Android device. Verify your phone number again on this device.",
+              "CUSTOMER_DEVICE_IDENTITY_BINDING_CONFLICT",
+              409,
+            );
+          }
+          if (!latest?.deviceIdentityHash) {
+            throw new CustomerSessionRefreshError(
+              "The customer session changed during refresh. Please retry.",
+              "CUSTOMER_SESSION_REFRESH_CONFLICT",
+              409,
+            );
+          }
+        }
+
+        resolvedDeviceIdentityHash = incomingDeviceIdentityHash;
+        deviceIdentityVerifiedAt = now;
+      } else if (deviceIdentityDecision === "unverifiable" && resolvedDeviceIdentityHash) {
+        // Do not rotate/revoke an already-bound session when Android ID is
+        // temporarily unavailable. Issue a fresh access token for the SAME
+        // session and retain the same refresh token, so normal authenticated
+        // checkout continues without transferring or invalidating the original
+        // session. Restricted Phone Number Offers fail closed until the ID is
+        // available and matches again.
+        const unverifiedSession = await CustomerSession.findOneAndUpdate(
+          {
+            _id: session._id,
+            refreshTokenHash: oldHash,
+            revokedAt: null,
+            expiresAt: { $gt: now },
+          },
+          {
+            $set: {
+              deviceIdentityVerifiedAt: null,
+              lastUsedAt: now,
+            },
+          },
+          { new: true, session: mongoSession },
+        );
+
+        if (!unverifiedSession) {
+          throw new CustomerSessionRefreshError(
+            "The customer session changed while device identity was unavailable. Please retry.",
+            "CUSTOMER_SESSION_REFRESH_CONFLICT",
+            409,
+          );
+        }
+
+        refreshResult = {
+          accessToken: createAccessToken(
+            customer._id.toString(),
+            session._id.toString(),
+          ),
+          refreshToken: normalizedRefreshToken,
+          customer: getCustomerResponse(customer),
+          deviceIdentityVerified: false,
+        };
+        return;
+      }
+
+      // Atomically claim the old refresh token. Concurrent refresh attempts
+      // cannot both rotate one session, and a device mismatch never reaches
+      // this write. The transaction also rolls back if new-session creation
+      // fails, leaving the original session usable.
+      const claimedSession = await CustomerSession.findOneAndUpdate(
         {
-          refreshTokenHash:
-            oldHash,
-
+          _id: session._id,
+          refreshTokenHash: oldHash,
           revokedAt: null,
-
-          expiresAt: {
-            $gt: new Date(),
+          expiresAt: { $gt: now },
+        },
+        {
+          $set: {
+            revokedAt: now,
+            lastUsedAt: now,
           },
         },
+        { new: true, session: mongoSession },
       );
 
-    if (!session) {
-      throw new Error(
-        "Refresh session expired or revoked",
-      );
-    }
+      if (!claimedSession) {
+        throw new CustomerSessionRefreshError(
+          "This refresh token has already been used. Please retry with the latest session.",
+          "CUSTOMER_SESSION_REFRESH_CONFLICT",
+          409,
+        );
+      }
 
-    const customer =
-      await Customer.findById(
-        session.customerId,
-      );
+      const newRefreshToken = generateRefreshToken();
+      const nextSession = new CustomerSession({
+        customerId: customer._id,
+        refreshTokenHash: hashValue(newRefreshToken),
+        ...(resolvedDeviceIdentityHash
+          ? {
+              deviceIdentityHash: resolvedDeviceIdentityHash,
+              ...(deviceIdentityVerifiedAt !== undefined
+                ? { deviceIdentityVerifiedAt }
+                : {}),
+            }
+          : {}),
+        expiresAt: getRefreshExpiry(),
+        revokedAt: null,
+        lastUsedAt: now,
+      });
+      await nextSession.save({ session: mongoSession });
 
-    if (
-      !customer ||
-      !customer.active
-    ) {
-      throw new Error(
-        "Customer account is unavailable",
-      );
-    }
-
-    /*
-     * Refresh-token rotation:
-     * old token becomes unusable.
-     */
-    session.revokedAt =
-      new Date();
-
-    await session.save();
-
-    const newRefreshToken =
-      generateRefreshToken();
-
-    await CustomerSession.create({
-      customerId:
-        customer._id,
-
-      refreshTokenHash:
-        hashValue(
-          newRefreshToken,
-        ),
-
-      deviceId:
-        session.deviceId,
-
-      expiresAt:
-        getRefreshExpiry(),
-
-      revokedAt:
-        null,
-
-      lastUsedAt:
-        new Date(),
-    });
-
-    return {
-      accessToken:
-        createAccessToken(
+      refreshResult = {
+        accessToken: createAccessToken(
           customer._id.toString(),
+          nextSession._id.toString(),
         ),
-
-      refreshToken:
-        newRefreshToken,
-
-      customer:
-        getCustomerResponse(
-          customer,
+        refreshToken: newRefreshToken,
+        customer: getCustomerResponse(customer),
+        deviceIdentityVerified: Boolean(
+          resolvedDeviceIdentityHash && deviceIdentityVerifiedAt instanceof Date,
         ),
-    };
-  };
+      };
+    });
+  } finally {
+    await mongoSession.endSession();
+  }
+
+  if (!refreshResult) {
+    throw new CustomerSessionRefreshError(
+      "Session refresh did not complete.",
+      "CUSTOMER_SESSION_REFRESH_FAILED",
+      503,
+    );
+  }
+  return refreshResult;
+};
 
 export const logout = async (
   refreshToken: string,

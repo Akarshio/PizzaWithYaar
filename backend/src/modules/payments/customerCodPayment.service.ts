@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import { sendCustomerOrderPush } from "../customers/customerOrderPush.service.js";
 import { observeCustomerOrderFulfillment } from "../analytics/analytics.service.js";
 import { observeKitchenOrderLifecycle } from "../analytics/kitchenEfficiency.service.js";
+import { ensureReviewNotificationJob } from "../manual-push/reviewNotification.service.js";
 
 import {
   Order,
@@ -354,6 +355,9 @@ export const markCustomerCodAsPaid =
             if (!order.completedAt) {
               order.completedAt = new Date();
             }
+            if (order.source === "customer_app") {
+              order.reviewNotificationPending = true;
+            }
 
             await order.save({
               session,
@@ -381,6 +385,17 @@ export const markCustomerCodAsPaid =
             };
           },
         );
+
+      // Queue a review reminder only after the successful COD transaction
+      // has committed. A duplicate payment request remains protected by the
+      // order-level unique review-job key.
+      if (!result.alreadyPaid) {
+        try {
+          await ensureReviewNotificationJob(result.order._id);
+        } catch (reviewQueueError) {
+          console.error("[REVIEW_PUSH] Failed to queue reminder after transactional COD collection", result.order.orderId, reviewQueueError);
+        }
+      }
 
       // Analytics observes only after the COD transaction has committed.
       // Observer failures are swallowed internally and never roll back cash collection.

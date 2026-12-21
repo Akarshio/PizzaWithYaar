@@ -14,14 +14,20 @@ import {
   toggleAdminPhoneNumberOffer,
   updateAdminPhoneNumberOffer,
   type PhoneNumberOfferAdminInput,
+  PhoneNumberOfferDeviceRestrictionError,
 } from "./phone-number-offer.service.js";
 import type { PhoneNumberOfferFulfillment, PhoneNumberOfferTargetItem } from "./phone-number-offer.rules.js";
 import { sendPhoneNumberOfferPush } from "./phone-number-offer.push.service.js";
 
 const sendError = (res: Response, error: unknown, fallback: string) => {
   const message = error instanceof Error ? error.message : fallback;
-  const status = /not found/i.test(message) ? 404 : /not authorized|owner/i.test(message) ? 403 : 400;
-  res.status(status).json({ success: false, message });
+  const deviceRestrictionError = error instanceof PhoneNumberOfferDeviceRestrictionError;
+  const status = deviceRestrictionError ? 409 : /not found/i.test(message) ? 404 : /not authorized|owner/i.test(message) ? 403 : 400;
+  res.status(status).json({
+    success: false,
+    ...(deviceRestrictionError ? { code: error.code } : {}),
+    message,
+  });
 };
 
 export const previewPhoneNumberOfferController = async (req: AuthenticatedCustomerRequest, res: Response) => {
@@ -59,6 +65,7 @@ export const previewPhoneNumberOfferController = async (req: AuthenticatedCustom
       fulfillmentType: fulfillmentType as PhoneNumberOfferFulfillment,
       subtotal: base.subtotal,
       items: base.couponTargetItems as PhoneNumberOfferTargetItem[],
+      deviceIdentityHash: req.customer?.deviceIdentityHash ?? null,
     });
     res.json({ success: true, data: result ?? { offer: null } });
   } catch (error) {

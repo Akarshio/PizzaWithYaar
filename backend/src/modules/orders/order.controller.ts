@@ -17,6 +17,7 @@ import type {
 import {
   OutletCodUnavailableError,
 } from "../outlets/outletCodRestriction.service.js";
+import { PhoneNumberOfferDeviceRestrictionError } from "../phone-number-offers/phone-number-offer.service.js";
 
 import {
   calculateOrder,
@@ -1049,6 +1050,7 @@ export const createCustomerOrderController =
           ...(typeof phoneNumberOfferId === "string" && phoneNumberOfferId.trim()
             ? { phoneNumberOfferId: phoneNumberOfferId.trim() }
             : {}),
+          deviceIdentityHash: req.customer?.deviceIdentityHash ?? null,
           ...(rawIdempotencyKey
             ? { idempotencyKey: rawIdempotencyKey }
             : {}),
@@ -1082,11 +1084,16 @@ export const createCustomerOrderController =
       );
 
       const outletCodUnavailable = error instanceof OutletCodUnavailableError;
-      res.status(outletCodUnavailable ? 409 : 400).json({
+      const phoneOfferDeviceRestriction = error instanceof PhoneNumberOfferDeviceRestrictionError;
+      res.status(outletCodUnavailable || phoneOfferDeviceRestriction ? 409 : 400).json({
         success: false,
-        ...(outletCodUnavailable
-          ? { code: "OUTLET_COD_TEMPORARILY_UNAVAILABLE" }
-          : {}),
+        ...(
+          outletCodUnavailable
+            ? { code: "OUTLET_COD_TEMPORARILY_UNAVAILABLE" }
+            : phoneOfferDeviceRestriction
+              ? { code: error.code }
+              : {}
+        ),
         message:
           error instanceof Error
             ? error.message

@@ -60,6 +60,11 @@ const navigation: NavigationGroup[] = [
         icon: "▣",
       },
       {
+        label: "Send Push",
+        href: "/admin/send-push",
+        icon: "◉",
+      },
+      {
         label: "Menu",
         href: "/admin/menu",
         icon: "◈",

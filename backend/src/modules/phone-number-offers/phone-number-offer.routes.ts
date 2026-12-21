@@ -1,7 +1,7 @@
 import { Router } from "express";
-import { requireCustomerAuth } from "../customers/customerAuth.middleware.js";
+import { requireCustomerAuth, requireCustomerDeviceIdentity } from "../customers/customerAuth.middleware.js";
 import { previewPhoneNumberOfferController } from "./phone-number-offer.controller.js";
 
 const router = Router();
-router.post("/preview", requireCustomerAuth, previewPhoneNumberOfferController);
+router.post("/preview", requireCustomerAuth, requireCustomerDeviceIdentity, previewPhoneNumberOfferController);
 export default router;

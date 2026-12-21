@@ -9,6 +9,8 @@ import { normalizeCustomerPhone } from "../customers/customerCodRestriction.serv
 import { PhoneNumberOffer, type IPhoneNumberOffer } from "./phone-number-offer.model.js";
 import { PhoneNumberOfferCustomerUsage } from "./phone-number-offer-usage.model.js";
 import { PhoneNumberOfferRedemption } from "./phone-number-offer-redemption.model.js";
+import { PhoneNumberOfferDeviceUsage } from "./phone-number-offer-device-usage.model.js";
+import { assertPhoneNumberOfferDeviceHmacConfigured } from "../customers/phoneNumberOfferDeviceIdentity.js";
 import {
   calculatePhoneNumberOfferDiscount,
   comparePhoneNumberOfferCandidates,
@@ -38,6 +40,53 @@ const idArray = (value: unknown): mongoose.Types.ObjectId[] => {
 };
 const normalizeCategoryList = (value: unknown) => stringArray(value).map((item) => item.toLowerCase());
 const roundMoney = (value: number) => Math.round(Math.max(0, value) * 100) / 100;
+
+export class PhoneNumberOfferDeviceRestrictionError extends Error {
+  constructor(
+    readonly code:
+      | "PHONE_NUMBER_OFFER_DEVICE_IDENTITY_UNAVAILABLE"
+      | "PHONE_NUMBER_OFFER_DEVICE_ALREADY_REDEEMED",
+    message: string,
+  ) {
+    super(message);
+    this.name = "PhoneNumberOfferDeviceRestrictionError";
+  }
+}
+
+const DEVICE_IDENTITY_UNAVAILABLE_MESSAGE =
+  "This Phone Number Offer is unavailable because we couldn't verify this Android device. You can continue checkout without this offer.";
+const DEVICE_ALREADY_REDEEMED_MESSAGE =
+  "This Phone Number Offer has already been redeemed on this device.";
+
+export const assertPhoneNumberOfferDeviceRedemptionAllowed = async (
+  offerId: string,
+  deviceIdentityHash: string | null | undefined,
+  session?: mongoose.ClientSession,
+): Promise<void> => {
+  const query = PhoneNumberOffer.findById(toObjectId(offerId, "phone number offer ID"));
+  if (session) query.session(session);
+  const offer = await query;
+  if (!offer?.deviceRedemptionRestriction) return;
+  if (!deviceIdentityHash) {
+    throw new PhoneNumberOfferDeviceRestrictionError(
+      "PHONE_NUMBER_OFFER_DEVICE_IDENTITY_UNAVAILABLE",
+      DEVICE_IDENTITY_UNAVAILABLE_MESSAGE,
+    );
+  }
+
+  const usageQuery = PhoneNumberOfferDeviceUsage.findOne({
+    offerId: offer._id,
+    deviceIdentityHash,
+  }).select("_id orderId");
+  if (session) usageQuery.session(session);
+  const usage = await usageQuery;
+  if (usage) {
+    throw new PhoneNumberOfferDeviceRestrictionError(
+      "PHONE_NUMBER_OFFER_DEVICE_ALREADY_REDEEMED",
+      DEVICE_ALREADY_REDEEMED_MESSAGE,
+    );
+  }
+};
 const isValidCalendarDate = (value: string): boolean => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const [year, month, day] = value.split("-").map(Number);
@@ -65,6 +114,7 @@ export type PhoneNumberOfferAdminInput = {
   audienceSegment?: PhoneNumberOfferSegment | null;
   totalUsageLimit?: number | null;
   perCustomerLimit?: number | null;
+  deviceRedemptionRestriction?: boolean;
   weekdays?: PhoneNumberOfferWeekday[];
   startDate: string;
   endDate: string;
@@ -114,6 +164,9 @@ const normalizeAdminInput = (input: PhoneNumberOfferAdminInput) => {
   if (maxEligibleOrderValue !== null && (!Number.isFinite(maxEligibleOrderValue) || maxEligibleOrderValue < minEligibleOrderValue)) {
     throw new Error("Maximum eligible order value must be greater than or equal to the minimum");
   }
+  if (input.deviceRedemptionRestriction !== undefined && typeof input.deviceRedemptionRestriction !== "boolean") {
+    throw new Error("Device Redemption Restriction must be ON or OFF");
+  }
   const totalUsageLimit = input.totalUsageLimit == null || String(input.totalUsageLimit).trim() === "" ? null : Number(input.totalUsageLimit);
   const perCustomerLimit = input.perCustomerLimit == null || String(input.perCustomerLimit).trim() === "" ? null : Number(input.perCustomerLimit);
   if (totalUsageLimit !== null && (!Number.isInteger(totalUsageLimit) || totalUsageLimit < 1)) throw new Error("Total usage limit must be a positive integer or unlimited");
@@ -157,6 +210,7 @@ const normalizeAdminInput = (input: PhoneNumberOfferAdminInput) => {
     audienceSegment,
     totalUsageLimit,
     perCustomerLimit,
+    deviceRedemptionRestriction: input.deviceRedemptionRestriction === true,
     weekdays: [...new Set(weekdays)],
     startDate: input.startDate,
     endDate: input.endDate,
@@ -170,6 +224,19 @@ const normalizeAdminInput = (input: PhoneNumberOfferAdminInput) => {
 };
 
 const validateTargetConfiguration = async (payload: ReturnType<typeof normalizeAdminInput>) => {
+  if (payload.deviceRedemptionRestriction) {
+    assertPhoneNumberOfferDeviceHmacConfigured();
+    await Promise.all([
+      PhoneNumberOfferDeviceUsage.collection.createIndex(
+        { offerId: 1, deviceIdentityHash: 1 },
+        { unique: true, name: "phone_offer_device_usage_unique" },
+      ),
+      PhoneNumberOfferDeviceUsage.collection.createIndex(
+        { offerId: 1, orderId: 1 },
+        { name: "phone_offer_device_usage_order" },
+      ),
+    ]);
+  }
   const categories = [...payload.selectedCategories, ...payload.excludedCategories];
   if (payload.scope === "specific_outlet") {
     const outlet = await Outlet.findOne({ _id: payload.outletId, active: true }).select("_id").lean();
@@ -241,6 +308,8 @@ export type PhoneNumberOfferPreviewContext = {
   subtotal: number;
   items: PhoneNumberOfferTargetItem[];
   phone?: string;
+  /** Derived from the authenticated server-side CustomerSession, never from request JSON. */
+  deviceIdentityHash?: string | null;
   session?: mongoose.ClientSession;
   now?: Date;
 };
@@ -256,6 +325,7 @@ const evaluateOffer = async (
   offer: InstanceType<typeof PhoneNumberOffer>,
   context: PhoneNumberOfferPreviewContext,
   customer: InstanceType<typeof Customer>,
+  ignoreDeviceRestriction = false,
 ): Promise<PhoneNumberOfferCalculation | null> => {
   const now = context.now ?? new Date();
   if (!offer.active || !offer.fulfillmentTypes.includes(context.fulfillmentType)) return null;
@@ -268,6 +338,16 @@ const evaluateOffer = async (
   if (context.session) customerUsageQuery.session(context.session);
   const customerUsage = await customerUsageQuery;
   if (offer.perCustomerLimit != null && Number(customerUsage?.usedCount ?? 0) >= offer.perCustomerLimit) return null;
+
+  if (offer.deviceRedemptionRestriction && !ignoreDeviceRestriction) {
+    if (!context.deviceIdentityHash) return null;
+    const deviceUsageQuery = PhoneNumberOfferDeviceUsage.findOne({
+      offerId: offer._id,
+      deviceIdentityHash: context.deviceIdentityHash,
+    }).select("_id");
+    if (context.session) deviceUsageQuery.session(context.session);
+    if (await deviceUsageQuery) return null;
+  }
 
   let eligibleSubtotalBeforeRounding: number;
   try {
@@ -305,6 +385,7 @@ const evaluateOffer = async (
 
 export const getBestPhoneNumberOfferForCart = async (
   context: PhoneNumberOfferPreviewContext,
+  options: { ignoreDeviceRestriction?: boolean } = {},
 ): Promise<PhoneNumberOfferCalculation | null> => {
   const customerId = toObjectId(context.customerId, "customer ID");
   const outletId = toObjectId(context.outletId, "outlet ID");
@@ -334,7 +415,12 @@ export const getBestPhoneNumberOfferForCart = async (
   const offers = await offersQuery;
   const candidates: Array<PhoneNumberOfferCalculation & { id: string; createdAt: Date }> = [];
   for (const offer of offers) {
-    const result = await evaluateOffer(offer, { ...context, customerId, outletId: String(outletId) }, customer);
+    const result = await evaluateOffer(
+      offer,
+      { ...context, customerId, outletId: String(outletId) },
+      customer,
+      options.ignoreDeviceRestriction === true,
+    );
     if (result) candidates.push({ ...result, id: offer._id.toString(), createdAt: offer.createdAt });
   }
   candidates.sort(comparePhoneNumberOfferCandidates);
@@ -343,7 +429,39 @@ export const getBestPhoneNumberOfferForCart = async (
 
 export const previewPhoneNumberOffer = async (context: PhoneNumberOfferPreviewContext) => {
   const result = await getBestPhoneNumberOfferForCart(context);
-  if (!result) return null;
+  if (!result) {
+    // If the only otherwise-applicable offer is device-restricted, provide a
+    // safe explanatory response without exposing the device hash or history.
+    const candidate = await getBestPhoneNumberOfferForCart(context, {
+      ignoreDeviceRestriction: true,
+    });
+    if (candidate?.offer.deviceRedemptionRestriction) {
+      if (!context.deviceIdentityHash) {
+        return {
+          offer: null,
+          deviceRestrictionNotice: {
+            code: "PHONE_NUMBER_OFFER_DEVICE_IDENTITY_UNAVAILABLE",
+            message: DEVICE_IDENTITY_UNAVAILABLE_MESSAGE,
+          },
+        };
+      }
+      const existingUsageQuery = PhoneNumberOfferDeviceUsage.findOne({
+        offerId: candidate.offer._id,
+        deviceIdentityHash: context.deviceIdentityHash,
+      }).select("_id");
+      if (context.session) existingUsageQuery.session(context.session);
+      if (await existingUsageQuery) {
+        return {
+          offer: null,
+          deviceRestrictionNotice: {
+            code: "PHONE_NUMBER_OFFER_DEVICE_ALREADY_REDEEMED",
+            message: DEVICE_ALREADY_REDEEMED_MESSAGE,
+          },
+        };
+      }
+    }
+    return null;
+  }
   return {
     offer: {
       id: result.offer._id.toString(),
@@ -351,6 +469,7 @@ export const previewPhoneNumberOffer = async (context: PhoneNumberOfferPreviewCo
       description: result.offer.description,
       scope: result.offer.scope,
       outletId: result.offer.outletId?.toString() ?? null,
+      deviceRedemptionRestriction: result.offer.deviceRedemptionRestriction === true,
     },
     discountPercent: result.discountPercent,
     eligibleSubtotal: result.eligibleSubtotal,
@@ -386,6 +505,54 @@ export const claimPhoneNumberOfferForOrder = async (
   ) {
     throw new Error("Phone Number Offer benefit changed during checkout; please refresh your cart");
   }
+
+  if (best.offer.deviceRedemptionRestriction) {
+    if (!data.deviceIdentityHash) {
+      throw new PhoneNumberOfferDeviceRestrictionError(
+        "PHONE_NUMBER_OFFER_DEVICE_IDENTITY_UNAVAILABLE",
+        DEVICE_IDENTITY_UNAVAILABLE_MESSAGE,
+      );
+    }
+
+    const existingDeviceUsage = await PhoneNumberOfferDeviceUsage.findOne({
+      offerId,
+      deviceIdentityHash: data.deviceIdentityHash,
+    }).session(session);
+    if (existingDeviceUsage && existingDeviceUsage.orderId.toString() !== data.orderId.toString()) {
+      throw new PhoneNumberOfferDeviceRestrictionError(
+        "PHONE_NUMBER_OFFER_DEVICE_ALREADY_REDEEMED",
+        DEVICE_ALREADY_REDEEMED_MESSAGE,
+      );
+    }
+
+    if (!existingDeviceUsage) {
+      try {
+        await PhoneNumberOfferDeviceUsage.create([{
+          offerId,
+          deviceIdentityHash: data.deviceIdentityHash,
+          customerId: toObjectId(data.customerId, "customer ID"),
+          orderId: data.orderId,
+          orderReference: data.orderReference,
+          status: "redeemed",
+          redeemedAt: new Date(),
+        }], { session });
+      } catch (error) {
+        const duplicateKey =
+          typeof error === "object" &&
+          error !== null &&
+          "code" in error &&
+          (error as { code?: unknown }).code === 11000;
+        if (duplicateKey) {
+          throw new PhoneNumberOfferDeviceRestrictionError(
+            "PHONE_NUMBER_OFFER_DEVICE_ALREADY_REDEEMED",
+            DEVICE_ALREADY_REDEEMED_MESSAGE,
+          );
+        }
+        throw error;
+      }
+    }
+  }
+
   const offerFilter: Record<string, unknown> = { _id: offerId, active: true };
   if (best.offer.totalUsageLimit != null) offerFilter.usedCount = { $lt: best.offer.totalUsageLimit };
   const claimedOffer = await PhoneNumberOffer.findOneAndUpdate(
@@ -441,6 +608,10 @@ export const releasePhoneNumberOfferReservationForFailedOrder = async (
   );
   if (!usage) throw new Error("Cannot release Phone Number Offer usage: customer counter needs reconciliation");
   await PhoneNumberOfferRedemption.deleteOne({ _id: redemption._id }).session(session);
+  await PhoneNumberOfferDeviceUsage.deleteOne({
+    offerId,
+    orderId: order._id,
+  }).session(session);
 };
 
 export const listAdminPhoneNumberOffers = async () => {
@@ -450,7 +621,12 @@ export const listAdminPhoneNumberOffers = async () => {
       PhoneNumberOfferRedemption.countDocuments({ offerId: offer._id }),
       PhoneNumberOfferCustomerUsage.countDocuments({ offerId: offer._id, usedCount: { $gt: 0 } }),
     ]);
-    return { ...offer, redemptionCount, customerUsageCount };
+    return {
+      ...offer,
+      deviceRedemptionRestriction: offer.deviceRedemptionRestriction === true,
+      redemptionCount,
+      customerUsageCount,
+    };
   }));
 };
 export const getAdminPhoneNumberOffer = async (id: string) => {
@@ -460,7 +636,12 @@ export const getAdminPhoneNumberOffer = async (id: string) => {
     PhoneNumberOfferRedemption.countDocuments({ offerId: offer._id }),
     PhoneNumberOfferCustomerUsage.countDocuments({ offerId: offer._id, usedCount: { $gt: 0 } }),
   ]);
-  return { ...offer, redemptionCount, customerUsageCount };
+  return {
+    ...offer,
+    deviceRedemptionRestriction: offer.deviceRedemptionRestriction === true,
+    redemptionCount,
+    customerUsageCount,
+  };
 };
 export const createAdminPhoneNumberOffer = async (input: PhoneNumberOfferAdminInput, adminId: string) => {
   const payload = normalizeAdminInput(input);
@@ -474,6 +655,9 @@ export const updateAdminPhoneNumberOffer = async (id: string, input: PhoneNumber
   if (!existing) throw new Error("Phone Number Offer not found");
   const payload = normalizeAdminInput(input);
   if (input.active === undefined) payload.active = existing.active;
+  if (input.deviceRedemptionRestriction === undefined) {
+    payload.deviceRedemptionRestriction = existing.deviceRedemptionRestriction === true;
+  }
   await validateTargetConfiguration(payload);
   // Usage counters and offer identity are never accepted from the Admin payload.
   Object.assign(existing, payload, { updatedBy: toObjectId(adminId, "admin ID") });

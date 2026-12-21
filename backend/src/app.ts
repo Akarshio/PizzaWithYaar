@@ -1,4 +1,4 @@
-﻿import express from "express";
+import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 
@@ -37,6 +37,8 @@ import {
   featuredCollectionAdminRoutes,
   featuredCollectionRoutes,
 } from "./modules/featured-collections/featured-collection.routes.js";
+import manualPushRoutes from "./modules/manual-push/manualPush.routes.js";
+import pushSchedulerRoutes from "./modules/manual-push/pushScheduler.routes.js";
 
 const app = express();
 
@@ -83,7 +85,7 @@ app.use(
     ),
     max: Number(
       process.env.GLOBAL_API_RATE_MAX ??
-        1000,
+        240,
     ),
     message:
       "Too many API requests. Please try again later.",
@@ -168,6 +170,16 @@ app.use(
 app.use(
   "/api/admin",
   adminRoutes
+);
+
+app.use(
+  "/api/admin/send-push",
+  manualPushRoutes,
+);
+
+app.use(
+  "/api/internal/push-scheduler",
+  pushSchedulerRoutes,
 );
 
 app.use(

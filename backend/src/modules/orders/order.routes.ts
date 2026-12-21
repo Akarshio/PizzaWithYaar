@@ -29,6 +29,7 @@ import {
 
 import {
   requireCustomerAuth,
+  requireCustomerDeviceIdentityForOrder,
 } from "../customers/customerAuth.middleware.js";
 
 const router =
@@ -45,6 +46,7 @@ const router =
 router.post(
   "/customer",
   requireCustomerAuth,
+  requireCustomerDeviceIdentityForOrder,
   createCustomerOrderController,
 );
 

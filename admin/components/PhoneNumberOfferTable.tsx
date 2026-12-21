@@ -37,6 +37,7 @@ type FormState = {
   audienceSegment: PhoneNumberOfferSegment;
   totalUsageLimit: string;
   perCustomerLimit: string;
+  deviceRedemptionRestriction: boolean;
   weekdays: PhoneNumberOfferWeekday[];
   startDate: string;
   endDate: string;
@@ -77,6 +78,7 @@ const emptyForm = (outletId = ""): FormState => ({
   audienceSegment: "never_ordered",
   totalUsageLimit: "",
   perCustomerLimit: "",
+  deviceRedemptionRestriction: false,
   weekdays: [...weekdays],
   startDate: today(),
   endDate: today(),
@@ -182,6 +184,7 @@ export default function PhoneNumberOfferTable() {
       audienceSegment: offer.audienceSegment ?? "never_ordered",
       totalUsageLimit: offer.totalUsageLimit == null ? "" : String(offer.totalUsageLimit),
       perCustomerLimit: offer.perCustomerLimit == null ? "" : String(offer.perCustomerLimit),
+      deviceRedemptionRestriction: offer.deviceRedemptionRestriction === true,
       weekdays: offer.weekdays ?? [...weekdays],
       startDate: offer.startDate,
       endDate: offer.endDate,
@@ -216,6 +219,7 @@ export default function PhoneNumberOfferTable() {
     audienceSegment: form.audience === "segment" ? form.audienceSegment : null,
     totalUsageLimit: form.totalUsageLimit.trim() ? Number(form.totalUsageLimit) : null,
     perCustomerLimit: form.perCustomerLimit.trim() ? Number(form.perCustomerLimit) : null,
+    deviceRedemptionRestriction: form.deviceRedemptionRestriction,
     weekdays: form.weekdays,
     startDate: form.startDate,
     endDate: form.endDate,
@@ -296,7 +300,7 @@ export default function PhoneNumberOfferTable() {
               <div key={offer._id} className="p-5">
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2"><h3 className="font-semibold text-zinc-900">{offer.name}</h3><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${offer.active ? "bg-green-100 text-green-700" : "bg-zinc-100 text-zinc-600"}`}>{offer.active ? "Active" : "Inactive"}</span><span className="rounded-full bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700">{offer.scope === "all_outlets" ? "All Outlets" : "Specific Outlet"}</span></div>
+                    <div className="flex flex-wrap items-center gap-2"><h3 className="font-semibold text-zinc-900">{offer.name}</h3><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${offer.active ? "bg-green-100 text-green-700" : "bg-zinc-100 text-zinc-600"}`}>{offer.active ? "Active" : "Inactive"}</span><span className="rounded-full bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700">{offer.scope === "all_outlets" ? "All Outlets" : "Specific Outlet"}</span><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${offer.deviceRedemptionRestriction ? "bg-amber-100 text-amber-800" : "bg-zinc-100 text-zinc-600"}`}>Device redemption: {offer.deviceRedemptionRestriction ? "ON" : "OFF"}</span></div>
                     <p className="mt-1 text-sm text-zinc-500">{offer.calculationMode === "direct" ? "Direct last-two-digit percentage" : `Last two digits ÷ ${offer.divisor}`} · {offer.startDate} to {offer.endDate} · {offer.dailyStartTime}–{offer.dailyEndTime} IST</p>
                     <p className="mt-1 text-xs text-zinc-500">{audienceLabel(offer)} · {offer.fulfillmentTypes.join(" + ")} · Usage {offer.usedCount}/{offer.totalUsageLimit ?? "Unlimited"} · Per customer {offer.perCustomerLimit ?? "Unlimited"}</p>
                   </div>
@@ -307,7 +311,7 @@ export default function PhoneNumberOfferTable() {
                     <button onClick={() => setPushOffer(offer)} className="rounded-lg bg-pink-600 px-3 py-2 text-xs font-semibold text-white">Send Push</button>
                   </div>
                 </div>
-                {detailsId === offer._id ? <div className="mt-4 grid gap-3 rounded-xl bg-zinc-50 p-4 text-xs text-zinc-600 md:grid-cols-3"><p><b>Eligible value:</b> ₹{offer.minEligibleOrderValue} min · {offer.maxEligibleOrderValue == null ? "No maximum" : `₹${offer.maxEligibleOrderValue} max`}</p><p><b>Weekdays:</b> {offer.weekdays.join(", ")}</p><p><b>Redemptions:</b> {offer.redemptionCount ?? offer.usedCount} · Customers used: {offer.customerUsageCount ?? "—"}</p><p><b>Selected products:</b> {[...(offer.selectedProducts ?? []), ...(offer.selectedProductKeys ?? [])].length || "All matching products"}</p><p><b>Selected categories:</b> {offer.selectedCategories.join(", ") || "All categories"}</p><p><b>Excluded targets:</b> {offer.excludedProducts.length + offer.excludedProductKeys.length + offer.excludedCategories.length}</p><p className="md:col-span-3"><b>Push:</b> {offer.pushNotificationTitle} — {offer.pushNotificationBody}</p></div> : null}
+                {detailsId === offer._id ? <div className="mt-4 grid gap-3 rounded-xl bg-zinc-50 p-4 text-xs text-zinc-600 md:grid-cols-3"><p><b>Eligible value:</b> ₹{offer.minEligibleOrderValue} min · {offer.maxEligibleOrderValue == null ? "No maximum" : `₹${offer.maxEligibleOrderValue} max`}</p><p><b>Weekdays:</b> {offer.weekdays.join(", ")}</p><p><b>Redemptions:</b> {offer.redemptionCount ?? offer.usedCount} · Customers used: {offer.customerUsageCount ?? "—"}</p><p><b>Device redemption restriction:</b> {offer.deviceRedemptionRestriction ? "ON" : "OFF"}</p><p><b>Selected products:</b> {[...(offer.selectedProducts ?? []), ...(offer.selectedProductKeys ?? [])].length || "All matching products"}</p><p><b>Selected categories:</b> {offer.selectedCategories.join(", ") || "All categories"}</p><p><b>Excluded targets:</b> {offer.excludedProducts.length + offer.excludedProductKeys.length + offer.excludedCategories.length}</p><p className="md:col-span-3"><b>Push:</b> {offer.pushNotificationTitle} — {offer.pushNotificationBody}</p></div> : null}
               </div>
             ))}
           </div>
@@ -335,6 +339,30 @@ export default function PhoneNumberOfferTable() {
 
               <label className="space-y-1 text-sm font-medium">Total usage limit · blank = unlimited<input type="number" min="1" step="1" value={form.totalUsageLimit} onChange={(e) => update("totalUsageLimit", e.target.value)} className="w-full rounded-lg border px-3 py-2"/></label>
               <label className="space-y-1 text-sm font-medium">Per customer limit · blank = unlimited<input type="number" min="1" step="1" value={form.perCustomerLimit} onChange={(e) => update("perCustomerLimit", e.target.value)} className="w-full rounded-lg border px-3 py-2"/></label>
+
+              <section className="space-y-3 rounded-xl border p-4 md:col-span-2">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="space-y-1">
+                    <h3 className="font-semibold">Device Redemption Restriction</h3>
+                    <p className="max-w-3xl text-xs leading-5 text-zinc-500">Allow only one successful redemption of this offer per Android device, even when different phone numbers or accounts are used.</p>
+                  </div>
+                  <label className="inline-flex items-center gap-2 text-sm font-semibold">
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      checked={form.deviceRedemptionRestriction}
+                      onChange={(e) => update("deviceRedemptionRestriction", e.target.checked)}
+                      className="h-4 w-4 accent-pink-600"
+                    />
+                    {form.deviceRedemptionRestriction ? "ON" : "OFF"}
+                  </label>
+                </div>
+                {form.deviceRedemptionRestriction ? (
+                  <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-900">
+                    Device restriction will apply to future redemptions. Previous redemptions cannot be reliably assigned to devices. The backend HMAC secret must be configured before this setting can be saved as ON.
+                  </div>
+                ) : null}
+              </section>
 
               <section className="space-y-3 rounded-xl border p-4 md:col-span-2"><h3 className="font-semibold">Schedule · Asia/Kolkata</h3><div className="grid gap-3 md:grid-cols-2"><label className="space-y-1 text-sm">Start date<input type="date" value={form.startDate} onChange={(e) => update("startDate", e.target.value)} className="w-full rounded-lg border px-3 py-2"/></label><label className="space-y-1 text-sm">End date<input type="date" value={form.endDate} onChange={(e) => update("endDate", e.target.value)} className="w-full rounded-lg border px-3 py-2"/></label><label className="space-y-1 text-sm">Daily start time<input type="time" value={form.dailyStartTime} onChange={(e) => update("dailyStartTime", e.target.value)} className="w-full rounded-lg border px-3 py-2"/></label><label className="space-y-1 text-sm">Daily end time<input type="time" value={form.dailyEndTime} onChange={(e) => update("dailyEndTime", e.target.value)} className="w-full rounded-lg border px-3 py-2"/></label></div><div className="flex flex-wrap gap-3">{weekdays.map((day) => <label key={day} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.weekdays.includes(day)} onChange={() => update("weekdays", toggleValue(form.weekdays, day))}/>{weekdayLabels[day]}</label>)}</div></section>
 
