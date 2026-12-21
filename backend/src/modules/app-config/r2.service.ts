@@ -1,4 +1,5 @@
-import { S3Client, PutObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
+import { S3Client, PutObjectCommand, HeadObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
+import { randomUUID } from "node:crypto";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
 const endpoint = process.env.R2_ENDPOINT?.trim();
@@ -108,4 +109,84 @@ export async function assertAnimatedHeroAssetExists(
         : undefined,
     contentType: result.ContentType,
   };
+}
+
+
+const MANUAL_PUSH_BANNER_MAX_BYTES = 500 * 1024;
+const MANUAL_PUSH_BANNER_PREFIX = "webp/manual-push/";
+
+export function buildManualPushBannerAssetKey(): string {
+  return `${MANUAL_PUSH_BANNER_PREFIX}${Date.now()}-${randomUUID()}.webp`;
+}
+
+export async function createManualPushBannerUploadUrl(assetKey: string): Promise<string> {
+  if (!assetKey.startsWith(MANUAL_PUSH_BANNER_PREFIX) || !assetKey.endsWith(".webp")) {
+    throw new Error("Invalid manual push banner asset key");
+  }
+
+  const client = getClient();
+  return getSignedUrl(
+    client,
+    new PutObjectCommand({
+      Bucket: bucket,
+      Key: assetKey,
+      ContentType: "image/webp",
+    }),
+    { expiresIn: 900 },
+  );
+}
+
+export async function assertManualPushBannerAsset(
+  assetKey: string,
+): Promise<{ size: number; contentType: string }> {
+  if (
+    !assetKey.startsWith(MANUAL_PUSH_BANNER_PREFIX) ||
+    !assetKey.endsWith(".webp") ||
+    assetKey.includes("..")
+  ) {
+    throw new Error("Invalid manual push banner asset key");
+  }
+
+  const client = getClient();
+  const head = await client.send(
+    new HeadObjectCommand({ Bucket: bucket, Key: assetKey }),
+  );
+  const size = Number(head.ContentLength ?? 0);
+  const contentType = String(head.ContentType ?? "").split(";")[0].trim().toLowerCase();
+
+  if (contentType !== "image/webp") {
+    throw new Error("The uploaded push banner must be a WebP image");
+  }
+  if (size < 12 || size > MANUAL_PUSH_BANNER_MAX_BYTES) {
+    throw new Error("The WebP push banner must be between 12 bytes and 500 KB");
+  }
+
+  // Verify the actual object header instead of trusting only its extension or
+  // Content-Type metadata. Only the first 12 bytes are downloaded from R2.
+  const object = await client.send(
+    new GetObjectCommand({
+      Bucket: bucket,
+      Key: assetKey,
+      Range: "bytes=0-11",
+    }),
+  );
+  if (!object.Body) {
+    throw new Error("Unable to verify the uploaded push banner");
+  }
+
+  const chunks: Buffer[] = [];
+  for await (const chunk of object.Body as AsyncIterable<Uint8Array | Buffer | string>) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  }
+  const header = Buffer.concat(chunks).subarray(0, 12);
+  const validWebp =
+    header.length >= 12 &&
+    header.toString("ascii", 0, 4) === "RIFF" &&
+    header.toString("ascii", 8, 12) === "WEBP";
+
+  if (!validWebp) {
+    throw new Error("The uploaded file does not contain valid WebP data");
+  }
+
+  return { size, contentType };
 }

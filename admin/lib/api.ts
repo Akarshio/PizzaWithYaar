@@ -1844,6 +1844,144 @@ export const sendCustomerCouponPush = async (
 
 
 
+
+
+// ============================================================
+// MANUAL CUSTOMER SEND PUSH
+// OWNER ONLY — server derives order-qualified customers and FCM tokens.
+// ============================================================
+
+export type ManualPushAudience =
+  | "all_outlet_customers"
+  | "first_time_buyers"
+  | "repeat_customers"
+  | "frequent_customers"
+  | "high_value_customers"
+  | "recent_customers"
+  | "lapsed_customers";
+
+export interface ManualPushAudienceInput {
+  allOutlets: boolean;
+  outletId?: string;
+  audience: ManualPushAudience;
+  recentDays?: 7 | 15 | 30;
+  lapsedDays?: 30 | 60 | 90;
+}
+
+export interface ManualPushAudiencePreview {
+  scope: "all_outlets" | "specific_outlet";
+  allOutlets: boolean;
+  outlets: string[];
+  eligibleCustomers: number;
+  activeFcmDevices: number;
+  uniqueFcmTokens: number;
+}
+
+export interface ManualPushResult {
+  scope: "all_outlets" | "specific_outlet";
+  outlets: string[];
+  eligibleCustomers: number;
+  activeFcmDevices: number;
+  targeted: number;
+  accepted: number;
+  sent: number;
+  failed: number;
+  deactivated: number;
+}
+
+export interface ManualPushBannerUploadUrl {
+  assetKey: string;
+  uploadUrl: string;
+  contentType: "image/webp";
+  maxBytes: number;
+}
+
+export interface ManualPushBannerVerification {
+  assetKey: string;
+  url: string;
+  size: number;
+  contentType: string;
+}
+
+const manualPushEndpoint = `${API_BASE_URL}/api/admin/send-push`;
+
+export const previewManualPushAudience = async (
+  data: ManualPushAudienceInput,
+): Promise<ManualPushAudiencePreview> => {
+  const response = await fetch(`${manualPushEndpoint}/preview`, {
+    method: "POST",
+    headers: {
+      ...getAdminSessionHeaders(),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(data),
+    cache: "no-store",
+  });
+  const result = await parseJson(response);
+  requireSuccess(result, "Failed to preview customer audience");
+  if (!result.data) throw new Error("Invalid customer audience preview response");
+  return result.data as ManualPushAudiencePreview;
+};
+
+export const createManualPushBannerUploadUrl = async (): Promise<ManualPushBannerUploadUrl> => {
+  const response = await fetch(`${manualPushEndpoint}/banner/upload-url`, {
+    method: "POST",
+    headers: {
+      ...getAdminSessionHeaders(),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({}),
+    cache: "no-store",
+  });
+  const result = await parseJson(response);
+  requireSuccess(result, "Banner upload is currently unavailable");
+  if (!result.data?.assetKey || !result.data?.uploadUrl) {
+    throw new Error("Invalid push banner upload response");
+  }
+  return result.data as ManualPushBannerUploadUrl;
+};
+
+export const verifyManualPushBanner = async (
+  assetKey: string,
+): Promise<ManualPushBannerVerification> => {
+  const response = await fetch(`${manualPushEndpoint}/banner/verify`, {
+    method: "POST",
+    headers: {
+      ...getAdminSessionHeaders(),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ assetKey }),
+    cache: "no-store",
+  });
+  const result = await parseJson(response);
+  requireSuccess(result, "Failed to verify push banner");
+  if (!result.data?.url) throw new Error("Invalid push banner verification response");
+  return result.data as ManualPushBannerVerification;
+};
+
+export const sendManualPush = async (
+  data: ManualPushAudienceInput & {
+    title: string;
+    body: string;
+    bannerAssetKey?: string | null;
+  },
+): Promise<ManualPushResult> => {
+  const response = await fetch(`${manualPushEndpoint}/send`, {
+    method: "POST",
+    headers: {
+      ...getAdminSessionHeaders(),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(data),
+    cache: "no-store",
+  });
+  const result = await parseJson(response);
+  requireSuccess(result, "Failed to send customer push");
+  if (!result.data) throw new Error("Invalid manual push result");
+  return result.data as ManualPushResult;
+};
+
+
 // ============================================================
 // SALES REPORT
 // ============================================================

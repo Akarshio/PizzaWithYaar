@@ -22,6 +22,7 @@ import {
 
 import appConfigAdminRoutes from "./app-config.admin.routes.js";
 import couponAdminRoutes from "../coupons/coupon.admin.routes.js";
+import manualPushAdminRoutes from "../coupons/manual-push.admin.routes.js";
 import phoneNumberOfferAdminRoutes from "../phone-number-offers/phone-number-offer.admin.routes.js";
 import myFeedRoutes from "../my-feed/myFeed.routes.js";
 import analyticsAdminRoutes from "../analytics/analytics.admin.routes.js";
@@ -53,6 +54,12 @@ router.use(
 router.use(
   "/customer-coupons",
   couponAdminRoutes,
+);
+
+// Owner-only manual customer push page; it reuses the existing customer FCM devices.
+router.use(
+  "/send-push",
+  manualPushAdminRoutes,
 );
 
 router.use(
