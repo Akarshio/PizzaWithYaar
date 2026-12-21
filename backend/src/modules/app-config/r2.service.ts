@@ -112,81 +112,54 @@ export async function assertAnimatedHeroAssetExists(
 }
 
 
-const MANUAL_PUSH_BANNER_MAX_BYTES = 500 * 1024;
-const MANUAL_PUSH_BANNER_PREFIX = "webp/manual-push/";
-
-export function buildManualPushBannerAssetKey(): string {
-  return `${MANUAL_PUSH_BANNER_PREFIX}${Date.now()}-${randomUUID()}.webp`;
+// Generic manual and scheduled push banners share the existing R2 client and
+// bucket configuration. The Admin converts images to actual WebP before upload.
+export function buildPushBannerAssetKey(adminId: string): string {
+  const safeAdminId = adminId.trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-");
+  return `webp/push-notifications/${safeAdminId}/${randomUUID()}.webp`;
 }
 
-export async function createManualPushBannerUploadUrl(assetKey: string): Promise<string> {
-  if (!assetKey.startsWith(MANUAL_PUSH_BANNER_PREFIX) || !assetKey.endsWith(".webp")) {
-    throw new Error("Invalid manual push banner asset key");
+export async function createPushBannerUploadUrl(assetKey: string): Promise<string> {
+  if (!assetKey.startsWith("webp/push-notifications/") || !assetKey.endsWith(".webp")) {
+    throw new Error("Invalid push banner asset key");
   }
-
   const client = getClient();
+  if (!bucket) throw new Error("R2 bucket is not configured");
   return getSignedUrl(
     client,
-    new PutObjectCommand({
-      Bucket: bucket,
-      Key: assetKey,
-      ContentType: "image/webp",
-    }),
+    new PutObjectCommand({ Bucket: bucket, Key: assetKey, ContentType: "image/webp" }),
     { expiresIn: 900 },
   );
 }
 
-export async function assertManualPushBannerAsset(
+export async function assertPushBannerAssetExists(
   assetKey: string,
-): Promise<{ size: number; contentType: string }> {
-  if (
-    !assetKey.startsWith(MANUAL_PUSH_BANNER_PREFIX) ||
-    !assetKey.endsWith(".webp") ||
-    assetKey.includes("..")
-  ) {
-    throw new Error("Invalid manual push banner asset key");
+): Promise<{ size: number; contentType: string; publicUrl: string }> {
+  if (!assetKey.startsWith("webp/push-notifications/") || !assetKey.endsWith(".webp")) {
+    throw new Error("Invalid push banner asset key");
   }
-
   const client = getClient();
-  const head = await client.send(
-    new HeadObjectCommand({ Bucket: bucket, Key: assetKey }),
+  if (!bucket) throw new Error("R2 bucket is not configured");
+  const result = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: assetKey }));
+  const size = Number(result.ContentLength ?? 0);
+  const contentType = String(result.ContentType ?? "").toLowerCase();
+  if (contentType !== "image/webp") throw new Error("Push banner must be uploaded as WebP");
+  if (size < 12 || size > 500 * 1024) throw new Error("Push banner must be between 12 bytes and 500 KB");
+
+  // Verify the RIFF/WEBP file signature, not only its extension or R2 metadata.
+  const prefixResult = await client.send(
+    new GetObjectCommand({ Bucket: bucket, Key: assetKey, Range: "bytes=0-11" }),
   );
-  const size = Number(head.ContentLength ?? 0);
-  const contentType = String(head.ContentType ?? "").split(";")[0].trim().toLowerCase();
-
-  if (contentType !== "image/webp") {
-    throw new Error("The uploaded push banner must be a WebP image");
-  }
-  if (size < 12 || size > MANUAL_PUSH_BANNER_MAX_BYTES) {
-    throw new Error("The WebP push banner must be between 12 bytes and 500 KB");
-  }
-
-  // Verify the actual object header instead of trusting only its extension or
-  // Content-Type metadata. Only the first 12 bytes are downloaded from R2.
-  const object = await client.send(
-    new GetObjectCommand({
-      Bucket: bucket,
-      Key: assetKey,
-      Range: "bytes=0-11",
-    }),
-  );
-  if (!object.Body) {
-    throw new Error("Unable to verify the uploaded push banner");
+  const prefix = prefixResult.Body
+    ? Buffer.from(await prefixResult.Body.transformToByteArray())
+    : Buffer.alloc(0);
+  if (
+    prefix.length < 12 ||
+    prefix.subarray(0, 4).toString("ascii") !== "RIFF" ||
+    prefix.subarray(8, 12).toString("ascii") !== "WEBP"
+  ) {
+    throw new Error("Push banner contents are not a valid WebP image");
   }
 
-  const chunks: Buffer[] = [];
-  for await (const chunk of object.Body as AsyncIterable<Uint8Array | Buffer | string>) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-  }
-  const header = Buffer.concat(chunks).subarray(0, 12);
-  const validWebp =
-    header.length >= 12 &&
-    header.toString("ascii", 0, 4) === "RIFF" &&
-    header.toString("ascii", 8, 12) === "WEBP";
-
-  if (!validWebp) {
-    throw new Error("The uploaded file does not contain valid WebP data");
-  }
-
-  return { size, contentType };
+  return { size, contentType, publicUrl: publicUrlForKey(assetKey) };
 }

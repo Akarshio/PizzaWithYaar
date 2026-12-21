@@ -38,6 +38,7 @@ import {
 import {
   sendCustomerOrderPush,
 } from "../customers/customerOrderPush.service.js";
+import { ensureReviewNotificationJob } from "../manual-push/reviewNotification.service.js";
 import { observeKitchenOrderLifecycle } from "../analytics/kitchenEfficiency.service.js";
 
 import {
@@ -983,8 +984,20 @@ export const markCustomerCodAsPaid =
     if (!order.completedAt) {
       order.completedAt = new Date();
     }
+    if (order.source === "customer_app") {
+      order.reviewNotificationPending = true;
+    }
 
     await order.save();
+
+    // Queue the five-minute review reminder only after COD collection and
+    // order completion have both persisted successfully. This side effect is
+    // isolated so the established cash-collection response remains unchanged.
+    try {
+      await ensureReviewNotificationJob(order._id);
+    } catch (reviewQueueError) {
+      console.error("[REVIEW_PUSH] Failed to queue reminder after COD collection", order.orderId, reviewQueueError);
+    }
 
 
     // --------------------------------------------------------

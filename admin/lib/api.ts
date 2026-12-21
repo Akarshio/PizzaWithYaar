@@ -1844,144 +1844,6 @@ export const sendCustomerCouponPush = async (
 
 
 
-
-
-// ============================================================
-// MANUAL CUSTOMER SEND PUSH
-// OWNER ONLY — server derives order-qualified customers and FCM tokens.
-// ============================================================
-
-export type ManualPushAudience =
-  | "all_outlet_customers"
-  | "first_time_buyers"
-  | "repeat_customers"
-  | "frequent_customers"
-  | "high_value_customers"
-  | "recent_customers"
-  | "lapsed_customers";
-
-export interface ManualPushAudienceInput {
-  allOutlets: boolean;
-  outletId?: string;
-  audience: ManualPushAudience;
-  recentDays?: 7 | 15 | 30;
-  lapsedDays?: 30 | 60 | 90;
-}
-
-export interface ManualPushAudiencePreview {
-  scope: "all_outlets" | "specific_outlet";
-  allOutlets: boolean;
-  outlets: string[];
-  eligibleCustomers: number;
-  activeFcmDevices: number;
-  uniqueFcmTokens: number;
-}
-
-export interface ManualPushResult {
-  scope: "all_outlets" | "specific_outlet";
-  outlets: string[];
-  eligibleCustomers: number;
-  activeFcmDevices: number;
-  targeted: number;
-  accepted: number;
-  sent: number;
-  failed: number;
-  deactivated: number;
-}
-
-export interface ManualPushBannerUploadUrl {
-  assetKey: string;
-  uploadUrl: string;
-  contentType: "image/webp";
-  maxBytes: number;
-}
-
-export interface ManualPushBannerVerification {
-  assetKey: string;
-  url: string;
-  size: number;
-  contentType: string;
-}
-
-const manualPushEndpoint = `${API_BASE_URL}/api/admin/send-push`;
-
-export const previewManualPushAudience = async (
-  data: ManualPushAudienceInput,
-): Promise<ManualPushAudiencePreview> => {
-  const response = await fetch(`${manualPushEndpoint}/preview`, {
-    method: "POST",
-    headers: {
-      ...getAdminSessionHeaders(),
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(data),
-    cache: "no-store",
-  });
-  const result = await parseJson(response);
-  requireSuccess(result, "Failed to preview customer audience");
-  if (!result.data) throw new Error("Invalid customer audience preview response");
-  return result.data as ManualPushAudiencePreview;
-};
-
-export const createManualPushBannerUploadUrl = async (): Promise<ManualPushBannerUploadUrl> => {
-  const response = await fetch(`${manualPushEndpoint}/banner/upload-url`, {
-    method: "POST",
-    headers: {
-      ...getAdminSessionHeaders(),
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({}),
-    cache: "no-store",
-  });
-  const result = await parseJson(response);
-  requireSuccess(result, "Banner upload is currently unavailable");
-  if (!result.data?.assetKey || !result.data?.uploadUrl) {
-    throw new Error("Invalid push banner upload response");
-  }
-  return result.data as ManualPushBannerUploadUrl;
-};
-
-export const verifyManualPushBanner = async (
-  assetKey: string,
-): Promise<ManualPushBannerVerification> => {
-  const response = await fetch(`${manualPushEndpoint}/banner/verify`, {
-    method: "POST",
-    headers: {
-      ...getAdminSessionHeaders(),
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ assetKey }),
-    cache: "no-store",
-  });
-  const result = await parseJson(response);
-  requireSuccess(result, "Failed to verify push banner");
-  if (!result.data?.url) throw new Error("Invalid push banner verification response");
-  return result.data as ManualPushBannerVerification;
-};
-
-export const sendManualPush = async (
-  data: ManualPushAudienceInput & {
-    title: string;
-    body: string;
-    bannerAssetKey?: string | null;
-  },
-): Promise<ManualPushResult> => {
-  const response = await fetch(`${manualPushEndpoint}/send`, {
-    method: "POST",
-    headers: {
-      ...getAdminSessionHeaders(),
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(data),
-    cache: "no-store",
-  });
-  const result = await parseJson(response);
-  requireSuccess(result, "Failed to send customer push");
-  if (!result.data) throw new Error("Invalid manual push result");
-  return result.data as ManualPushResult;
-};
-
-
 // ============================================================
 // SALES REPORT
 // ============================================================
@@ -3411,4 +3273,148 @@ export const sendPhoneNumberOfferPush = async (id: string): Promise<PhoneNumberO
   const result = await parseJson(response);
   requireSuccess(result, "Failed to send Phone Number Offer push");
   return result.data as PhoneNumberOfferPushResult;
+};
+
+// ============================================================
+// GENERIC MANUAL PUSH + PERSISTENT DAILY PUSH SCHEDULES
+// ============================================================
+
+export type PushTargetScope = "specific_outlet" | "all_outlets";
+export type PushAudienceType =
+  | "all_outlet_customers"
+  | "first_time_buyers"
+  | "repeat_customers"
+  | "frequent_customers"
+  | "high_value_customers"
+  | "recent_customers"
+  | "lapsed_customers";
+
+export interface PushAudienceConfig {
+  type: PushAudienceType;
+  days?: number;
+  minimumSpend?: number;
+}
+
+export interface ManualPushInput {
+  targetScope: PushTargetScope;
+  outletId?: string | null;
+  audience: PushAudienceConfig;
+  title: string;
+  message: string;
+  imageAssetKey?: string | null;
+  redirectUrl?: string | null;
+}
+
+export interface ManualPushPreview {
+  eligibleCustomers: number;
+  activeDevices: number;
+  uniqueTokens: number;
+  targetScope: PushTargetScope;
+  outletIds: string[];
+  audience: PushAudienceConfig;
+}
+
+export interface ManualPushResult {
+  targeted: number;
+  sent: number;
+  failed: number;
+  deactivated: number;
+  uncertain: number;
+  targetedCustomers: number;
+  activeDevices: number;
+  uniqueTokens: number;
+  outletScope: PushTargetScope;
+}
+
+export interface PushBannerUploadUrl {
+  assetKey: string;
+  uploadUrl: string;
+}
+
+export interface PushDailySchedule {
+  _id: string;
+  name: string;
+  targetScope: PushTargetScope;
+  outletId: string | null;
+  audience: PushAudienceConfig;
+  sendTime: string;
+  timezone: "Asia/Kolkata";
+  nextRunAt: string;
+  title: string;
+  message: string;
+  imageUrl: string | null;
+  imageAssetKey: string | null;
+  redirectUrl: string | null;
+  enabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PushDailyScheduleInput {
+  name: string;
+  targetScope: PushTargetScope;
+  outletId?: string | null;
+  audience: PushAudienceConfig;
+  sendTime: string;
+  title: string;
+  message: string;
+  imageAssetKey?: string | null;
+  redirectUrl?: string | null;
+  enabled: boolean;
+}
+
+const manualPushUrl = (path: string) =>
+  `${API_BASE_URL}/api/admin/send-push${path}`;
+
+const manualPushJsonRequest = async <T>(
+  path: string,
+  method: string,
+  data?: unknown,
+  fallbackMessage = "Request failed",
+): Promise<T> => {
+  const response = await fetch(manualPushUrl(path), {
+    method,
+    headers: {
+      ...getAdminSessionHeaders(),
+      ...(data !== undefined ? { "Content-Type": "application/json" } : {}),
+    },
+    ...(data !== undefined ? { body: JSON.stringify(data) } : {}),
+    cache: "no-store",
+  });
+  const result = await parseJson(response);
+  requireSuccess(result, fallbackMessage);
+  return result.data as T;
+};
+
+export const previewManualPush = (data: Omit<ManualPushInput, "title" | "message" | "imageAssetKey" | "redirectUrl">) =>
+  manualPushJsonRequest<ManualPushPreview>("/preview", "POST", data, "Failed to preview audience");
+
+export const sendManualPush = (data: ManualPushInput) =>
+  manualPushJsonRequest<ManualPushResult>("/send", "POST", data, "Failed to send push notification");
+
+export const createPushBannerUploadUrl = () =>
+  manualPushJsonRequest<PushBannerUploadUrl>("/banner/upload-url", "POST", {}, "Failed to create banner upload URL");
+
+export const confirmPushBannerUpload = (assetKey: string) =>
+  manualPushJsonRequest<{ assetKey: string; imageUrl: string; contentType: string; size: number }>(
+    "/banner/confirm",
+    "POST",
+    { assetKey },
+    "Failed to verify uploaded banner",
+  );
+
+export const getPushDailySchedules = () =>
+  manualPushJsonRequest<PushDailySchedule[]>("/schedules", "GET", undefined, "Failed to load daily push schedules");
+
+export const createPushDailySchedule = (data: PushDailyScheduleInput) =>
+  manualPushJsonRequest<PushDailySchedule>("/schedules", "POST", data, "Failed to create schedule");
+
+export const updatePushDailySchedule = (id: string, data: PushDailyScheduleInput) =>
+  manualPushJsonRequest<PushDailySchedule>(`/schedules/${encodeURIComponent(id)}`, "PUT", data, "Failed to update schedule");
+
+export const setPushDailyScheduleEnabled = (id: string, enabled: boolean) =>
+  manualPushJsonRequest<PushDailySchedule>(`/schedules/${encodeURIComponent(id)}/enabled`, "PATCH", { enabled }, "Failed to update schedule");
+
+export const deletePushDailySchedule = async (id: string): Promise<void> => {
+  await manualPushJsonRequest<unknown>(`/schedules/${encodeURIComponent(id)}`, "DELETE", undefined, "Failed to delete schedule");
 };

@@ -27,6 +27,7 @@ import {
 } from "../payments/payment-attempt.service.js";
 import { assertOrderStatusTransition } from "./orderStatus.service.js";
 import { sendCustomerOrderPush } from "../customers/customerOrderPush.service.js";
+import { ensureReviewNotificationJob } from "../manual-push/reviewNotification.service.js";
 import { observeCustomerOrderFulfillment } from "../analytics/analytics.service.js";
 import { observeKitchenOrderLifecycle } from "../analytics/kitchenEfficiency.service.js";
 import {
@@ -2487,8 +2488,30 @@ export const updateOrderStatus =
     if (status === "completed" && !order.completedAt) {
       order.completedAt = new Date();
     }
+    const firstCustomerCompletion =
+      previousStatus !== "completed" &&
+      status === "completed" &&
+      order.source === "customer_app";
+    if (firstCustomerCompletion) {
+      order.reviewNotificationPending = true;
+    }
 
     await order.save();
+
+    // Persist a review reminder for every successfully completed Customer App
+    // order. This is isolated from order completion: an enqueue failure is
+    // logged and never rolls back or changes the existing order response.
+    if (firstCustomerCompletion) {
+      try {
+        await ensureReviewNotificationJob(order._id);
+      } catch (reviewQueueError) {
+        console.error(
+          "[REVIEW_PUSH] Failed to persist review reminder job for order",
+          order.orderId,
+          reviewQueueError,
+        );
+      }
+    }
 
     // Kitchen lifecycle is observed only after the existing operational write succeeds.
     // Dedicated analytics persistence is fire-and-forget and never changes the response.
