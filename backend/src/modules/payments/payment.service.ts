@@ -220,6 +220,7 @@ export const recordCustomerUpiResult = async (
         order.paymentMethod = "upi";
         order.paymentStatus = "paid";
         order.orderStatus = "confirmed";
+        order.preparingAt = order.preparingAt ?? now;
         appendPaymentAttemptTransitionInPlace(attempt, "SUCCESS", "Verified customer UPI success result");
         attempt.lastCashfreeStatus = "SUCCESS";
         attempt.lastReconciledAt = now;
@@ -674,6 +675,7 @@ export const markPaymentAsPaid =
 
     order.orderStatus =
       "confirmed";
+    order.preparingAt = order.preparingAt ?? new Date();
 
 
     await order.save();

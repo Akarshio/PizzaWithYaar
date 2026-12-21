@@ -37,7 +37,6 @@ import {
   featuredCollectionAdminRoutes,
   featuredCollectionRoutes,
 } from "./modules/featured-collections/featured-collection.routes.js";
-import { notificationAdminRoutes, notificationSchedulerRoutes } from "./modules/notifications/notification.routes.js";
 
 const app = express();
 
@@ -185,11 +184,6 @@ app.use(
   "/api/admin/featured-collections",
   featuredCollectionAdminRoutes,
 );
-
-// Independent customer-facing marketing/review notification management.
-// Existing ORDER_STATUS / restaurant push routes remain untouched.
-app.use("/api/admin/notifications", notificationAdminRoutes);
-app.use("/api/internal/notifications", notificationSchedulerRoutes);
 
 app.get(
   "/health",

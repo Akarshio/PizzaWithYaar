@@ -28,8 +28,7 @@
     "migrate:offers-analytics-indexes": "tsx src/scripts/ensureOffersAnalyticsIndexes.ts",
     "migrate:phone-number-offer-device-restriction": "tsx src/scripts/migratePhoneNumberOfferDeviceRestriction.ts",
     "test:phone-number-offer-device-identity": "tsx --test src/modules/customers/__tests__/phoneNumberOfferDeviceIdentity.test.ts",
-    "test:customer-session-device-refresh": "tsx --test src/modules/customers/__tests__/customerSessionDeviceRefresh.test.ts",
-    "migrate:notification-indexes": "tsx src/scripts/ensureNotificationManagementIndexes.ts"
+    "test:customer-session-device-refresh": "tsx --test src/modules/customers/__tests__/customerSessionDeviceRefresh.test.ts"
   },
   "keywords": [],
   "author": "",

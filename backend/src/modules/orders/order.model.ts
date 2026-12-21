@@ -780,13 +780,6 @@ orderSchema.index({
   createdAt: -1,
 });
 
-// Supports campaign audience aggregation over qualifying Customer App orders
-// within one or more explicitly selected outlets.
-orderSchema.index(
-  { outletId: 1, source: 1, orderStatus: 1, createdAt: -1, customerId: 1 },
-  { name: "notification_outlet_customer_orders_idx" },
-);
-
 // Supports outlet-scoped live preparation queue lookups across all order sources.
 orderSchema.index(
   { outletId: 1, orderStatus: 1, preparingAt: 1, createdAt: 1, _id: 1 },

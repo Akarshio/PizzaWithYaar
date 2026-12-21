@@ -299,6 +299,7 @@ const finalizeNormalSuccess = async (
       order.paymentMethod = "upi";
       order.paymentStatus = "paid";
       order.orderStatus = "confirmed";
+      order.preparingAt = order.preparingAt ?? now;
 
       appendPaymentAttemptTransitionInPlace(attempt, "SUCCESS", "Cashfree SUCCESS");
       attempt.lastCashfreeStatus = "SUCCESS";
