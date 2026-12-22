@@ -51,7 +51,14 @@ export const createNewOrderAlertOutboxInSession = async (
     makeOutboxRecord(order, "INITIAL", now, 1),
     makeOutboxRecord(order, "REMINDER_OUTLET", new Date(now.getTime() + 60_000), 1),
     makeOutboxRecord(order, "REMINDER_OWNER", new Date(now.getTime() + 60_000), 1),
-  ], { session });
+  ], {
+    session,
+    // Mongoose 9 requires ordered:true when create() receives multiple
+    // documents together with a transaction session. Keeping this awaited
+    // inside the caller's transaction ensures any insert failure aborts the
+    // enclosing Order/Payment/AlertOutbox transaction.
+    ordered: true,
+  });
 };
 
 export const enqueueNewOrderAlertOutbox = async (orderId: string): Promise<void> => {
