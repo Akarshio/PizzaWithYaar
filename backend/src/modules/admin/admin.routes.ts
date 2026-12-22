@@ -28,6 +28,7 @@ import analyticsAdminRoutes from "../analytics/analytics.admin.routes.js";
 import kitchenEfficiencyAdminRoutes from "../analytics/kitchenEfficiency.admin.routes.js";
 import serviceQualityAdminRoutes from "../analytics/serviceQuality.admin.routes.js";
 import customersAnalyticsAdminRoutes from "../analytics/customersAnalytics.admin.routes.js";
+import loyaltyCustomersAdminRoutes from "../analytics/loyaltyCustomers.admin.routes.js";
 import offersAnalyticsAdminRoutes from "../analytics/offersAnalytics.admin.routes.js";
 
 import {
@@ -89,6 +90,12 @@ router.use(
 router.use(
   "/business-insights",
   customersAnalyticsAdminRoutes,
+);
+
+// Additive, read-only Loyalty Customers ranking with paginated full phone details.
+router.use(
+  "/business-insights",
+  loyaltyCustomersAdminRoutes,
 );
 
 // Additive, read-only Offers Analytics; offer redemption and payment flows are untouched.
