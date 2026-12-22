@@ -8,6 +8,7 @@ export type InsightsCacheModule =
   | "funnel"
   | "kitchen-efficiency"
   | "customers"
+  | "loyalty-customers"
   | "offers";
 
 const resolveTtlSeconds = (preset: string): number => {

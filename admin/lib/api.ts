@@ -1866,6 +1866,77 @@ export const sendCustomerCouponPush = async (
 
 
 // ============================================================
+// LOYALTY CUSTOMERS
+// ============================================================
+
+export type LoyaltyCustomerSort =
+  | "lowest_orders"
+  | "highest_orders"
+  | "most_frequent";
+
+export interface LoyaltyCustomer {
+  id: string;
+  name: string;
+  phone: string;
+  totalOrders: number;
+  lifetimeSpend: number;
+  firstOrderAt: string | null;
+  lastOrderAt: string | null;
+  averageGapDays: number | null;
+  ordersLast90Days: number;
+}
+
+export interface LoyaltyCustomersReport {
+  generatedAt: string;
+  outletId: string | null;
+  sort: LoyaltyCustomerSort;
+  dataScope: "qualifying_customer_app_orders_only";
+  summary: {
+    totalCustomers: number;
+    totalOrders: number;
+    lifetimeSpend: number;
+  };
+  pagination: {
+    page: number;
+    pageSize: number;
+    totalItems: number;
+    totalPages: number;
+    hasPrevious: boolean;
+    hasNext: boolean;
+  };
+  items: LoyaltyCustomer[];
+}
+
+export const getLoyaltyCustomers = async (input: {
+  sort: LoyaltyCustomerSort;
+  page: number;
+  pageSize: number;
+  outletId?: string | null;
+}): Promise<LoyaltyCustomersReport> => {
+  const query = buildQuery({
+    sort: input.sort,
+    page: input.page,
+    pageSize: input.pageSize,
+    outletId: input.outletId ?? undefined,
+  });
+  const response = await fetch(
+    `${API_BASE_URL}/api/admin/business-insights/loyalty-customers${query}`,
+    {
+      method: "GET",
+      headers: getAdminSessionHeaders(),
+      cache: "no-store",
+    },
+  );
+  const result = await parseJson(response);
+  requireSuccess(result, "Failed to fetch Loyalty Customers");
+  if (!result.data?.pagination || !Array.isArray(result.data.items)) {
+    throw new Error("Invalid Loyalty Customers response");
+  }
+  return result.data as LoyaltyCustomersReport;
+};
+
+
+// ============================================================
 // SALES REPORT
 // ============================================================
 

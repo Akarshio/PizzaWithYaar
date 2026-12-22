@@ -65,6 +65,11 @@ const navigation: NavigationGroup[] = [
         icon: "◉",
       },
       {
+        label: "Loyalty Customers",
+        href: "/admin/loyalty-customers",
+        icon: "♧",
+      },
+      {
         label: "Menu",
         href: "/admin/menu",
         icon: "◈",
