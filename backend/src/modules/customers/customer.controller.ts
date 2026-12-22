@@ -1,4 +1,4 @@
-import type {
+﻿import type {
   Request,
   Response,
 } from "express";
@@ -340,12 +340,28 @@ export const getMeController =
         },
       });
     } catch (error) {
-      res.status(404).json({
+      const message =
+        error instanceof Error ? error.message : "";
+
+      // Deleted or inactive account: the saved login is no longer valid.
+      // 401 lets installed apps clear tokens and open Login.
+      if (
+        message === "Customer account not found" ||
+        message === "Customer account is inactive"
+      ) {
+        res.status(401).json({
+          success: false,
+          code: "CUSTOMER_ACCOUNT_UNAVAILABLE",
+          message,
+        });
+
+        return;
+      }
+
+      // Any other failure (for example a database error) is temporary.
+      res.status(500).json({
         success: false,
-        message:
-          error instanceof Error
-            ? error.message
-            : "Failed to get customer profile",
+        message: "Failed to get customer profile",
       });
     }
   };
@@ -572,4 +588,3 @@ export const deleteMyAccountController =
       });
     }
   };
-
