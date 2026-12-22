@@ -60,13 +60,13 @@ export const getCustomerDeliveryCharge = (
 
   // Existing above 2–5 km slab.
   // Below ₹199 -> ₹40; ₹199+ -> FREE.
-  if (distanceKm <= 5) {
+  if (distanceKm <= 7) {
     return cartSubtotal >= 199 ? 0 : 40;
   }
 
   // Existing above 5–7 km slab.
   // Below ₹499 -> ₹60; ₹499+ -> FREE.
-  if (distanceKm <= 7) {
+  if (distanceKm == 7) {
     return cartSubtotal >= 499 ? 0 : 60;
   }
 
