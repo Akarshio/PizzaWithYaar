@@ -29,7 +29,10 @@
     "migrate:phone-number-offer-device-restriction": "tsx src/scripts/migratePhoneNumberOfferDeviceRestriction.ts",
     "test:phone-number-offer-device-identity": "tsx --test src/modules/customers/__tests__/phoneNumberOfferDeviceIdentity.test.ts",
     "test:customer-session-device-refresh": "tsx --test src/modules/customers/__tests__/customerSessionDeviceRefresh.test.ts",
-    "migrate:push-notification-indexes": "tsx src/scripts/ensurePushNotificationIndexes.ts"
+    "migrate:push-notification-indexes": "tsx src/scripts/ensurePushNotificationIndexes.ts",
+    "audit:legacy-order-event-timestamps": "tsx src/scripts/auditLegacyOrderEventTimestamps.ts",
+    "migrate:order-alert-indexes": "tsx src/scripts/ensureOrderAlertIndexes.ts",
+    "migrate:order-alert-ttl-retention": "tsx src/scripts/migrateAlertOutboxResolvedTtl.ts"
   },
   "keywords": [],
   "author": "",
@@ -53,7 +56,8 @@
     "openai": "^7.4.0",
     "pino": "^10.3.1",
     "qrcode": "^1.5.4",
-    "zod": "^4.4.3"
+    "zod": "^4.4.3",
+    "google-auth-library": "^10.9.1"
   },
   "devDependencies": {
     "@types/bcryptjs": "^2.4.6",

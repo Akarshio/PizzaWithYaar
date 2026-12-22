@@ -19,6 +19,13 @@ import {
 } from "./order.controller.js";
 
 import {
+  getAdminLiveOrdersController,
+  getAdminOrderHistoryController,
+  getAdminOrderSummaryController,
+  getAdminPendingOrdersController,
+} from "./order.performance.controller.js";
+
+import {
   requireCounterAuth,
 } from "../counter/counterAuth.middleware.js";
 
@@ -78,6 +85,39 @@ router.post(
   "/customer/:orderId/cancel",
   requireCustomerAuth,
   cancelCustomerOrderController,
+);
+
+// ============================================================
+// ADMIN - OPTIMIZED LIVE / HISTORY / SUMMARY / PENDING
+// These routes are additive; the legacy /admin endpoint is untouched.
+// ============================================================
+
+router.get(
+  "/admin/live",
+  requireAdminAuth,
+  requireAdminRole("owner", "manager"),
+  getAdminLiveOrdersController,
+);
+
+router.get(
+  "/admin/history",
+  requireAdminAuth,
+  requireAdminRole("owner", "manager"),
+  getAdminOrderHistoryController,
+);
+
+router.get(
+  "/admin/summary",
+  requireAdminAuth,
+  requireAdminRole("owner", "manager"),
+  getAdminOrderSummaryController,
+);
+
+router.get(
+  "/admin/pending",
+  requireAdminAuth,
+  requireAdminRole("owner", "manager"),
+  getAdminPendingOrdersController,
 );
 
 // ============================================================

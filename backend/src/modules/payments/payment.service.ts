@@ -40,6 +40,7 @@ import {
 } from "../customers/customerOrderPush.service.js";
 import { ensureReviewNotificationJob } from "../manual-push/reviewNotification.service.js";
 import { observeKitchenOrderLifecycle } from "../analytics/kitchenEfficiency.service.js";
+import { createNewOrderAlertOutboxInSession, enqueueNewOrderAlertOutbox } from "../order-alerts/orderAlertOutbox.service.js";
 
 import {
   appendPaymentAttemptTransitionInPlace,
@@ -230,6 +231,7 @@ export const recordCustomerUpiResult = async (
         await payment.save({ session });
         await order.save({ session });
         await attempt.save({ session });
+        await createNewOrderAlertOutboxInSession(order, session);
         return { payment, order, attempt, alreadyFinalized: false, stale: false, status: "SUCCESS" };
       }
 
@@ -317,18 +319,8 @@ export const recordCustomerUpiResult = async (
       }
     }
 
-    try {
-      await sendRestaurantNewOrderFcm({
-        orderId: result.order.orderId,
-        outletId: String(result.order.outletId),
-        total: Number(result.order.total ?? 0),
-        paymentMethod: "upi",
-        paymentStatus: "paid",
-        source: "customer_app",
-      });
-    } catch (error) {
-      console.error("Customer UPI restaurant push failed after commit:", error);
-    }
+    void enqueueNewOrderAlertOutbox(String(result.order._id))
+      .catch((error) => console.error("[ORDER_ALERT_OUTBOX] customer UPI enqueue failed", error instanceof Error ? error.message : "unknown"));
   }
 
   if (!result.alreadyFinalized && !result.stale && (result.status === "FAILED" || result.status === "CANCELLED")) {

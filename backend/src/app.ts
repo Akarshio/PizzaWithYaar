@@ -39,6 +39,8 @@ import {
 } from "./modules/featured-collections/featured-collection.routes.js";
 import manualPushRoutes from "./modules/manual-push/manualPush.routes.js";
 import pushSchedulerRoutes from "./modules/manual-push/pushScheduler.routes.js";
+import internalAlertRoutes from "./modules/order-alerts/internalAlert.routes.js";
+import { compressResponses } from "./middleware/compressResponses.middleware.js";
 
 const app = express();
 
@@ -49,6 +51,7 @@ app.use(
 
 app.use(helmet());
 app.use(cors());
+app.use(compressResponses);
 app.use(
   express.json({
     limit: "64kb",
@@ -59,6 +62,9 @@ app.use(
   }),
 );
 app.use(cookieParser());
+
+// Cloud Tasks / Cloud Scheduler routes are protected by verified Google OIDC.
+app.use("/internal/alerts", internalAlertRoutes);
 
 // Dedicated customer analytics ingestion and order attribution.
 // Mounted before the global /api throttle with its own higher limit so high-volume

@@ -9,6 +9,7 @@ import {
 
 import {
   getOrders,
+  getOrderHistory,
   acceptOrder,
   cancelOrder,
   updateOrderStatus,
@@ -25,7 +26,7 @@ type FilterType =
   | "completed"
   | "cancelled";
 
-const ORDER_POLL_INTERVAL_MS = 3000;
+const ORDER_POLL_INTERVAL_MS = 15_000;
 const ORDER_ALERT_DURATION_MS = 30_000;
 const ORDER_ALERT_REPEAT_INTERVAL_MS = 1000;
 
@@ -196,6 +197,17 @@ export default function OrdersTable() {
     filter,
     setFilter,
   ] = useState<FilterType>("all");
+
+  const [historyDate, setHistoryDate] = useState(() => {
+    const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+    return parts;
+  });
+  const [historyCursor, setHistoryCursor] = useState<string | null>(null);
+  const [historyHasMore, setHistoryHasMore] = useState(false);
+  const [historyLoadingMore, setHistoryLoadingMore] = useState(false);
+  const ordersRequestInFlightRef = useRef<{ key: string; promise: Promise<void> } | null>(null);
+  const ordersRequestGenerationRef = useRef(0);
+  const loadOrdersRef = useRef<((cursor?: string | null) => Promise<void>) | null>(null);
 
   const [
     selectedOrder,
@@ -396,134 +408,92 @@ export default function OrdersTable() {
   // LOAD ORDERS
   // ==========================================================
 
-  const loadOrders =
-    async (): Promise<void> => {
+  const loadOrders = (cursor: string | null = null): Promise<void> => {
+    const requestedOutlet = outletId;
+    const isHistory = filter === "completed" || filter === "cancelled";
+    const requestKey = `${requestedOutlet ?? "all"}:${filter}:${historyDate}`;
+    const activeRequest = ordersRequestInFlightRef.current;
+    if (activeRequest) {
+      if (activeRequest.key === requestKey) return activeRequest.promise;
+      return activeRequest.promise
+        .catch(() => undefined)
+        .then(() => loadOrdersRef.current?.(null) ?? Promise.resolve());
+    }
+    if (outletLoading) return Promise.resolve();
+
+    const generation = ++ordersRequestGenerationRef.current;
+    if (orders.length === 0 || cursor) setLoading(true);
+    else setLoading(false);
+    setError(null);
+
+    const request = (async () => {
       try {
-        setLoading(true);
-        setError(null);
-
-        const data =
-          await getOrders(outletId);
-
-        if (knownOrderIdsRef.current.size === 0) {
-          knownOrderIdsRef.current = new Set(
-            data.map((order) => order._id)
-          );
+        if (isHistory) {
+          const page = await getOrderHistory({
+            outletId: requestedOutlet,
+            status: filter as "completed" | "cancelled",
+            date: historyDate,
+            cursor,
+            limit: 25,
+          });
+          if (generation !== ordersRequestGenerationRef.current || requestedOutlet !== outletId) return;
+          setOrders((current) => cursor ? [...current, ...page.items] : page.items);
+          setHistoryCursor(page.nextCursor);
+          setHistoryHasMore(page.hasMore);
+        } else {
+          const data = await getOrders(requestedOutlet);
+          if (generation !== ordersRequestGenerationRef.current || requestedOutlet !== outletId) return;
+          setOrders(data);
+          setHistoryCursor(null);
+          setHistoryHasMore(false);
+          if (knownOrderIdsRef.current.size === 0) {
+            knownOrderIdsRef.current = new Set(data.map((order) => order._id));
+          }
         }
-
-        setOrders(data);
-
       } catch (error) {
-
-        console.error(
-          "Orders load error:",
-          error
-        );
-
-        setError(
-          error instanceof Error
-            ? error.message
-            : "Failed to load orders"
-        );
-
+        if (generation === ordersRequestGenerationRef.current) {
+          console.error("Orders load error:", error);
+          setError(error instanceof Error ? error.message : "Failed to load orders");
+        }
       } finally {
-        setLoading(false);
+        if (generation === ordersRequestGenerationRef.current) setLoading(false);
       }
-    };
+    })();
 
+    const trackedPromise = request.finally(() => {
+      if (ordersRequestInFlightRef.current?.promise === trackedPromise) {
+        ordersRequestInFlightRef.current = null;
+      }
+    });
+    ordersRequestInFlightRef.current = { key: requestKey, promise: trackedPromise };
+    return trackedPromise;
+  };
+  loadOrdersRef.current = loadOrders;
 
   useEffect(() => {
     let disposed = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    ordersRequestGenerationRef.current += 1;
+    setOrders([]);
+    setHistoryCursor(null);
+    setHistoryHasMore(false);
 
-    const pollOrders = async () => {
-      try {
-        const data = await getOrders(outletId);
-
-        if (disposed) {
-          return;
-        }
-
-        if (knownOrderIdsRef.current.size === 0) {
-          knownOrderIdsRef.current = new Set(
-            data.map((order) => order._id)
-          );
-        } else {
-          const newlyArrivedPaidOrders =
-            data.filter(
-              (order) =>
-                !knownOrderIdsRef.current.has(
-                  order._id
-                ) &&
-                order.paymentStatus === "paid"
-            );
-
-          for (const order of data) {
-            knownOrderIdsRef.current.add(
-              order._id
-            );
-          }
-
-          if (
-            newlyArrivedPaidOrders.length > 0
-          ) {
-            await startNewOrderAlert(
-              newlyArrivedPaidOrders.map(
-                (order) => order._id
-              )
-            );
-          }
-        }
-
-        setOrders(data);
-
-        // If another staff member confirmed/cancelled an order,
-        // stop the active alert without waiting for the 30s timer.
-        if (alertOrderIdsRef.current.size > 0) {
-          const activeAlertIds = data
-            .filter((order) =>
-              alertOrderIdsRef.current.has(
-                order._id
-              ) &&
-              order.orderStatus === "confirmed" &&
-              order.paymentStatus === "paid"
-            )
-            .map((order) => order._id);
-
-          alertOrderIdsRef.current =
-            new Set(activeAlertIds);
-
-         if (
-               activeAlertIds.length === 0
-            ) {
-               stopNewOrderAlert();
-              }
-        }
-      } catch (error) {
-        if (!disposed) {
-          console.error(
-            "Order polling error:",
-            error
-          );
-        }
+    const run = async () => {
+      await loadOrders();
+      if (!disposed && filter !== "completed" && filter !== "cancelled") {
+        timer = setTimeout(() => { void run(); }, ORDER_POLL_INTERVAL_MS);
       }
     };
 
-    void loadOrders().then(() => {
-      if (!disposed) {
-        void pollOrders();
-      }
-    });
-
-    const interval = setInterval(() => {
-      void pollOrders();
-    }, ORDER_POLL_INTERVAL_MS);
-
+    void run();
     return () => {
       disposed = true;
-      clearInterval(interval);
+      if (timer) clearTimeout(timer);
+      ordersRequestGenerationRef.current += 1;
       stopNewOrderAlert();
     };
-  }, [outletId, outletLoading]);
+  }, [outletId, outletLoading, filter, historyDate]);
+
 
   useEffect(() => {
     const unlockAudio = () => {
@@ -917,6 +887,19 @@ export default function OrdersTable() {
           </div>
 
 
+          {(filter === "completed" || filter === "cancelled") && (
+            <div className="mt-4 max-w-xs">
+              <label htmlFor="orders-history-date" className="mb-1 block text-xs font-semibold text-zinc-600">History date (India)</label>
+              <input
+                id="orders-history-date"
+                type="date"
+                value={historyDate}
+                onChange={(event) => setHistoryDate(event.target.value)}
+                className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+              />
+            </div>
+          )}
+
           <div className="mt-4 flex items-center justify-between text-sm text-zinc-600">
 
             <span>
@@ -924,11 +907,7 @@ export default function OrdersTable() {
               <span className="font-semibold text-zinc-900">
                 {filteredOrders.length}
               </span>{" "}
-              of{" "}
-              <span className="font-semibold text-zinc-900">
-                {orders.length}
-              </span>{" "}
-              orders
+              {filter === "completed" || filter === "cancelled" ? "orders on this history page" : "live/today orders"}
             </span>
 
 
@@ -1175,6 +1154,24 @@ export default function OrdersTable() {
           )}
 
         </div>
+
+        {(filter === "completed" || filter === "cancelled") && historyHasMore && (
+          <div className="flex justify-center">
+            <button
+              type="button"
+              disabled={historyLoadingMore || !historyCursor}
+              onClick={async () => {
+                if (!historyCursor || historyLoadingMore) return;
+                setHistoryLoadingMore(true);
+                try { await loadOrders(historyCursor); }
+                finally { setHistoryLoadingMore(false); }
+              }}
+              className="rounded-xl border border-zinc-300 bg-white px-5 py-2.5 text-sm font-semibold text-zinc-800 disabled:opacity-50"
+            >
+              {historyLoadingMore ? "Loading…" : "Load more history"}
+            </button>
+          </div>
+        )}
 
       </div>
 

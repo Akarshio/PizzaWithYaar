@@ -796,6 +796,39 @@ orderSchema.index(
   },
 );
 
+// Optimized restaurant/admin order list indexes. These are based on the actual
+// live-order status predicate and stable createdAt ordering.
+orderSchema.index(
+  { outletId: 1, orderStatus: 1, createdAt: -1, _id: -1 },
+  { name: "outlet_order_live_created_idx" },
+);
+orderSchema.index(
+  { outletId: 1, source: 1, paymentMethod: 1, paymentStatus: 1, orderStatus: 1, createdAt: -1, _id: -1 },
+  { name: "outlet_customer_cod_incoming_idx" },
+);
+orderSchema.index(
+  { outletId: 1, orderStatus: 1, completedAt: -1, _id: -1 },
+  { name: "outlet_completed_history_event_idx" },
+);
+orderSchema.index(
+  { outletId: 1, orderStatus: 1, cancelledAt: -1, _id: -1 },
+  { name: "outlet_cancelled_history_event_idx" },
+);
+orderSchema.index(
+  { outletId: 1, orderStatus: 1, createdAt: -1, _id: -1 },
+  {
+    name: "outlet_completed_history_created_fallback_idx",
+    partialFilterExpression: { orderStatus: "completed", completedAt: null },
+  },
+);
+orderSchema.index(
+  { outletId: 1, orderStatus: 1, createdAt: -1, _id: -1 },
+  {
+    name: "outlet_cancelled_history_created_fallback_idx",
+    partialFilterExpression: { orderStatus: "cancelled", cancelledAt: null },
+  },
+);
+
 // Supports outlet-scoped live preparation queue lookups across all order sources.
 orderSchema.index(
   { outletId: 1, orderStatus: 1, preparingAt: 1, createdAt: 1, _id: 1 },
