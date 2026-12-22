@@ -31,9 +31,14 @@ import { ensureReviewNotificationJob } from "../manual-push/reviewNotification.s
 import { observeCustomerOrderFulfillment } from "../analytics/analytics.service.js";
 import { observeKitchenOrderLifecycle } from "../analytics/kitchenEfficiency.service.js";
 import {
-  sendRestaurantNewOrderFcm,
   sendRestaurantOrderAcceptedFcm,
 } from "../devices/restaurantOrderNotification.service.js";
+import {
+  createNewOrderAlertOutboxInSession,
+  enqueueNewOrderAlertOutbox,
+  createTerminalAlertOutboxInSession,
+  enqueueTerminalAlertOutbox,
+} from "../order-alerts/orderAlertOutbox.service.js";
 import { calculateEtaForOrder, type CustomerEta } from "../eta/eta.service.js";
 import { resolveCustomerCodEligibility } from "../customers/customerCodRestriction.service.js";
 import { assertOutletCodAvailable } from "../outlets/outletCodRestriction.service.js";
@@ -1393,6 +1398,13 @@ export const createCustomerOrder =
           createdPayment.paymentAttemptId = createdPaymentAttempt._id;
           await createdPayment.save({ session });
         }
+
+        // Customer COD is eligible immediately after the atomic Order + Payment
+        // transaction commits. Persist the INITIAL and +60s reminder events in
+        // the same transaction; UPI is added only after genuine payment success.
+        if (input.paymentMethod === "cash" && createdOrder) {
+          await createNewOrderAlertOutboxInSession(createdOrder, session);
+        }
       });
 
       if (!createdOrder || !createdPayment) {
@@ -1416,22 +1428,12 @@ export const createCustomerOrder =
         }
       }
 
-      // Customer COD orders must notify the restaurant immediately after
-      // the order/payment transaction has committed. Existing UPI/counter
-      // restaurant FCM remains on its existing payment-success path.
+      // FCM dispatch happens only after the order/payment/outbox transaction
+      // commits. If Cloud Tasks is temporarily unavailable, the durable outbox
+      // remains for the Cloud Scheduler sweeper to recover.
       if (input.paymentMethod === "cash") {
-        await sendRestaurantNewOrderFcm({
-          orderId: (createdOrder as InstanceType<typeof Order>).orderId,
-          outletId: String(
-            (createdOrder as InstanceType<typeof Order>).outletId,
-          ),
-          total: Number(
-            (createdOrder as InstanceType<typeof Order>).total ?? 0,
-          ),
-          paymentMethod: "cash",
-          paymentStatus: "pending",
-          source: "customer_app",
-        });
+        void enqueueNewOrderAlertOutbox(String((createdOrder as InstanceType<typeof Order>)._id))
+          .catch((error) => console.error("[ORDER_ALERT_OUTBOX] COD enqueue failed", error instanceof Error ? error.message : "unknown"));
       }
 
       return {
@@ -1889,6 +1891,7 @@ export const cancelCustomerOrder = async (
       await order.save({
         session,
       });
+      await createTerminalAlertOutboxInSession(order, "CANCELLED", session);
 
       await releasePhoneNumberOfferReservationForFailedOrder(session, order);
 
@@ -1927,6 +1930,11 @@ export const cancelCustomerOrder = async (
 
     const cancelledOrderToNotify =
       cancelledOrder as InstanceType<typeof Order>;
+
+    if (cancelledOrderToNotify.source === "customer_app") {
+      void enqueueTerminalAlertOutbox(String(cancelledOrderToNotify._id))
+        .catch((error) => console.error("[ORDER_ALERT_OUTBOX] customer cancellation enqueue failed", error instanceof Error ? error.message : "unknown"));
+    }
 
     if (
       cancelledOrderToNotify.source === "customer_app" &&
@@ -1995,302 +2003,105 @@ export const acceptOrder =
     outletId: string,
     acceptedBy: string,
   ) => {
-    if (
-      !orderId?.trim()
-    ) {
-      throw new Error(
-        "Order ID is required",
-      );
-    }
+    if (!orderId?.trim()) throw new Error("Order ID is required");
+    if (!outletId?.trim()) throw new Error("Outlet is required");
+    if (!acceptedBy?.trim()) throw new Error("Accepting user is required");
 
-    if (
-      !outletId?.trim()
-    ) {
-      throw new Error(
-        "Outlet is required",
-      );
-    }
+    const session = await mongoose.startSession();
+    let currentOrder: InstanceType<typeof Order> | null = null;
+    const acceptedFromOrderRef: { value: InstanceType<typeof Order> | null } = { value: null };
+    let order: InstanceType<typeof Order> | null = null;
+    try {
+      await session.withTransaction(async () => {
+        currentOrder = await Order.findOne({ orderId: orderId.trim(), outletId: outletId.trim() }).session(session);
+        if (!currentOrder) throw new Error(`Order "${orderId}" not found in this outlet`);
+        acceptedFromOrderRef.value = currentOrder;
 
-    if (
-      !acceptedBy?.trim()
-    ) {
-      throw new Error(
-        "Accepting user is required",
-      );
-    }
+        const isCustomerCod = currentOrder.source === "customer_app"
+          && currentOrder.paymentMethod === "cash"
+          && currentOrder.paymentStatus === "pending"
+          && currentOrder.orderStatus === "pending";
 
-    const currentOrder = await Order.findOne({
-      orderId: orderId.trim(),
-      outletId: outletId.trim(),
-    });
+        if (isCustomerCod) {
+          const pendingPayment = await Payment.findOne({
+            orderId: currentOrder._id,
+            orderReference: currentOrder.orderId,
+            outletId: currentOrder.outletId,
+            method: "cash",
+            status: "pending",
+          }).session(session);
+          if (!pendingPayment) throw new Error("Customer COD order cannot be accepted because its pending payment record is missing");
+          if (pendingPayment.amount !== currentOrder.total) throw new Error("Customer COD payment amount does not match order total");
+        }
 
-    if (!currentOrder) {
-      throw new Error(`Order "${orderId}" not found in this outlet`);
-    }
-
-    const currentCustomerCod =
-      currentOrder.source === "customer_app" &&
-      currentOrder.paymentMethod === "cash" &&
-      currentOrder.paymentStatus === "pending" &&
-      currentOrder.orderStatus === "pending";
-
-    if (currentCustomerCod) {
-      const pendingPayment = await Payment.findOne({
-        orderId: currentOrder._id,
-        orderReference: currentOrder.orderId,
-        outletId: currentOrder.outletId,
-        method: "cash",
-        status: "pending",
-      });
-
-      if (!pendingPayment) {
-        throw new Error(
-          "Customer COD order cannot be accepted because its pending payment record is missing",
-        );
-      }
-
-      if (pendingPayment.amount !== currentOrder.total) {
-        throw new Error(
-          "Customer COD payment amount does not match order total",
-        );
-      }
-    }
-
-    const acceptedAt = new Date();
-    const order =
-      await Order.findOneAndUpdate(
-        {
-          orderId:
-            orderId.trim(),
-
-          outletId:
-            outletId.trim(),
-
+        const acceptedAt = new Date();
+        order = await Order.findOneAndUpdate({
+          orderId: orderId.trim(),
+          outletId: outletId.trim(),
           $and: [
-            {
-              $or: [
-                // ------------------------------------------------
-                // EXISTING PAID ORDER
-                // ------------------------------------------------
-
-                {
-                  paymentStatus:
-                    "paid",
-
-                  orderStatus:
-                    "confirmed",
-                },
-
-                // ------------------------------------------------
-                // CUSTOMER COD ORDER
-                // ------------------------------------------------
-
-                {
-                  source:
-                    "customer_app",
-
-                  paymentMethod:
-                    "cash",
-
-                  paymentStatus:
-                    "pending",
-
-                  orderStatus:
-                    "pending",
-                },
-              ],
-            },
-
-            // ----------------------------------------------------
-            // NOT ALREADY ACCEPTED
-            // ----------------------------------------------------
-
-            {
-              $or: [
-                {
-                  acceptedBy: {
-                    $exists: false,
-                  },
-                },
-
-                {
-                  acceptedBy:
-                    null,
-                },
-
-                {
-                  acceptedBy:
-                    "",
-                },
-              ],
-            },
+            { $or: [
+              { paymentStatus: "paid", orderStatus: "confirmed" },
+              { source: "customer_app", paymentMethod: "cash", paymentStatus: "pending", orderStatus: "pending" },
+            ] },
+            { $or: [{ acceptedBy: { $exists: false } }, { acceptedBy: null }, { acceptedBy: "" }] },
           ],
-        },
-
-        {
+        }, {
           $set: {
-            acceptedBy:
-              acceptedBy.trim(),
-
+            acceptedBy: acceptedBy.trim(),
             acceptedAt,
-
-            // A paid order may already have entered the Preparing tab as
-            // confirmed. Preserve that first-entry time; COD begins here.
-            preparingAt:
-              currentOrder.preparingAt ??
-              (currentOrder.orderStatus === "confirmed"
-                ? currentOrder.createdAt ?? acceptedAt
-                : acceptedAt),
-
-            orderStatus:
-              "preparing",
+            preparingAt: currentOrder.preparingAt ?? (currentOrder.orderStatus === "confirmed" ? currentOrder.createdAt ?? acceptedAt : acceptedAt),
+            orderStatus: "preparing",
           },
-        },
+        }, { returnDocument: "after", runValidators: true, session });
 
-        {
-          returnDocument:
-            "after",
-
-          runValidators:
-            true,
-        },
-      );
-
-    // ----------------------------------------------------------
-    // SUCCESS
-    // ----------------------------------------------------------
+        if (order?.source === "customer_app") {
+          await createTerminalAlertOutboxInSession(order, "ACCEPTED", session);
+        }
+      });
+    } finally {
+      await session.endSession();
+    }
 
     if (order) {
-      // Kitchen lifecycle analytics observes the committed Preparing transition only.
-      // The same atomic claim writes acceptedAt and orderStatus=preparing.
-      void observeKitchenOrderLifecycle(order, "preparing", order.acceptedAt, {
+      const acceptedOrder = order as InstanceType<typeof Order>;
+      const previousOrderSnapshot = acceptedFromOrderRef.value;
+      if (!previousOrderSnapshot) {
+        throw new Error("Accepted order is missing its pre-acceptance snapshot");
+      }
+      void observeKitchenOrderLifecycle(acceptedOrder, "preparing", acceptedOrder.acceptedAt, {
         action: "preparing_started",
-        previousStatus: currentOrder.orderStatus,
+        previousStatus: previousOrderSnapshot.orderStatus,
         newStatus: "preparing",
       });
 
-      // Notify every active restaurant device in this outlet that this
-      // specific order has been accepted. The Restaurant App uses this
-      // data-only event to stop the native background/lock-screen alert
-      // for this order while keeping any other pending orders active.
-      await sendRestaurantOrderAcceptedFcm({
-        orderId: order.orderId,
-        outletId: String(order.outletId),
-      });
-
-      if (order.source === "customer_app" && order.customerId) {
-        await sendCustomerOrderPush(
-          order.customerId,
-          order.orderId,
-          "order_accepted",
-        );
-
-        await sendCustomerOrderPush(
-          order.customerId,
-          order.orderId,
-          "preparing",
-        );
+      if (acceptedOrder.source === "customer_app") {
+        void enqueueTerminalAlertOutbox(String(acceptedOrder._id))
+          .catch((error) => console.error("[ORDER_ALERT_OUTBOX] accepted enqueue failed", error instanceof Error ? error.message : "unknown"));
+      } else {
+        // Keep the existing direct restaurant notification behavior for
+        // counter/POS orders that do not use the Customer App outbox flow.
+        await sendRestaurantOrderAcceptedFcm({ orderId: acceptedOrder.orderId, outletId: String(acceptedOrder.outletId) });
       }
 
-      return {
-        accepted: true,
-        order,
-      };
+      if (acceptedOrder.source === "customer_app" && acceptedOrder.customerId) {
+        await sendCustomerOrderPush(acceptedOrder.customerId, acceptedOrder.orderId, "order_accepted");
+        await sendCustomerOrderPush(acceptedOrder.customerId, acceptedOrder.orderId, "preparing");
+      }
+
+      return { accepted: true, order: acceptedOrder };
     }
 
-    // ----------------------------------------------------------
-    // FIND EXISTING ORDER TO PROVIDE CORRECT ERROR
-    // ----------------------------------------------------------
-
-    const existing =
-      await Order.findOne({
-        orderId:
-          orderId.trim(),
-
-        outletId:
-          outletId.trim(),
-      }).select(
-        "orderId outletId customerId source paymentMethod paymentStatus orderStatus acceptedBy acceptedAt",
-      );
-
-    if (!existing) {
-      throw new Error(
-        `Order "${orderId}" not found in this outlet`,
-      );
-    }
-
-    // ----------------------------------------------------------
-    // ALREADY ACCEPTED
-    // ----------------------------------------------------------
-
-    if (
-      existing.acceptedBy
-    ) {
-      return {
-        accepted: false,
-
-        order:
-          existing,
-
-        reason:
-          "already_accepted",
-      };
-    }
-
-    // ----------------------------------------------------------
-    // CUSTOMER COD
-    // ----------------------------------------------------------
-
-    const isCustomerCod =
-      existing.source ===
-        "customer_app" &&
-      existing.paymentMethod ===
-        "cash" &&
-      existing.paymentStatus ===
-        "pending" &&
-      existing.orderStatus ===
-        "pending";
-
-    if (
-      isCustomerCod
-    ) {
-      throw new Error(
-        "Customer COD order could not be accepted",
-      );
-    }
-
-    // ----------------------------------------------------------
-    // PAID ORDER
-    // ----------------------------------------------------------
-
-    if (
-      existing.paymentStatus !==
-      "paid"
-    ) {
-      throw new Error(
-        "Only paid orders or customer COD orders can be accepted",
-      );
-    }
-
-    if (
-      existing.orderStatus !==
-      "confirmed"
-    ) {
-      return {
-        accepted: false,
-
-        order:
-          existing,
-
-        reason:
-          "already_accepted",
-      };
-    }
-
-    throw new Error(
-      "Order could not be accepted",
-    );
+    const existing = await Order.findOne({ orderId: orderId.trim(), outletId: outletId.trim() })
+      .select("orderId outletId customerId source paymentMethod paymentStatus orderStatus acceptedBy acceptedAt");
+    if (!existing) throw new Error(`Order "${orderId}" not found in this outlet`);
+    if (existing.acceptedBy) return { accepted: false, order: existing, reason: "already_accepted" };
+    const isCustomerCod = existing.source === "customer_app" && existing.paymentMethod === "cash" && existing.paymentStatus === "pending" && existing.orderStatus === "pending";
+    if (isCustomerCod) throw new Error("Customer COD order could not be accepted");
+    if (existing.paymentStatus !== "paid") throw new Error("Only paid orders or customer COD orders can be accepted");
+    if (existing.orderStatus !== "confirmed") return { accepted: false, order: existing, reason: "already_accepted" };
+    throw new Error("Order could not be accepted");
   };
+
 // ============================================================
 // ADMIN / OWNER - CANCEL ORDER
 // ============================================================
@@ -2352,6 +2163,7 @@ export const cancelAdminOrder = async (
       }
 
       await order.save({ session });
+      await createTerminalAlertOutboxInSession(order, "CANCELLED", session);
       if (order.paymentStatus !== "paid") {
         // An unpaid/failed customer offer reservation must not permanently
         // consume the device's one redemption after an Admin/Manager cancel.
@@ -2380,6 +2192,11 @@ export const cancelAdminOrder = async (
 
     const cancelledOrderToNotify =
       cancelledOrder as InstanceType<typeof Order>;
+
+    if (cancelledOrderToNotify.source === "customer_app") {
+      void enqueueTerminalAlertOutbox(String(cancelledOrderToNotify._id))
+        .catch((error) => console.error("[ORDER_ALERT_OUTBOX] admin cancellation enqueue failed", error instanceof Error ? error.message : "unknown"));
+    }
 
     if (
       cancelledOrderToNotify.source === "customer_app" &&
@@ -2425,7 +2242,7 @@ export const updateOrderStatus =
       throw new Error("Outlet is required");
     }
 
-    const order = await Order.findOne({
+    let order = await Order.findOne({
       orderId: orderId.trim(),
       outletId: outletId.trim(),
     });
@@ -2435,6 +2252,7 @@ export const updateOrderStatus =
         `Order "${orderId}" not found in this outlet`,
       );
     }
+    const validatedOrder = order;
 
     assertOrderStatusTransition(
       order.orderStatus as OrderStatus,
@@ -2472,31 +2290,53 @@ export const updateOrderStatus =
     const previousStatus = order.orderStatus;
     const transitionAt = new Date();
 
-    order.orderStatus = status;
-    if (
-      previousStatus !== status &&
-      (status === "confirmed" || status === "preparing") &&
-      !order.preparingAt
-    ) {
-      // Old confirmed/preparing records have no historical preparingAt;
-      // keep their createdAt fallback stable instead of re-ranking them now.
-      order.preparingAt = previousStatus === "confirmed"
-        ? order.createdAt ?? transitionAt
-        : transitionAt;
-    }
+    const applyStatusFields = (target: InstanceType<typeof Order>) => {
+      target.orderStatus = status;
+      if (
+        previousStatus !== status &&
+        (status === "confirmed" || status === "preparing") &&
+        !target.preparingAt
+      ) {
+        // Old confirmed/preparing records have no historical preparingAt;
+        // keep their createdAt fallback stable instead of re-ranking them now.
+        target.preparingAt = previousStatus === "confirmed"
+          ? target.createdAt ?? transitionAt
+          : transitionAt;
+      }
+      if (status === "completed" && !target.completedAt) target.completedAt = transitionAt;
+      if (status === "cancelled" && !target.cancelledAt) target.cancelledAt = transitionAt;
+    };
 
-    if (status === "completed" && !order.completedAt) {
-      order.completedAt = new Date();
-    }
     const firstCustomerCompletion =
       previousStatus !== "completed" &&
       status === "completed" &&
       order.source === "customer_app";
-    if (firstCustomerCompletion) {
-      order.reviewNotificationPending = true;
-    }
 
-    await order.save();
+    if (status === "cancelled" && order.source === "customer_app") {
+      // Customer App cancellation and its terminal alert event must commit
+      // atomically. Other order status paths retain their existing write path.
+      const session = await mongoose.startSession();
+      try {
+        await session.withTransaction(async () => {
+          const current = await Order.findOne({ orderId: validatedOrder.orderId, outletId: validatedOrder.outletId }).session(session);
+          if (!current) throw new Error(`Order "${orderId}" not found in this outlet`);
+          assertOrderStatusTransition(current.orderStatus as OrderStatus, status);
+          current.orderStatus = status;
+          if (!current.cancelledAt) current.cancelledAt = transitionAt;
+          await current.save({ session });
+          await createTerminalAlertOutboxInSession(current, "CANCELLED", session);
+          order = current;
+        });
+      } finally {
+        await session.endSession();
+      }
+      void enqueueTerminalAlertOutbox(String(order._id))
+        .catch((error) => console.error("[ORDER_ALERT_OUTBOX] status cancellation enqueue failed", error instanceof Error ? error.message : "unknown"));
+    } else {
+      applyStatusFields(order);
+      if (firstCustomerCompletion) order.reviewNotificationPending = true;
+      await order.save();
+    }
 
     // Persist a review reminder for every successfully completed Customer App
     // order. This is isolated from order completion: an enqueue failure is

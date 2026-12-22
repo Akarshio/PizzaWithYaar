@@ -9,6 +9,8 @@ import {
 import {
   getOffers,
   getOrders,
+  getAdminOrderSummary,
+  type AdminOrderSummary,
   type Offer,
   type Order,
 } from "@/lib/api";
@@ -210,6 +212,8 @@ export default function AdminDashboard() {
     setOrders,
   ] = useState<Order[]>([]);
 
+  const [orderSummary, setOrderSummary] = useState<AdminOrderSummary | null>(null);
+
 
   const [
     offers,
@@ -340,13 +344,13 @@ export default function AdminDashboard() {
         // ORDERS
         // ====================================================
 
-        const ordersData =
-          await getOrders(outletId);
+        const [ordersData, summaryData] = await Promise.all([
+          getOrders(outletId),
+          getAdminOrderSummary(outletId),
+        ]);
 
-
-        setOrders(
-          ordersData
-        );
+        setOrders(ordersData);
+        setOrderSummary(summaryData);
 
 
         // ====================================================
@@ -428,96 +432,13 @@ export default function AdminDashboard() {
 
 
   // ==========================================================
-  // TODAY'S ORDERS
+  // SERVER-AGGREGATED DAILY ORDER METRICS
   // ==========================================================
 
-  const todayOrders =
-    useMemo(() => {
-
-      return orders.filter(
-        (order) =>
-          isToday(
-            order.createdAt
-          )
-      );
-
-    }, [
-      orders,
-    ]);
-
-
-  // ==========================================================
-  // TODAY'S REVENUE
-  // ==========================================================
-  //
-  // Only PAID orders are counted.
-  //
-  // Same definition already used by your sales logic.
-  // ==========================================================
-
-  const todayRevenue =
-    useMemo(() => {
-
-      return todayOrders
-
-        .filter(
-          (order) =>
-            order.paymentStatus ===
-            "paid"
-        )
-
-        .reduce(
-          (
-            total,
-            order
-          ) =>
-            total +
-            order.total,
-
-          0
-        );
-
-    }, [
-      todayOrders,
-    ]);
-
-
-  // ==========================================================
-  // PAID ORDERS
-  // ==========================================================
-
-  const paidOrders =
-    useMemo(() => {
-
-      return todayOrders.filter(
-        (order) =>
-          order.paymentStatus ===
-          "paid"
-      ).length;
-
-    }, [
-      todayOrders,
-    ]);
-
-
-  // ==========================================================
-  // PENDING ORDERS
-  //
-  // Order status, NOT payment status.
-  // ==========================================================
-
-  const pendingOrders =
-    useMemo(() => {
-
-      return todayOrders.filter(
-        (order) =>
-          order.orderStatus ===
-          "pending"
-      ).length;
-
-    }, [
-      todayOrders,
-    ]);
+  const todayOrders = orderSummary?.todayOrders ?? orders.filter((order) => isToday(order.createdAt)).length;
+  const todayRevenue = orderSummary?.todayRevenue ?? 0;
+  const paidOrders = orderSummary?.paidOrders ?? 0;
+  const pendingOrders = orderSummary?.pendingOrders ?? 0;
 
 
   // ==========================================================
@@ -766,7 +687,7 @@ export default function AdminDashboard() {
 
 
             <p className="mt-3 text-3xl font-bold text-zinc-900">
-              {todayOrders.length}
+              {todayOrders}
             </p>
 
 
@@ -919,7 +840,7 @@ export default function AdminDashboard() {
 
 
             <p className="mt-3 text-3xl font-bold text-zinc-900">
-              {todayOrders.length}
+              {todayOrders}
             </p>
 
 

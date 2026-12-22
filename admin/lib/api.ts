@@ -538,51 +538,72 @@ export type OrderStatus =
 //   backend forces assigned outlet
 // ============================================================
 
-export const getOrders =
-  async (
-    outletId?: string
-  ): Promise<Order[]> => {
+export interface OrderHistoryPage {
+  items: Order[];
+  pageSize: number;
+  hasMore: boolean;
+  nextCursor: string | null;
+}
 
-    const query =
-      buildQuery({
-        outletId,
-      });
+export interface AdminOrderSummary {
+  todayOrders: number;
+  todayRevenue: number;
+  paidOrders: number;
+  pendingOrders: number;
+  liveOrders: number;
+  incomingOrders: number;
+}
 
-    const response =
-      await fetch(
-        `${API_BASE_URL}/api/orders/admin${query}`,
-        {
-          method: "GET",
+export const getOrders = async (outletId?: string): Promise<Order[]> => {
+  const query = buildQuery({ outletId });
+  const response = await fetch(`${API_BASE_URL}/api/orders/admin/live${query}`, {
+    method: "GET",
+    headers: getAdminSessionHeaders(),
+    cache: "no-store",
+  });
+  const result = await parseJson(response);
+  requireSuccess(result, "Failed to fetch live orders");
+  if (!Array.isArray(result.data)) throw new Error("Invalid live orders response");
+  return result.data;
+};
 
-          headers:
-            getAdminSessionHeaders(),
+export const getOrderHistory = async (args: {
+  outletId?: string;
+  status: "all" | "completed" | "cancelled";
+  date: string;
+  cursor?: string | null;
+  limit?: number;
+}): Promise<OrderHistoryPage> => {
+  const query = buildQuery({
+    outletId: args.outletId,
+    status: args.status,
+    date: args.date,
+    cursor: args.cursor ?? undefined,
+    limit: args.limit ?? 25,
+  });
+  const response = await fetch(`${API_BASE_URL}/api/orders/admin/history${query}`, {
+    method: "GET",
+    headers: getAdminSessionHeaders(),
+    cache: "no-store",
+  });
+  const result = await parseJson(response);
+  requireSuccess(result, "Failed to fetch order history");
+  if (!result.data || !Array.isArray(result.data.items)) throw new Error("Invalid order history response");
+  return result.data as OrderHistoryPage;
+};
 
-          cache: "no-store",
-        }
-      );
-
-    const result =
-      await parseJson(
-        response
-      );
-
-    requireSuccess(
-      result,
-      "Failed to fetch orders"
-    );
-
-    if (
-      !Array.isArray(
-        result.data
-      )
-    ) {
-      throw new Error(
-        "Invalid orders response"
-      );
-    }
-
-    return result.data;
-  };
+export const getAdminOrderSummary = async (outletId?: string): Promise<AdminOrderSummary> => {
+  const query = buildQuery({ outletId });
+  const response = await fetch(`${API_BASE_URL}/api/orders/admin/summary${query}`, {
+    method: "GET",
+    headers: getAdminSessionHeaders(),
+    cache: "no-store",
+  });
+  const result = await parseJson(response);
+  requireSuccess(result, "Failed to fetch order summary");
+  if (!result.data) throw new Error("Invalid order summary response");
+  return result.data as AdminOrderSummary;
+};
 
 
 export const acceptOrder =

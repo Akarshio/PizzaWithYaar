@@ -10,6 +10,8 @@ import {
   getFirebaseMessaging,
 } from "../../config/firebaseAdmin.js";
 
+import { createTestAlertForDevice } from "../order-alerts/orderAlertOutbox.service.js";
+
 import {
   registerRestaurantDevice,
   unregisterRestaurantDevice,
@@ -28,9 +30,7 @@ export const registerDeviceController =
 
     try {
 
-      const {
-        token,
-      } = req.body ?? {};
+      const { token, alertProtocolVersion, appVersion } = req.body ?? {};
 
       if (
         typeof token !== "string" ||
@@ -60,28 +60,20 @@ export const registerDeviceController =
         return;
       }
 
-      const outletId =
-        req.admin?.outletId;
-
-      if (
-        !outletId ||
-        !String(outletId).trim()
-      ) {
-
-        res.status(403).json({
-          success: false,
-          message:
-            "Admin is not assigned to an outlet",
-        });
-
+      const role = req.admin.role;
+      const outletId = role === "manager" ? req.admin.outletId : null;
+      if (role === "manager" && (!outletId || !String(outletId).trim())) {
+        res.status(403).json({ success: false, message: "Manager is not assigned to an outlet" });
         return;
       }
-
-      const device =
-        await registerRestaurantDevice(
-          token.trim(),
-          String(outletId),
-        );
+      const protocol = Number(alertProtocolVersion) === 2 ? 2 : 1;
+      const device = await registerRestaurantDevice(token.trim(), {
+        adminId: req.admin.id,
+        role,
+        outletId: outletId ? String(outletId) : null,
+        alertProtocolVersion: protocol,
+        appVersion: typeof appVersion === "string" ? appVersion : null,
+      });
 
       res.status(200).json({
         success: true,
@@ -90,7 +82,10 @@ export const registerDeviceController =
             device?._id?.toString(),
 
           outletId:
-            device?.outletId?.toString(),
+            device?.outletId?.toString() ?? null,
+          role: device?.role,
+          alertProtocolVersion: device?.alertProtocolVersion,
+          appVersion: device?.appVersion ?? null,
 
           platform:
             device?.platform,
@@ -154,28 +149,11 @@ export const unregisterDeviceController =
         return;
       }
 
-      const outletId =
-        req.admin?.outletId;
-
-      if (
-        !outletId ||
-        !String(outletId).trim()
-      ) {
-
-        res.status(403).json({
-          success: false,
-          message:
-            "Admin is not assigned to an outlet",
-        });
-
-        return;
-      }
-
-      const device =
-        await unregisterRestaurantDevice(
-          token.trim(),
-          String(outletId),
-        );
+      const device = await unregisterRestaurantDevice(
+        token.trim(),
+        req.admin!.id,
+        req.admin?.outletId ?? null,
+      );
 
       res.status(200).json({
         success: true,
@@ -202,6 +180,24 @@ export const unregisterDeviceController =
     }
   };
 
+
+
+// TEST ALERT — sends only to the authenticated admin's own active device.
+export const testAlertController = async (
+  req: AuthenticatedAdminRequest,
+  res: Response,
+): Promise<void> => {
+  try {
+    if (!req.admin?.id) {
+      res.status(403).json({ success: false, message: "Authenticated admin required" });
+      return;
+    }
+    const result = await createTestAlertForDevice(req.admin.id);
+    res.status(200).json({ success: true, data: result });
+  } catch (error) {
+    res.status(400).json({ success: false, message: error instanceof Error ? error.message : "Failed to send test alert" });
+  }
+};
 
 // ============================================================
 // TEST FCM
@@ -312,7 +308,7 @@ export const testFcmController =
 
             notification: {
               channelId:
-                "pwy_order_alert_v2",
+                "pwy_order_alert_v3",
 
               sound:
                 "new_order",

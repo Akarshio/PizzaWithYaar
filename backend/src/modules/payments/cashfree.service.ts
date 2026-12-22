@@ -21,7 +21,7 @@ import { releaseCouponReservationForFailedOrder } from "../coupons/coupon.servic
 import { releasePhoneNumberOfferReservationForFailedOrder } from "../phone-number-offers/phone-number-offer.service.js";
 import { releasePromotionUsageForFailedOrder } from "../featured-collections/collection-promotion.usage.js";
 import { sendCustomerOrderPush } from "../customers/customerOrderPush.service.js";
-import { sendRestaurantNewOrderFcm } from "../devices/restaurantOrderNotification.service.js";
+import { createNewOrderAlertOutboxInSession, enqueueNewOrderAlertOutbox } from "../order-alerts/orderAlertOutbox.service.js";
 import { CashfreeWebhookEvent } from "./cashfree-webhook-event.model.js";
 
 const CASHFREE_SANDBOX_BASE_URL = "https://sandbox.cashfree.com";
@@ -310,6 +310,7 @@ const finalizeNormalSuccess = async (
       await payment.save({ session });
       await order.save({ session });
       await attempt.save({ session });
+      await createNewOrderAlertOutboxInSession(order, session);
 
       return { alreadyFinalized: false, stale: false, payment, order, attempt };
     });
@@ -349,18 +350,8 @@ const finalizeNormalSuccess = async (
       }
     }
 
-    try {
-      await sendRestaurantNewOrderFcm({
-        orderId: result.order.orderId,
-        outletId: String(result.order.outletId),
-        total: Number(result.order.total ?? 0),
-        paymentMethod: "upi",
-        paymentStatus: "paid",
-        source: "customer_app",
-      });
-    } catch (error) {
-      console.error("Cashfree restaurant push failed after commit:", error);
-    }
+    void enqueueNewOrderAlertOutbox(String(result.order._id))
+      .catch((error) => console.error("[ORDER_ALERT_OUTBOX] Cashfree UPI enqueue failed", error instanceof Error ? error.message : "unknown"));
   }
 
   return result;

@@ -11,6 +11,7 @@ import {
   registerDeviceController,
   unregisterDeviceController,
   testFcmController,
+  testAlertController,
 } from "./device.controller.js";
 
 
@@ -67,6 +68,8 @@ router.post(
 //
 // Development/testing only.
 // ============================================================
+
+router.post("/test-alert", testAlertController);
 
 router.post(
   "/test-fcm",
