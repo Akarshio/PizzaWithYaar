@@ -32,7 +32,8 @@
     "migrate:push-notification-indexes": "tsx src/scripts/ensurePushNotificationIndexes.ts",
     "audit:legacy-order-event-timestamps": "tsx src/scripts/auditLegacyOrderEventTimestamps.ts",
     "migrate:order-alert-indexes": "tsx src/scripts/ensureOrderAlertIndexes.ts",
-    "migrate:order-alert-ttl-retention": "tsx src/scripts/migrateAlertOutboxResolvedTtl.ts"
+    "migrate:order-alert-ttl-retention": "tsx src/scripts/migrateAlertOutboxResolvedTtl.ts",
+    "test:road-distance": "tsx --test src/modules/location/__tests__/googleMaps.distance.test.ts src/modules/serviceability/__tests__/*.test.ts"
   },
   "keywords": [],
   "author": "",

@@ -18,6 +18,7 @@ import {
   OutletCodUnavailableError,
 } from "../outlets/outletCodRestriction.service.js";
 import { PhoneNumberOfferDeviceRestrictionError } from "../phone-number-offers/phone-number-offer.service.js";
+import { isGoogleRoutesDistanceUnavailableError } from "../location/googleMaps.service.js";
 
 import {
   calculateOrder,
@@ -1085,7 +1086,14 @@ export const createCustomerOrderController =
 
       const outletCodUnavailable = error instanceof OutletCodUnavailableError;
       const phoneOfferDeviceRestriction = error instanceof PhoneNumberOfferDeviceRestrictionError;
-      res.status(outletCodUnavailable || phoneOfferDeviceRestriction ? 409 : 400).json({
+      const roadDistanceUnavailable = isGoogleRoutesDistanceUnavailableError(error);
+      res.status(
+        roadDistanceUnavailable
+          ? 503
+          : outletCodUnavailable || phoneOfferDeviceRestriction
+            ? 409
+            : 400,
+      ).json({
         success: false,
         ...(
           outletCodUnavailable
