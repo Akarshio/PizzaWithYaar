@@ -6,6 +6,7 @@ import type {
 import type {
   AuthenticatedCustomerRequest,
 } from "../customers/customerAuth.middleware.js";
+import { isGoogleRoutesDistanceUnavailableError } from "../location/googleMaps.service.js";
 
 import {
   checkCustomerAddressServiceability,
@@ -77,7 +78,7 @@ export const checkServiceabilityController =
         data: result,
       });
     } catch (error) {
-      res.status(400).json({
+      res.status(isGoogleRoutesDistanceUnavailableError(error) ? 503 : 400).json({
         success: false,
         message:
           error instanceof Error
@@ -142,7 +143,7 @@ export const checkAddressServiceabilityController =
         data: result,
       });
     } catch (error) {
-      res.status(400).json({
+      res.status(isGoogleRoutesDistanceUnavailableError(error) ? 503 : 400).json({
         success: false,
         message:
           error instanceof Error

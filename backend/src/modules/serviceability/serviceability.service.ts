@@ -7,6 +7,15 @@ import CustomerAddress from "../addresses/address.model.js";
 import { Outlet } from "../outlets/outlet.model";
 
 import { calculateCustomerEta, type CustomerEta } from "../eta/eta.service.js";
+import {
+  getCustomerToOutletRoadDistances,
+  getOutletRoadDistances,
+  isRoadDistanceWithinRange,
+  roundRoadDistanceKm,
+  selectNearestOutletByRoadDistance,
+  type OutletRoadDistance,
+  type OutletWithCoordinates,
+} from "./roadDistance.service.js";
 
 const DELIVERY_RADIUS_KM = Number(
 
@@ -773,86 +782,57 @@ const getMainOutletForFeaturedCollections = <T extends {
 
 };
 
-const resolveFeaturedCollectionOutletId = <T extends {
-
-  _id: unknown;
-
+const resolveFeaturedCollectionOutletId = <T extends OutletWithCoordinates & {
   code: string;
-
   name: string;
-
   deliveryEnabled?: boolean;
-
   deliverySchedule?: Partial<Record<DeliveryScheduleDay, Array<{
-
     startTime: string;
-
     endTime: string;
-
     deliveryRangeKm?: number;
-
   }>>>;
-
   location?: { latitude?: number; longitude?: number; address?: string };
-
 }>(
-
   outlets: T[],
-
-  latitude: number,
-
-  longitude: number,
-
+  roadDistances: OutletRoadDistance<T>[],
 ) => {
+  const distanceByOutletId = new Map(
+    roadDistances.map(({ outlet, distanceKm }) => [
+      String(outlet._id),
+      distanceKm,
+    ]),
+  );
 
   let bestServiceable: { outlet: T; distanceKm: number } | null = null;
-
   let nearest: { outlet: T; distanceKm: number } | null = null;
 
   for (const outlet of outlets) {
-
-    const outletLatitude = outlet.location?.latitude;
-
-    const outletLongitude = outlet.location?.longitude;
-
-    if (typeof outletLatitude !== "number" || typeof outletLongitude !== "number") continue;
-
-    const distanceKm = calculateDistanceKm(
-
-      { latitude, longitude },
-
-      { latitude: outletLatitude, longitude: outletLongitude },
-
-    );
+    const distanceKm = distanceByOutletId.get(String(outlet._id));
+    if (distanceKm === undefined) continue;
 
     if (!nearest || distanceKm < nearest.distanceKm) {
-
       nearest = { outlet, distanceKm };
-
     }
 
     if (outlet.deliveryEnabled === false) continue;
 
     const activeRange = getActiveDeliverySlotRangeKm(outlet);
-
-    if (activeRange == null || distanceKm > activeRange) continue;
+    if (
+      activeRange == null ||
+      !isRoadDistanceWithinRange(distanceKm, activeRange)
+    ) continue;
 
     if (!bestServiceable || distanceKm < bestServiceable.distanceKm) {
-
       bestServiceable = { outlet, distanceKm };
-
     }
-
   }
 
   if (bestServiceable) return String(bestServiceable.outlet._id);
 
   const mainOutlet = getMainOutletForFeaturedCollections(outlets);
-
   if (mainOutlet) return String(mainOutlet._id);
 
   return nearest ? String(nearest.outlet._id) : null;
-
 };
 
 /**
@@ -1029,140 +1009,45 @@ export const checkCustomerServiceability =
 
     }
 
-    let nearestOutlet:
+    const roadDistances = await getOutletRoadDistances(
+      outlets,
+      { latitude, longitude },
+    );
 
-      | (typeof outlets)[number]
+    const nearestRoadDistance =
+      selectNearestOutletByRoadDistance(roadDistances);
 
-      | null = null;
+    const featuredCollectionOutletId =
+      resolveFeaturedCollectionOutletId(outlets, roadDistances);
 
-    let nearestDistanceKm =
-
-      Number.POSITIVE_INFINITY;
-
-    for (const outlet of outlets) {
-
-      const outletLatitude =
-
-        outlet.location?.latitude;
-
-      const outletLongitude =
-
-        outlet.location?.longitude;
-
-      if (
-
-        typeof outletLatitude !==
-
-          "number" ||
-
-        typeof outletLongitude !==
-
-          "number"
-
-      ) {
-
-        continue;
-
-      }
-
-      const distanceKm =
-
-        calculateDistanceKm(
-
-          {
-
-            latitude,
-
-            longitude,
-
-          },
-
-          {
-
-            latitude:
-
-              outletLatitude,
-
-            longitude:
-
-              outletLongitude,
-
-          },
-
-        );
-
-      if (
-
-        distanceKm <
-
-        nearestDistanceKm
-
-      ) {
-
-        nearestDistanceKm =
-
-          distanceKm;
-
-        nearestOutlet =
-
-          outlet;
-
-      }
-
-    }
-
-    if (!nearestOutlet) {
-
+    if (!nearestRoadDistance) {
       return {
-
         available: false,
-
         availabilityReason: "NO_OUTLETS",
-
         distanceKm: null,
-
         deliveryCharge: null,
-
         outlet: null,
-
         browseOutletId,
-
+        featuredCollectionOutletId,
       };
-
     }
 
-    const roundedDistance =
+    const nearestOutlet = nearestRoadDistance.outlet;
+    const nearestDistanceKm = nearestRoadDistance.distanceKm;
 
-      Number(
-
-        nearestDistanceKm.toFixed(
-
-          2,
-
-        ),
-
-      );
+    const roundedDistance = roundRoadDistanceKm(nearestDistanceKm);
 
     // The overall delivery coverage is controlled by the backend environment
-    // value CUSTOMER_DELIVERY_RADIUS_KM. Do not hard-code its current value.
-    // No outlet inside this configured coverage means the customer is not
-    // serviceable at all, so the result is NO_OUTLETS.
-    if (nearestDistanceKm > DELIVERY_RADIUS_KM) {
-
+    // value CUSTOMER_DELIVERY_RADIUS_KM. Compare the Google driving road distance,
+    // never the browse-only straight-line distance.
+    if (!isRoadDistanceWithinRange(nearestDistanceKm, DELIVERY_RADIUS_KM)) {
       return {
-
         available: false,
-
         availabilityReason: "OUT_OF_RANGE",
-
         distanceKm: roundedDistance,
-
         deliveryCharge: null,
-
         deliveryRangeKm: DELIVERY_RADIUS_KM,
-
         deliveryWindow: null,
-
         outlet: {
           id: nearestOutlet._id.toString(),
           code: nearestOutlet.code,
@@ -1171,18 +1056,9 @@ export const checkCustomerServiceability =
           latitude: nearestOutlet.location?.latitude ?? 0,
           longitude: nearestOutlet.location?.longitude ?? 0,
         },
-
         browseOutletId,
-
-        featuredCollectionOutletId:
-          resolveFeaturedCollectionOutletId(
-            outlets,
-            latitude,
-            longitude,
-          ),
-
+        featuredCollectionOutletId,
       };
-
     }
 
     const nearestOutletInfo = {
@@ -1219,15 +1095,8 @@ export const checkCustomerServiceability =
 
     };
 
-    // Featured Collections resolve against ANY currently serviceable outlet.
-
-    // Existing `serviceability.outlet` and its legacy nearest-outlet behaviour
-
-    // remain untouched.
-
-    const featuredCollectionOutletId =
-
-      resolveFeaturedCollectionOutletId(outlets, latitude, longitude);
+    // Featured Collections use the same Google driving road distances as
+    // delivery eligibility; browse-only outlet selection remains separate.
     // Delivery is available only during a configured
 
     // delivery slot for the current day.
@@ -1302,11 +1171,10 @@ export const checkCustomerServiceability =
 
     // The customer is already inside the configured overall radius.
     // The current active delivery slot may narrow that radius further.
-    const available =
-
-      roundedDistance <=
-
-      activeSlotRangeKm;
+    const available = isRoadDistanceWithinRange(
+      nearestDistanceKm,
+      activeSlotRangeKm,
+    );
 
     if (!available) {
       return {
@@ -1393,7 +1261,16 @@ export const checkCustomerServiceability =
 
             customerLongitude: longitude,
 
-            distanceKm: roundedDistance,
+            // Preserve the ETA service's legacy fallback input. This
+            // straight-line value is ETA-only and is never used for delivery
+            // eligibility, customer-visible distance, or delivery charges.
+            distanceKm: Number(calculateDistanceKm(
+              {
+                latitude: nearestOutlet.location?.latitude ?? 0,
+                longitude: nearestOutlet.location?.longitude ?? 0,
+              },
+              { latitude, longitude },
+            ).toFixed(2)),
 
             status: "pre_order",
 
@@ -1565,75 +1442,30 @@ export const checkCustomerTakeawayAvailability =
 
     }
 
-    let nearestOutlet:
+    const roadDistances = await getCustomerToOutletRoadDistances(
+      outlets,
+      { latitude, longitude },
+    );
+    const nearestRoadDistance =
+      selectNearestOutletByRoadDistance(roadDistances);
 
-      | (typeof outlets)[number]
-
-      | null = null;
-
-    let nearestDistanceKm = Number.POSITIVE_INFINITY;
-
-    for (const outlet of outlets) {
-
-      const outletLatitude = outlet.location?.latitude;
-
-      const outletLongitude = outlet.location?.longitude;
-
-      if (
-
-        typeof outletLatitude !== "number" ||
-
-        typeof outletLongitude !== "number"
-
-      ) {
-
-        continue;
-
-      }
-
-      const distanceKm = calculateDistanceKm(
-
-        { latitude, longitude },
-
-        { latitude: outletLatitude, longitude: outletLongitude },
-
-      );
-
-      if (distanceKm < nearestDistanceKm) {
-
-        nearestDistanceKm = distanceKm;
-
-        nearestOutlet = outlet;
-
-      }
-
-    }
-
-    if (!nearestOutlet) {
-
+    if (!nearestRoadDistance) {
       return {
-
         available: false,
-
         availabilityReason: "NO_OUTLETS",
-
         distanceKm: null,
-
         deliveryCharge: null,
-
         deliveryRangeKm: null,
-
         deliveryWindow: null,
-
         nextOpeningTime: null,
-
         outlet: null,
-
       };
-
     }
 
-    const roundedDistance = Number(nearestDistanceKm.toFixed(2));
+    const nearestOutlet = nearestRoadDistance.outlet;
+    const roundedDistance = roundRoadDistanceKm(
+      nearestRoadDistance.distanceKm,
+    );
 
     const { day } = getCurrentIndiaDayAndMinutes();
 
@@ -1780,85 +1612,40 @@ export const getCustomerTakeawayOutlets =
     validateCoordinates(latitude, longitude);
 
     const outlets = await Outlet.find({ active: true }).lean();
+    const roadDistances = await getCustomerToOutletRoadDistances(
+      outlets,
+      { latitude, longitude },
+    );
 
-    return outlets
-
-      .filter((outlet) =>
-
-        typeof outlet.location?.latitude === "number" &&
-
-        typeof outlet.location?.longitude === "number",
-
-      )
-
-      .map((outlet) => {
-
-        const distanceKm = Number(
-
-          calculateDistanceKm(
-
-            { latitude, longitude },
-
-            {
-
-              latitude: outlet.location?.latitude as number,
-
-              longitude: outlet.location?.longitude as number,
-
-            },
-
-          ).toFixed(2),
-
-        );
-
+    return roadDistances
+      .sort((a, b) => a.distanceKm - b.distanceKm)
+      .map(({ outlet, distanceKm }) => {
+        const roundedDistance = roundRoadDistanceKm(distanceKm);
         const { day } = getCurrentIndiaDayAndMinutes();
-
         const currentDaySlots = outlet.deliverySchedule?.[day] ?? [];
-
         const activeSlotInfo = getActiveDeliverySlotInfo(outlet);
 
         const availabilityReason:
-
           TakeawayOutletOption["availabilityReason"] =
-
           currentDaySlots.length === 0
-
             ? "NO_SCHEDULE_TODAY"
-
             : activeSlotInfo
-
               ? "AVAILABLE"
-
               : "OUTSIDE_SCHEDULE";
 
         return {
-
           id: outlet._id.toString(),
-
           code: outlet.code,
-
           name: outlet.name,
-
           address: outlet.location?.address ?? "",
-
           latitude: outlet.location?.latitude as number,
-
           longitude: outlet.location?.longitude as number,
-
-          distanceKm,
-
+          distanceKm: roundedDistance,
           available: availabilityReason === "AVAILABLE",
-
           availabilityReason,
-
           deliveryWindow: activeSlotInfo,
-
         };
-
-      })
-
-      .sort((a, b) => a.distanceKm - b.distanceKm);
-
+      });
   };
 
 export const getDeliveryRadiusKm =

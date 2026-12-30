@@ -4,16 +4,30 @@
 
 Add to backend `.env` (do NOT commit the real key):
 
-GOOGLE_MAPS_API_KEY=YOUR_SERVER_SIDE_GOOGLE_MAPS_KEY
+GOOGLE_MAPS_SERVER_API_KEY=YOUR_SERVER_SIDE_GOOGLE_MAPS_KEY
 GOOGLE_MAPS_LANGUAGE_CODE=en
 GOOGLE_MAPS_REGION_CODE=IN
 GOOGLE_MAPS_AUTOCOMPLETE_RADIUS_METERS=50000
+GOOGLE_ROUTES_DISTANCE_CACHE_TTL_MS=900000
 
 The backend keeps the Google key server-side. The Customer App should call these backend endpoints; it should not receive this key.
 
 Google Cloud services to enable:
 - Places API (New)
 - Geocoding API
+- Routes API (Compute Routes)
+
+Delivery eligibility and customer-visible outlet distances use a separate
+Routes API request with `travelMode: DRIVE` and the
+`routes.distanceMeters` field mask. The default in-memory cache TTL is 15
+minutes; set `GOOGLE_ROUTES_DISTANCE_CACHE_TTL_MS` to tune it (set `0` to
+disable the cache). The cache is in-memory per backend process. Concurrent
+outlet route calculations are capped at three across concurrent requests.
+Driving routes can return no route or fail in some areas; those results are
+never replaced with straight-line distance. A provider failure returns HTTP 503.
+The road-distance cache uses a versioned DRIVE namespace, so earlier unprefixed
+TWO_WHEELER cache entries cannot be reused. Check current Routes API pricing,
+project quotas, and budget alerts in Google Cloud.
 
 The native map renderer in the Customer Android app will also need its own Android-restricted Maps SDK key later. Keep that separate from this server key.
 

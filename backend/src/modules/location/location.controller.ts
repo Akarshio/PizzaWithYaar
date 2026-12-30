@@ -16,6 +16,7 @@ import {
   isGoogleMapsConfigured,
   reverseGeocode,
   validateCoordinates,
+  isGoogleRoutesDistanceUnavailableError,
 } from "./googleMaps.service.js";
 
 const getCustomerId = (
@@ -207,9 +208,8 @@ export const resolveCurrentLocationController =
           : "Failed to resolve current location";
 
       const status =
-        message.includes(
-          "Google Maps API is not configured",
-        )
+        isGoogleRoutesDistanceUnavailableError(error) ||
+        message.includes("Google Maps API is not configured")
           ? 503
           : 400;
 
@@ -331,9 +331,7 @@ export const autocompleteController =
           : "Failed to search locations";
 
       const status =
-        message.includes(
-          "Google Maps API is not configured",
-        )
+        message.includes("Google Maps API is not configured")
           ? 503
           : 400;
 
@@ -409,9 +407,7 @@ export const placeDetailsController =
           : "Failed to get place details";
 
       const status =
-        message.includes(
-          "Google Maps API is not configured",
-        )
+        message.includes("Google Maps API is not configured")
           ? 503
           : 400;
 
@@ -464,9 +460,7 @@ export const reverseGeocodeController =
           : "Failed to reverse geocode location";
 
       const status =
-        message.includes(
-          "Google Maps API is not configured",
-        )
+        message.includes("Google Maps API is not configured")
           ? 503
           : 400;
 
@@ -504,7 +498,7 @@ export const takeawayAvailabilityController =
         data: result,
       });
     } catch (error) {
-      res.status(400).json({
+      res.status(isGoogleRoutesDistanceUnavailableError(error) ? 503 : 400).json({
         success: false,
         message:
           error instanceof Error
@@ -527,7 +521,7 @@ export const takeawayOutletsController =
       const outlets = await getCustomerTakeawayOutlets(latitude, longitude);
       res.status(200).json({ success: true, count: outlets.length, data: outlets });
     } catch (error) {
-      res.status(400).json({
+      res.status(isGoogleRoutesDistanceUnavailableError(error) ? 503 : 400).json({
         success: false,
         message: error instanceof Error ? error.message : "Failed to load Take Away outlets",
       });
@@ -589,7 +583,7 @@ export const serviceabilityController =
         },
       });
     } catch (error) {
-      res.status(400).json({
+      res.status(isGoogleRoutesDistanceUnavailableError(error) ? 503 : 400).json({
         success: false,
         message:
           error instanceof Error
@@ -764,9 +758,8 @@ export const confirmLocationController =
           : "Failed to confirm delivery location";
 
       const status =
-        message.includes(
-          "Google Maps API is not configured",
-        )
+        isGoogleRoutesDistanceUnavailableError(error) ||
+        message.includes("Google Maps API is not configured")
           ? 503
           : 400;
 

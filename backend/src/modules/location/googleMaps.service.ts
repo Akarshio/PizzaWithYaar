@@ -1,4 +1,4 @@
-﻿import axios, {
+import axios, {
   AxiosError,
 } from "axios";
 
@@ -861,3 +861,232 @@ export const getDrivingRouteEstimate =
       );
     }
   };
+
+
+// ============================================================
+// DRIVE ROAD DISTANCE SUPPORT
+//
+// Kept independent from getDrivingRouteEstimate so delivery-distance
+// changes cannot alter the existing ETA duration route, cache, or fallback.
+// ============================================================
+
+export class GoogleRoutesDistanceUnavailableError extends Error {
+  readonly code = "GOOGLE_ROUTES_DISTANCE_UNAVAILABLE";
+  readonly statusCode = 503;
+
+  constructor(message = "Driving road distance is temporarily unavailable") {
+    super(message);
+    this.name = "GoogleRoutesDistanceUnavailableError";
+  }
+}
+
+export const isGoogleRoutesDistanceUnavailableError = (
+  error: unknown,
+): error is GoogleRoutesDistanceUnavailableError =>
+  error instanceof GoogleRoutesDistanceUnavailableError ||
+  (Boolean(error) && typeof error === "object" &&
+    (error as { code?: unknown }).code === "GOOGLE_ROUTES_DISTANCE_UNAVAILABLE");
+
+const DEFAULT_ROAD_DISTANCE_CACHE_TTL_MS = 15 * 60 * 1000;
+// Versioned mode namespace prevents legacy unprefixed TWO_WHEELER entries
+// from being read as DRIVE distances, even if cache storage is later shared.
+export const ROAD_DISTANCE_CACHE_NAMESPACE = "GOOGLE_ROUTES_DRIVE_DISTANCE_V1";
+const MAX_ROAD_DISTANCE_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const NO_ROUTE_CACHE_TTL_MS = 60 * 1000;
+const MAX_ROAD_DISTANCE_CACHE_ENTRIES = 5_000;
+
+interface RoadDistanceCacheEntry {
+  distanceKm: number | null;
+  expiresAt: number;
+}
+
+const roadDistanceCache = new Map<string, RoadDistanceCacheEntry>();
+const roadDistanceInFlight = new Map<string, Promise<number | null>>();
+
+const getRoadDistanceCacheTtlMs = (): number => {
+  const configured = process.env.GOOGLE_ROUTES_DISTANCE_CACHE_TTL_MS;
+
+  if (configured === undefined || configured.trim() === "") {
+    return DEFAULT_ROAD_DISTANCE_CACHE_TTL_MS;
+  }
+
+  const value = Number(configured);
+  if (!Number.isFinite(value) || value < 0) {
+    return DEFAULT_ROAD_DISTANCE_CACHE_TTL_MS;
+  }
+
+  return Math.min(value, MAX_ROAD_DISTANCE_CACHE_TTL_MS);
+};
+
+export const getRoadDistanceCacheKey = (
+  origin: Coordinates,
+  destination: Coordinates,
+): string =>
+  [
+    ROAD_DISTANCE_CACHE_NAMESPACE,
+    ...[
+      origin.latitude,
+      origin.longitude,
+      destination.latitude,
+      destination.longitude,
+    ].map((coordinate) => coordinate.toFixed(6)),
+  ].join(":");
+
+const readCachedRoadDistance = (
+  key: string,
+  now: number,
+): number | null | undefined => {
+  const cached = roadDistanceCache.get(key);
+  if (!cached) return undefined;
+
+  if (cached.expiresAt <= now) {
+    roadDistanceCache.delete(key);
+    return undefined;
+  }
+
+  // Refresh insertion order to keep frequently used route pairs in the cache.
+  roadDistanceCache.delete(key);
+  roadDistanceCache.set(key, cached);
+  return cached.distanceKm;
+};
+
+const cacheRoadDistance = (
+  key: string,
+  distanceKm: number | null,
+  now: number,
+): void => {
+  const ttlMs = getRoadDistanceCacheTtlMs();
+  if (ttlMs <= 0) return;
+
+  const effectiveTtl = distanceKm === null
+    ? Math.min(ttlMs, NO_ROUTE_CACHE_TTL_MS)
+    : ttlMs;
+
+  roadDistanceCache.delete(key);
+  roadDistanceCache.set(key, {
+    distanceKm,
+    expiresAt: now + effectiveTtl,
+  });
+
+  while (roadDistanceCache.size > MAX_ROAD_DISTANCE_CACHE_ENTRIES) {
+    const oldestKey = roadDistanceCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    roadDistanceCache.delete(oldestKey);
+  }
+};
+
+const requestDrivingRoadDistance = async (
+  origin: Coordinates,
+  destination: Coordinates,
+): Promise<number | null> => {
+  try {
+    const response = await googleClient.post(
+      GOOGLE_ROUTES_COMPUTE_URL,
+      {
+        origin: {
+          location: {
+            latLng: {
+              latitude: origin.latitude,
+              longitude: origin.longitude,
+            },
+          },
+        },
+        destination: {
+          location: {
+            latLng: {
+              latitude: destination.latitude,
+              longitude: destination.longitude,
+            },
+          },
+        },
+        travelMode: "DRIVE",
+        computeAlternativeRoutes: false,
+      },
+      {
+        headers: {
+          "Content-Type": "application/json",
+          "X-Goog-Api-Key": getGoogleMapsApiKey(),
+          "X-Goog-FieldMask": "routes.distanceMeters",
+        },
+      },
+    );
+
+    const routes = response.data?.routes;
+    if (!Array.isArray(routes)) {
+      throw new GoogleRoutesDistanceUnavailableError(
+        "Google Routes API returned an invalid driving route response",
+      );
+    }
+
+    if (routes.length === 0) {
+      // A successful response with no route is a genuine no-route result,
+      // not a provider outage and never a reason to use Haversine.
+      return null;
+    }
+
+    const distanceMeters = routes[0]?.distanceMeters;
+    if (
+      typeof distanceMeters !== "number" ||
+      !Number.isFinite(distanceMeters) ||
+      distanceMeters < 0
+    ) {
+      throw new GoogleRoutesDistanceUnavailableError(
+        "Google Routes API returned a missing or invalid driving distance",
+      );
+    }
+
+    return distanceMeters / 1000;
+  } catch (error) {
+    if (error instanceof GoogleRoutesDistanceUnavailableError) {
+      throw error;
+    }
+
+    const normalized = normalizeGoogleError(
+      error,
+      "driving route distance calculation",
+    );
+
+    throw new GoogleRoutesDistanceUnavailableError(
+      `Driving road distance is unavailable: ${normalized.message}`,
+    );
+  }
+};
+
+/**
+ * Returns the Google DRIVE road distance in kilometres, or null
+ * when Google confirms that no route exists. Provider failures throw a typed
+ * 503 error. No Haversine or alternate-routing-mode fallback is ever used.
+ */
+export const getDrivingRouteDistance = async (
+  origin: Coordinates,
+  destination: Coordinates,
+): Promise<number | null> => {
+  // Validate outside the provider-error wrapper so malformed coordinates
+  // remain client/data validation failures instead of being mislabeled 503s.
+  const from = validateCoordinates(origin.latitude, origin.longitude);
+  const to = validateCoordinates(destination.latitude, destination.longitude);
+  const key = getRoadDistanceCacheKey(from, to);
+  const now = Date.now();
+  const cached = readCachedRoadDistance(key, now);
+
+  if (cached !== undefined) {
+    return cached;
+  }
+
+  const existingRequest = roadDistanceInFlight.get(key);
+  if (existingRequest) {
+    return existingRequest;
+  }
+
+  const request = requestDrivingRoadDistance(from, to)
+    .then((distanceKm) => {
+      cacheRoadDistance(key, distanceKm, Date.now());
+      return distanceKm;
+    })
+    .finally(() => {
+      roadDistanceInFlight.delete(key);
+    });
+
+  roadDistanceInFlight.set(key, request);
+  return request;
+};
